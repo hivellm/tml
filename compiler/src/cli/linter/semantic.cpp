@@ -52,6 +52,11 @@ void SemanticLinter::lint(const parser::Module& module) {
     if (config_.check_complexity) {
         check_complexity(module);
     }
+
+    // Check hand-rolled allocation sizes (M001)
+    if (config_.check_alloc_size && config_.is_rule_enabled(RULE_ALLOC_SIZE)) {
+        check_alloc_sizes(module);
+    }
 }
 
 void SemanticLinter::collect_declarations(const parser::Module& module) {
@@ -617,6 +622,405 @@ int SemanticLinter::calculate_expr_nesting(const parser::Expr& expr, int current
     }
 
     return max_depth;
+}
+
+// ============================================================================
+// M001 — Hand-rolled allocation sizes that drift from the real struct type
+// ============================================================================
+
+namespace {
+
+/// The primitive / non-struct type allowlist. A `*T` pointing at one of these
+/// is never flagged by M001 (they have no fields that can silently drift).
+bool is_primitive_alloc_type(const std::string& name) {
+    static const std::set<std::string> primitives = {
+        "U8",  "U16", "U32",   "U64",  "I8",   "I16",  "I32", "I64",
+        "ISize", "USize", "F32", "F64", "Bool", "Char", "Str", "Byte", "Unit"};
+    return primitives.find(name) != primitives.end();
+}
+
+/// Extracts the simple callee name from a call target: `mem_alloc` from an
+/// `IdentExpr`, or the last path segment from a qualified `PathExpr`.
+std::string alloc_callee_name(const parser::Expr& callee) {
+    if (callee.is<parser::IdentExpr>()) {
+        return callee.as<parser::IdentExpr>().name;
+    }
+    if (callee.is<parser::PathExpr>()) {
+        const auto& path = callee.as<parser::PathExpr>();
+        if (!path.path.segments.empty()) {
+            return path.path.segments.back();
+        }
+    }
+    return "";
+}
+
+} // namespace
+
+bool SemanticLinter::alloc_literal_size(const parser::Expr& expr, SourceSpan& call_span,
+                                        uint64_t& value) const {
+    if (!expr.is<parser::CallExpr>()) {
+        return false;
+    }
+    const auto& call = expr.as<parser::CallExpr>();
+    std::string name = alloc_callee_name(*call.callee);
+
+    // Which argument carries the byte count.
+    int size_idx = -1;
+    if (name == "mem_alloc" || name == "buf_mem_alloc") {
+        size_idx = 0;
+    } else if (name == "mem_realloc") {
+        // mem_realloc(ptr, size) — size is the second argument.
+        size_idx = (call.args.size() >= 2) ? 1 : 0;
+    } else {
+        return false;
+    }
+
+    if (size_idx < 0 || static_cast<size_t>(size_idx) >= call.args.size()) {
+        return false;
+    }
+    const auto& arg = *call.args[static_cast<size_t>(size_idx)];
+    if (!arg.is<parser::LiteralExpr>()) {
+        return false;
+    }
+    const auto& lit = arg.as<parser::LiteralExpr>();
+    if (lit.token.kind != lexer::TokenKind::IntLiteral) {
+        return false;
+    }
+    value = lit.token.int_value().value;
+    call_span = call.span;
+    return true;
+}
+
+std::string SemanticLinter::pointer_struct_target(const parser::Type& type) const {
+    if (!type.is<parser::PtrType>()) {
+        return "";
+    }
+    const auto& ptr = type.as<parser::PtrType>();
+    if (!ptr.inner || !ptr.inner->is<parser::NamedType>()) {
+        return "";
+    }
+    const auto& named = ptr.inner->as<parser::NamedType>();
+    if (named.path.segments.empty()) {
+        return "";
+    }
+    // Base name of the pointee (handles generics: `SharedInner[T]` -> `SharedInner`).
+    std::string base = named.path.segments.back();
+    if (is_primitive_alloc_type(base)) {
+        return "";
+    }
+    // Conservative: only fire when the type is a struct/union declared in this
+    // module (so we know its size is knowable). Unknown/imported types are skipped.
+    if (struct_types_.find(base) == struct_types_.end()) {
+        return "";
+    }
+    return base;
+}
+
+void SemanticLinter::emit_alloc_size_issue(const SourceSpan& call_span, uint64_t size,
+                                           const std::string& struct_name) {
+    add_issue(call_span, RULE_ALLOC_SIZE,
+              "allocation size is a literal (" + std::to_string(size) +
+                  ") but the result is used as a pointer to struct '" + struct_name + "'",
+              Severity::Warning, "use size_of[" + struct_name + "]() instead of the literal " +
+                                      std::to_string(size));
+}
+
+void SemanticLinter::collect_struct_types(const parser::Module& module) {
+    struct_types_.clear();
+    for (const auto& decl : module.decls) {
+        if (decl->is<parser::StructDecl>()) {
+            struct_types_.insert(decl->as<parser::StructDecl>().name);
+        } else if (decl->is<parser::UnionDecl>()) {
+            struct_types_.insert(decl->as<parser::UnionDecl>().name);
+        } else if (decl->is<parser::ModDecl>()) {
+            const auto& mod = decl->as<parser::ModDecl>();
+            if (mod.items) {
+                for (const auto& item : mod.items.value()) {
+                    if (item->is<parser::StructDecl>()) {
+                        struct_types_.insert(item->as<parser::StructDecl>().name);
+                    } else if (item->is<parser::UnionDecl>()) {
+                        struct_types_.insert(item->as<parser::UnionDecl>().name);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void SemanticLinter::check_alloc_sizes(const parser::Module& module) {
+    collect_struct_types(module);
+
+    for (const auto& decl : module.decls) {
+        if (decl->is<parser::FuncDecl>()) {
+            check_func_alloc_sizes(decl->as<parser::FuncDecl>());
+        } else if (decl->is<parser::ImplDecl>()) {
+            for (const auto& method : decl->as<parser::ImplDecl>().methods) {
+                check_func_alloc_sizes(method);
+            }
+        } else if (decl->is<parser::TraitDecl>()) {
+            for (const auto& method : decl->as<parser::TraitDecl>().methods) {
+                check_func_alloc_sizes(method);
+            }
+        } else if (decl->is<parser::ModDecl>()) {
+            const auto& mod = decl->as<parser::ModDecl>();
+            if (mod.items) {
+                for (const auto& item : mod.items.value()) {
+                    if (item->is<parser::FuncDecl>()) {
+                        check_func_alloc_sizes(item->as<parser::FuncDecl>());
+                    } else if (item->is<parser::ImplDecl>()) {
+                        for (const auto& method : item->as<parser::ImplDecl>().methods) {
+                            check_func_alloc_sizes(method);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+void SemanticLinter::check_func_alloc_sizes(const parser::FuncDecl& func) {
+    if (!func.body) {
+        return;
+    }
+    alloc_bindings_.clear();
+    // Pass 1: collect alloc bindings and flag the direct shape.
+    walk_alloc_block(func.body.value(), AllocPhase::Collect);
+    // Pass 2: flag the intermediate shape (`binding as *NamedStruct`).
+    walk_alloc_block(func.body.value(), AllocPhase::FindCasts);
+}
+
+void SemanticLinter::walk_alloc_block(const parser::BlockExpr& block, AllocPhase phase) {
+    for (const auto& stmt : block.stmts) {
+        walk_alloc_stmt(*stmt, phase);
+    }
+    if (block.expr) {
+        walk_alloc_expr(*block.expr.value(), phase);
+    }
+}
+
+void SemanticLinter::walk_alloc_stmt(const parser::Stmt& stmt, AllocPhase phase) {
+    if (stmt.is<parser::LetStmt>()) {
+        const auto& let_stmt = stmt.as<parser::LetStmt>();
+        if (let_stmt.init) {
+            const parser::Expr& init = *let_stmt.init.value();
+            std::string bname = get_pattern_name(*let_stmt.pattern);
+
+            if (phase == AllocPhase::Collect) {
+                SourceSpan cspan;
+                uint64_t val = 0;
+                // Case A: init is directly an alloc(<literal>) call.
+                if (alloc_literal_size(init, cspan, val)) {
+                    if (!bname.empty()) {
+                        alloc_bindings_[bname] = {cspan, val, false};
+                    }
+                    // Direct shape: `let p: *Struct = mem_alloc(N)`.
+                    if (let_stmt.type_annotation) {
+                        std::string st = pointer_struct_target(*let_stmt.type_annotation.value());
+                        if (!st.empty()) {
+                            emit_alloc_size_issue(cspan, val, st);
+                            if (!bname.empty()) {
+                                alloc_bindings_[bname].reported = true;
+                            }
+                        }
+                    }
+                }
+                // Case B: init is `mem_alloc(N) as *Struct`.
+                else if (init.is<parser::CastExpr>()) {
+                    const auto& cast = init.as<parser::CastExpr>();
+                    if (cast.expr && alloc_literal_size(*cast.expr, cspan, val) && cast.target) {
+                        std::string st = pointer_struct_target(*cast.target);
+                        if (!st.empty()) {
+                            emit_alloc_size_issue(cspan, val, st);
+                        }
+                    }
+                }
+            } else { // FindCasts
+                // Case C: `let q: *Struct = p` where p is a raw alloc binding.
+                if (init.is<parser::IdentExpr>() && let_stmt.type_annotation) {
+                    const std::string& src = init.as<parser::IdentExpr>().name;
+                    auto it = alloc_bindings_.find(src);
+                    if (it != alloc_bindings_.end() && !it->second.reported) {
+                        std::string st = pointer_struct_target(*let_stmt.type_annotation.value());
+                        if (!st.empty()) {
+                            emit_alloc_size_issue(it->second.call_span, it->second.size, st);
+                            it->second.reported = true;
+                        }
+                    }
+                }
+            }
+            walk_alloc_expr(init, phase);
+        }
+    } else if (stmt.is<parser::VarStmt>()) {
+        const auto& var_stmt = stmt.as<parser::VarStmt>();
+        if (phase == AllocPhase::Collect) {
+            SourceSpan cspan;
+            uint64_t val = 0;
+            if (alloc_literal_size(*var_stmt.init, cspan, val)) {
+                if (!var_stmt.name.empty()) {
+                    alloc_bindings_[var_stmt.name] = {cspan, val, false};
+                }
+                if (var_stmt.type_annotation) {
+                    std::string st = pointer_struct_target(*var_stmt.type_annotation.value());
+                    if (!st.empty()) {
+                        emit_alloc_size_issue(cspan, val, st);
+                        if (!var_stmt.name.empty()) {
+                            alloc_bindings_[var_stmt.name].reported = true;
+                        }
+                    }
+                }
+            }
+        }
+        walk_alloc_expr(*var_stmt.init, phase);
+    } else if (stmt.is<parser::LetElseStmt>()) {
+        const auto& le = stmt.as<parser::LetElseStmt>();
+        walk_alloc_expr(*le.init, phase);
+        walk_alloc_expr(*le.else_block, phase);
+    } else if (stmt.is<parser::ExprStmt>()) {
+        walk_alloc_expr(*stmt.as<parser::ExprStmt>().expr, phase);
+    }
+}
+
+void SemanticLinter::walk_alloc_expr(const parser::Expr& expr, AllocPhase phase) {
+    if (phase == AllocPhase::FindCasts && expr.is<parser::CastExpr>()) {
+        // Intermediate shape: `<alloc binding> as *NamedStruct`.
+        const auto& cast = expr.as<parser::CastExpr>();
+        if (cast.expr && cast.expr->is<parser::IdentExpr>() && cast.target) {
+            const std::string& src = cast.expr->as<parser::IdentExpr>().name;
+            auto it = alloc_bindings_.find(src);
+            if (it != alloc_bindings_.end() && !it->second.reported) {
+                std::string st = pointer_struct_target(*cast.target);
+                if (!st.empty()) {
+                    emit_alloc_size_issue(it->second.call_span, it->second.size, st);
+                    it->second.reported = true;
+                }
+            }
+        }
+    }
+
+    if (expr.is<parser::UnaryExpr>()) {
+        walk_alloc_expr(*expr.as<parser::UnaryExpr>().operand, phase);
+    } else if (expr.is<parser::BinaryExpr>()) {
+        const auto& bin = expr.as<parser::BinaryExpr>();
+        walk_alloc_expr(*bin.left, phase);
+        walk_alloc_expr(*bin.right, phase);
+    } else if (expr.is<parser::CallExpr>()) {
+        const auto& call = expr.as<parser::CallExpr>();
+        walk_alloc_expr(*call.callee, phase);
+        for (const auto& arg : call.args) {
+            walk_alloc_expr(*arg, phase);
+        }
+    } else if (expr.is<parser::MethodCallExpr>()) {
+        const auto& method = expr.as<parser::MethodCallExpr>();
+        walk_alloc_expr(*method.receiver, phase);
+        for (const auto& arg : method.args) {
+            walk_alloc_expr(*arg, phase);
+        }
+    } else if (expr.is<parser::FieldExpr>()) {
+        walk_alloc_expr(*expr.as<parser::FieldExpr>().object, phase);
+    } else if (expr.is<parser::IndexExpr>()) {
+        const auto& idx = expr.as<parser::IndexExpr>();
+        walk_alloc_expr(*idx.object, phase);
+        walk_alloc_expr(*idx.index, phase);
+    } else if (expr.is<parser::CastExpr>()) {
+        walk_alloc_expr(*expr.as<parser::CastExpr>().expr, phase);
+    } else if (expr.is<parser::IsExpr>()) {
+        walk_alloc_expr(*expr.as<parser::IsExpr>().expr, phase);
+    } else if (expr.is<parser::TryExpr>()) {
+        walk_alloc_expr(*expr.as<parser::TryExpr>().expr, phase);
+    } else if (expr.is<parser::AwaitExpr>()) {
+        walk_alloc_expr(*expr.as<parser::AwaitExpr>().expr, phase);
+    } else if (expr.is<parser::ThrowExpr>()) {
+        walk_alloc_expr(*expr.as<parser::ThrowExpr>().expr, phase);
+    } else if (expr.is<parser::IfExpr>()) {
+        const auto& if_expr = expr.as<parser::IfExpr>();
+        walk_alloc_expr(*if_expr.condition, phase);
+        walk_alloc_expr(*if_expr.then_branch, phase);
+        if (if_expr.else_branch) {
+            walk_alloc_expr(*if_expr.else_branch.value(), phase);
+        }
+    } else if (expr.is<parser::TernaryExpr>()) {
+        const auto& t = expr.as<parser::TernaryExpr>();
+        walk_alloc_expr(*t.condition, phase);
+        walk_alloc_expr(*t.true_value, phase);
+        walk_alloc_expr(*t.false_value, phase);
+    } else if (expr.is<parser::IfLetExpr>()) {
+        const auto& il = expr.as<parser::IfLetExpr>();
+        walk_alloc_expr(*il.scrutinee, phase);
+        walk_alloc_expr(*il.then_branch, phase);
+        if (il.else_branch) {
+            walk_alloc_expr(*il.else_branch.value(), phase);
+        }
+    } else if (expr.is<parser::WhenExpr>()) {
+        const auto& when = expr.as<parser::WhenExpr>();
+        walk_alloc_expr(*when.scrutinee, phase);
+        for (const auto& arm : when.arms) {
+            if (arm.guard) {
+                walk_alloc_expr(*arm.guard.value(), phase);
+            }
+            walk_alloc_expr(*arm.body, phase);
+        }
+    } else if (expr.is<parser::LoopExpr>()) {
+        const auto& loop = expr.as<parser::LoopExpr>();
+        walk_alloc_expr(*loop.condition, phase);
+        walk_alloc_expr(*loop.body, phase);
+    } else if (expr.is<parser::WhileExpr>()) {
+        const auto& w = expr.as<parser::WhileExpr>();
+        walk_alloc_expr(*w.condition, phase);
+        walk_alloc_expr(*w.body, phase);
+    } else if (expr.is<parser::ForExpr>()) {
+        const auto& f = expr.as<parser::ForExpr>();
+        walk_alloc_expr(*f.iter, phase);
+        walk_alloc_expr(*f.body, phase);
+    } else if (expr.is<parser::ReturnExpr>()) {
+        const auto& ret = expr.as<parser::ReturnExpr>();
+        if (ret.value) {
+            walk_alloc_expr(*ret.value.value(), phase);
+        }
+    } else if (expr.is<parser::BreakExpr>()) {
+        const auto& br = expr.as<parser::BreakExpr>();
+        if (br.value) {
+            walk_alloc_expr(*br.value.value(), phase);
+        }
+    } else if (expr.is<parser::ArrayExpr>()) {
+        const auto& arr = expr.as<parser::ArrayExpr>();
+        if (std::holds_alternative<std::vector<parser::ExprPtr>>(arr.kind)) {
+            for (const auto& elem : std::get<std::vector<parser::ExprPtr>>(arr.kind)) {
+                walk_alloc_expr(*elem, phase);
+            }
+        } else {
+            const auto& rp = std::get<std::pair<parser::ExprPtr, parser::ExprPtr>>(arr.kind);
+            walk_alloc_expr(*rp.first, phase);
+            walk_alloc_expr(*rp.second, phase);
+        }
+    } else if (expr.is<parser::TupleExpr>()) {
+        for (const auto& elem : expr.as<parser::TupleExpr>().elements) {
+            walk_alloc_expr(*elem, phase);
+        }
+    } else if (expr.is<parser::StructExpr>()) {
+        const auto& s = expr.as<parser::StructExpr>();
+        for (const auto& field : s.fields) {
+            walk_alloc_expr(*field.second, phase);
+        }
+        if (s.base) {
+            walk_alloc_expr(*s.base.value(), phase);
+        }
+    } else if (expr.is<parser::ClosureExpr>()) {
+        walk_alloc_expr(*expr.as<parser::ClosureExpr>().body, phase);
+    } else if (expr.is<parser::NewExpr>()) {
+        for (const auto& arg : expr.as<parser::NewExpr>().args) {
+            walk_alloc_expr(*arg, phase);
+        }
+    } else if (expr.is<parser::BlockExpr>()) {
+        walk_alloc_block(expr.as<parser::BlockExpr>(), phase);
+    } else if (expr.is<parser::LowlevelExpr>()) {
+        const auto& ll = expr.as<parser::LowlevelExpr>();
+        for (const auto& stmt : ll.stmts) {
+            walk_alloc_stmt(*stmt, phase);
+        }
+        if (ll.expr) {
+            walk_alloc_expr(*ll.expr.value(), phase);
+        }
+    }
 }
 
 void SemanticLinter::add_issue(const SourceSpan& span, const char* code, const std::string& message,

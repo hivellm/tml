@@ -51,6 +51,9 @@ const char* RULE_FUNC_LENGTH = "C001";
 const char* RULE_CYCLOMATIC = "C002";
 const char* RULE_NESTING = "C003";
 
+// Memory-safety rules (M)
+const char* RULE_ALLOC_SIZE = "M001";
+
 // ============================================================================
 // Naming Convention Checks
 // ============================================================================
@@ -141,7 +144,9 @@ void print_lint_help() {
               << "Complexity Rules (C):\n"
               << "  C001  Function too long\n"
               << "  C002  High cyclomatic complexity\n"
-              << "  C003  Deep nesting\n";
+              << "  C003  Deep nesting\n\n"
+              << "Memory-safety Rules (M):\n"
+              << "  M001  Allocation size is a literal for a named struct (use size_of[T]())\n";
 }
 
 } // namespace tml::cli::linter

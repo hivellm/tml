@@ -115,6 +115,8 @@ LintConfig load_lint_config(const fs::path& project_root) {
                 config.check_unused = (value == "true");
             } else if (key == "check-complexity") {
                 config.check_complexity = (value == "true");
+            } else if (key == "check-alloc-size") {
+                config.check_alloc_size = (value == "true");
             }
         }
 

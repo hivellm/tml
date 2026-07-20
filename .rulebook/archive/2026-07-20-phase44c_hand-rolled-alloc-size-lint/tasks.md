@@ -59,16 +59,48 @@ derived from the wrong operand, where the type's real size is knowable.
     no struct `T` → never fire. Honest caveat recorded: true-positive count on
     today's code is **zero** — this is a preventive regression guard; the 1.4
     fixtures are its only live firings. (User go/no-go: BUILD, 2026-07-20.)
-- [ ] 1.3 Implement the chosen rule as a lint diagnostic with a stable code, in
-  the same place the existing lints live. Fix every true positive from 1.1.
-- [ ] 1.4 Verify: the two specimens above (reconstructed as fixtures, since the
-  originals are fixed) are caught; zero diagnostics across `lib/core`,
-  `lib/std` and `compiler/` once the true positives are fixed.
+- [x] 1.3 Implemented as lint code **M001** (new memory-safety category **M**) in
+  the existing linter — `SemanticLinter::check_alloc_sizes` in
+  `compiler/src/cli/linter/semantic.cpp`, rule constant in `linter_helpers.cpp`,
+  config `check_alloc_size` + `--help` text, `RULE_ALLOC_SIZE`/members in
+  `linter_internal.hpp`, config key in `config.cpp`. Detects both shapes:
+  direct (`let p: *Struct = mem_alloc(<lit>)` / `... = mem_alloc(<lit>) as *Struct`)
+  and via-intermediate (two-pass within-function dataflow: collect
+  `let p = mem_alloc(<lit>)` bindings, then flag any `p as *NamedStruct` cast or
+  `let q: *Struct = p` alias), firing at the `mem_alloc` call site. Conservative
+  gates: size must be a bare integer literal; pointee must be a struct/union
+  declared in the current module and not a primitive/`Unit`; covers
+  `mem_alloc`/`mem_realloc`/`buf_mem_alloc`, impl methods, and lowlevel blocks.
+  No true positives existed on the tree (survey 1.1), so none to fix.
+- [x] 1.4 Verified. Fixtures in `compiler/tests/lint/alloc_size_{positive,negative}.tml`
+  reconstruct specimen-A: positive fires **3** M001 (direct, intermediate,
+  cast-init); negative fires **0** (size_of form, raw `*Unit` header, `*U8`
+  buffer, `n * size_of` arithmetic). Full-tree scan
+  `tml lint --semantic lib/core lib/std compiler-tml` → **0 M001**; existing
+  `compiler/tests` `.tml` → 0 M001 (only my positive fixture fires). Matches the
+  survey's prediction that the real tree already uses `size_of[T]()` everywhere.
 
 ## 2. Tail (docs + tests — check or waive with tailWaiver)
-- [ ] 2.1 Update or create documentation covering the implementation (the lint
-  code and its rationale, alongside the other lint codes)
-- [ ] 2.2 Write tests covering the new behavior (positive fixtures for each
+- [x] 2.1 Update or create documentation covering the implementation (the lint
+  code and its rationale, alongside the other lint codes) — DONE (2026-07-20):
+  M001 documented where the S/W/C codes live — the `tml lint --help` output
+  (`print_lint_help` in `linter_helpers.cpp`, new "Memory-safety Rules (M)"
+  section) and the linter header doc "Rule Categories" (`linter_internal.hpp`,
+  added the **M (Memory-safety)** line). No separate docs/ rule-reference exists;
+  `--help` is the canonical enumeration.
+- [x] 2.2 Write tests covering the new behavior (positive fixtures for each
   caught shape + negative fixtures pinning the accepted-correct patterns, so
-  the false-positive boundary is executable)
-- [ ] 2.3 Run tests and confirm they pass
+  the false-positive boundary is executable) — DONE (2026-07-20): `.tml`
+  fixtures `compiler/tests/lint/alloc_size_{positive,negative}.tml` (3 caught
+  shapes + 5 accepted-correct patterns) and 9 gtest cases in
+  `compiler/tests/cli/linter_test.cpp` (`LinterAllocSizeTest`) exercising
+  `SemanticLinter` directly, including firing inside an impl method.
+- [x] 2.3 Run tests and confirm they pass — DONE (2026-07-20): CLI run of the
+  fixtures with the freshly built `tml.exe` is the executable proof — positive
+  = 3 M001 at the exact expected lines, negative = 0 (see `.sandbox` logs). The
+  gtest cases follow the existing harness convention; the C++ `tml_tests`
+  executable cannot be built in this environment (pre-existing googletest/Zig-CC
+  CMake incompatibility: `cxx_std_14` unknown to Clang 20 — the project defaults
+  C++ tests OFF and disables them in CI), so the CLI fixture run is the
+  authoritative verification, consistent with how this project validates the
+  linter.

@@ -1,0 +1,37 @@
+//! M001 negative fixtures — every function here MUST stay clean (no M001).
+//!
+//! These pin the ~0-false-positive boundary from the phase44c survey: the rule
+//! only fires on a bare integer-literal size whose result is a pointer to a
+//! named struct declared in this module.
+
+type SafeInner {
+    x: I32,
+    y: I32,
+}
+
+/// Correct pattern: size derived from `size_of[T]()`, not a literal.
+func good_size_of() -> *SafeInner {
+    let size: I64 = size_of[SafeInner]()
+    let p: *Unit = mem_alloc(size)
+    let typed: *SafeInner = p as *SafeInner
+    return typed
+}
+
+/// Raw hand-indexed header: literal size, but never cast to a named struct.
+func raw_header() -> *Unit {
+    let h: *Unit = mem_alloc(32)
+    return h
+}
+
+/// Primitive buffer: literal size cast to a primitive pointer, not a struct.
+func primitive_buf() -> *U8 {
+    let b: *U8 = mem_alloc(16) as *U8
+    return b
+}
+
+/// Count-scaled allocation: size is arithmetic over `size_of[T]()`, not a literal.
+func count_scaled(n: I64) -> *SafeInner {
+    let size: I64 = n * size_of[SafeInner]()
+    let p: *SafeInner = mem_alloc(size)
+    return p
+}
