@@ -684,6 +684,21 @@ private:
                            const std::string& type_name, const std::string& llvm_type,
                            const SourceSpan& def_span = {});
     void register_heap_str_for_drop(const std::string& var_name, const std::string& var_reg);
+    // Computes the drop shape for `type_name` (does it implement Drop, need
+    // recursive field-level drops, or enum variant-aware drops). Returns false
+    // when the type is trivially destructible (no drop needed). On true, sets
+    // the three flags and ensures the type's drop method is queued for
+    // instantiation and registered in functions_ so callers can emit the call.
+    // Shared by register_for_drop (scope-exit RAII) and emit_drop_in_place_glue
+    // (the drop_in_place intrinsic) so both agree on drop shape and symbol setup.
+    bool analyze_drop_shape(const std::string& type_name, bool& out_has_drop,
+                            bool& out_needs_field_drops, bool& out_needs_enum_drop);
+    // Emits drop glue for the value of `pointee` type located at `ptr_reg`
+    // (a raw LLVM `ptr`), inline at the current insertion point. This is the
+    // codegen realization of the `drop_in_place[T](mut ref T)` intrinsic: it
+    // runs T's destructor (Drop impl, field-level, enum variant, or Str free)
+    // without moving the value. No-op when T is trivially destructible.
+    void emit_drop_in_place_glue(const std::string& ptr_reg, const types::TypePtr& pointee);
     bool is_heap_str_producer(const parser::Expr& expr) const;
     void emit_scope_drops(); // Emit drops for current scope only
     void emit_all_drops();   // Emit drops for all scopes (for return)

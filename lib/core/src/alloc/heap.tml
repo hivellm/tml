@@ -27,7 +27,7 @@
 //! - Both can be dereferenced to access the underlying value
 
 use core::runtime::mem::{mem_alloc, mem_free, size_of}
-use core::ops::{Deref, DerefMut}
+use core::ops::{Deref, DerefMut, drop_in_place}
 use core::traits::clone::Duplicate
 use core::fmt::{Display, Debug}
 use core::traits::default::Default
@@ -265,6 +265,10 @@ impl[T] Drop for Heap[T] {
     @inline
     func drop(mut this) {
         if this.ptr != null {
+            // Run the payload's destructor in place before reclaiming the
+            // allocation — otherwise any handles it owns (Str/Heap/Shared/...)
+            // would leak. No-op for trivially-destructible T.
+            lowlevel { drop_in_place(mut ref (*this.ptr)) }
             mem_free(this.ptr as *Unit)
         }
     }

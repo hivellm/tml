@@ -19,6 +19,7 @@
 
 use core::runtime::intrinsics::{ptr_read, ptr_write, mem_free}
 use core::runtime::mem::size_of
+use core::ops::drop_in_place
 
 /// A dynamic array that grows automatically.
 ///
@@ -295,7 +296,8 @@ impl[T] List[T] {
         // local runs its drop exactly once; no-op for primitive T.
         for i in 0 to cur_len {
             let elem_ptr: *T = (data_addr + i * stride) as *T
-            let _elem: T = lowlevel { ptr_read[T](elem_ptr) }
+            // Run each element's destructor in place — no owning copy needed.
+            lowlevel { drop_in_place(mut ref (*elem_ptr)) }
         }
 
         // Free data buffer
@@ -351,9 +353,9 @@ impl[T] List[T] {
                 }
                 write_idx = write_idx + 1
             } else {
-                // Removed element: take ownership so its drop releases the
-                // handles (otherwise removal would leak them).
-                let _removed: T = lowlevel { ptr_read[T](elem_ptr) }
+                // Removed element: run its destructor in place to release any
+                // handles it owns (otherwise removal would leak them).
+                lowlevel { drop_in_place(mut ref (*elem_ptr)) }
             }
         }
 

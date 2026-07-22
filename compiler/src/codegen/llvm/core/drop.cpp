@@ -39,6 +39,12 @@ TML_MODULE("codegen_x86")
 
 namespace tml::codegen {
 
+// Forward declarations for file-local drop helpers defined later in this file.
+// emit_drop_in_place_glue (above their definitions) needs the mangled-name and
+// LLVM-type mappers.
+static std::string mangled_type_name_for_drop(const types::TypePtr& type);
+static std::string llvm_type_for_drop(const types::TypePtr& type);
+
 // phase26b Step 2 join-proof gate: true when TML_DROP_FACTS_DEBUG is set to a
 // non-empty, non-"0" value. Cached on first query.
 static bool drop_facts_debug_enabled() {
@@ -208,13 +214,8 @@ void LLVMIRGen::set_ownership_facts(const std::vector<PlaceOwnershipFact>& facts
     }
 }
 
-void LLVMIRGen::register_for_drop(const std::string& var_name, const std::string& var_reg,
-                                  const std::string& type_name, const std::string& llvm_type,
-                                  const SourceSpan& def_span) {
-    if (type_name.empty()) {
-        return;
-    }
-
+bool LLVMIRGen::analyze_drop_shape(const std::string& type_name, bool& out_has_drop,
+                                  bool& out_needs_field_drops, bool& out_needs_enum_drop) {
     // Check if the type directly implements Drop
     bool has_drop = env_.type_implements(type_name, "Drop");
 
@@ -346,8 +347,75 @@ void LLVMIRGen::register_for_drop(const std::string& var_name, const std::string
     }
 
     if (!has_drop && !needs_field_drops && !needs_enum_drop) {
+        return false;
+    }
+
+    out_has_drop = has_drop;
+    out_needs_field_drops = needs_field_drops;
+    out_needs_enum_drop = needs_enum_drop;
+
+    // Ensure the type's drop method is queued for instantiation and registered
+    // in functions_ so emit_drop_call / emit_field_level_drops can resolve it.
+    // For generic imported types, request Drop method instantiation
+    // This handles types like MutexGuard__I32 from std::sync
+    auto sep_pos = type_name.find("__");
+    if (sep_pos != std::string::npos) {
+        std::string base_type = type_name.substr(0, sep_pos);
+
+        // Check if Drop impl method already generated
+        std::string mangled_drop = mangle_impl_method(type_name, "drop");
+        TML_DEBUG_LN("[DROP]   base_type=" << base_type << ", mangled_drop=" << mangled_drop
+                                           << ", already_generated="
+                                           << (generated_impl_methods_.find(mangled_drop) !=
+                                               generated_impl_methods_.end()));
+        if (generated_impl_methods_.find(mangled_drop) == generated_impl_methods_.end()) {
+            // Pass empty type_subs — generic.cpp's recovery logic will parse
+            // the mangled name and map type params correctly using the impl's
+            // actual generic param names (handles both single [T] and multi [K,V]).
+            std::unordered_map<std::string, types::TypePtr> empty_subs;
+            pending_impl_method_instantiations_.push_back(
+                PendingImplMethod{type_name, "drop", empty_subs, base_type, "",
+                                  /*is_library_type=*/true});
+            generated_impl_methods_.insert(mangled_drop);
+
+            // Pre-register in functions_ so emit_drop_call can find it
+            std::string method_name = type_name + "_drop";
+            functions_[method_name] = FuncInfo{"@" + mangled_drop, "void (ptr)", "void", {"ptr"}};
+        }
+    } else {
+        // Non-generic type with Drop impl (e.g., Condvar, DroppableResource)
+        // Need to ensure the drop function exists and is findable
+        std::string method_name = type_name + "_drop";
+        if (functions_.find(method_name) == functions_.end()) {
+            std::string mangled_drop = mangle_impl_method(type_name, "drop");
+            bool is_library = !find_module_for_type(type_name).empty();
+            functions_[method_name] = FuncInfo{"@" + mangled_drop, "void (ptr)", "void", {"ptr"}};
+            // Request instantiation
+            std::unordered_map<std::string, types::TypePtr> empty_subs;
+            pending_impl_method_instantiations_.push_back(
+                PendingImplMethod{type_name, "drop", empty_subs, type_name, "",
+                                  /*is_library_type=*/is_library});
+            generated_impl_methods_.insert(mangled_drop);
+        }
+    }
+
+    return true;
+}
+
+void LLVMIRGen::register_for_drop(const std::string& var_name, const std::string& var_reg,
+                                  const std::string& type_name, const std::string& llvm_type,
+                                  const SourceSpan& def_span) {
+    if (type_name.empty()) {
         return;
     }
+
+    bool has_drop = false;
+    bool needs_field_drops = false;
+    bool needs_enum_drop = false;
+    if (!analyze_drop_shape(type_name, has_drop, needs_field_drops, needs_enum_drop)) {
+        return;
+    }
+    (void)has_drop;
 
     TML_DEBUG_LN("[DROP] Registering " << var_name << " for drop, type=" << type_name
                                        << (needs_enum_drop ? " (enum-drop)" : "")
@@ -375,52 +443,63 @@ void LLVMIRGen::register_for_drop(const std::string& var_name, const std::string
             }
         }
         drop_scopes_.back().push_back(di);
-
-        // For generic imported types, request Drop method instantiation
-        // This handles types like MutexGuard__I32 from std::sync
-        auto sep_pos = type_name.find("__");
-        if (sep_pos != std::string::npos) {
-            std::string base_type = type_name.substr(0, sep_pos);
-
-            // Check if Drop impl method already generated
-            std::string mangled_drop = mangle_impl_method(type_name, "drop");
-            TML_DEBUG_LN("[DROP]   base_type=" << base_type << ", mangled_drop=" << mangled_drop
-                                               << ", already_generated="
-                                               << (generated_impl_methods_.find(mangled_drop) !=
-                                                   generated_impl_methods_.end()));
-            if (generated_impl_methods_.find(mangled_drop) == generated_impl_methods_.end()) {
-                // Pass empty type_subs — generic.cpp's recovery logic will parse
-                // the mangled name and map type params correctly using the impl's
-                // actual generic param names (handles both single [T] and multi [K,V]).
-                std::unordered_map<std::string, types::TypePtr> empty_subs;
-                pending_impl_method_instantiations_.push_back(
-                    PendingImplMethod{type_name, "drop", empty_subs, base_type, "",
-                                      /*is_library_type=*/true});
-                generated_impl_methods_.insert(mangled_drop);
-
-                // Pre-register in functions_ so emit_drop_call can find it
-                std::string method_name = type_name + "_drop";
-                functions_[method_name] =
-                    FuncInfo{"@" + mangled_drop, "void (ptr)", "void", {"ptr"}};
-            }
-        } else {
-            // Non-generic type with Drop impl (e.g., Condvar, DroppableResource)
-            // Need to ensure the drop function exists and is findable
-            std::string method_name = type_name + "_drop";
-            if (functions_.find(method_name) == functions_.end()) {
-                std::string mangled_drop = mangle_impl_method(type_name, "drop");
-                bool is_library = !find_module_for_type(type_name).empty();
-                functions_[method_name] =
-                    FuncInfo{"@" + mangled_drop, "void (ptr)", "void", {"ptr"}};
-                // Request instantiation
-                std::unordered_map<std::string, types::TypePtr> empty_subs;
-                pending_impl_method_instantiations_.push_back(
-                    PendingImplMethod{type_name, "drop", empty_subs, type_name, "",
-                                      /*is_library_type=*/is_library});
-                generated_impl_methods_.insert(mangled_drop);
-            }
-        }
     }
+}
+
+void LLVMIRGen::emit_drop_in_place_glue(const std::string& ptr_reg,
+                                        const types::TypePtr& pointee) {
+    if (!pointee) {
+        return;
+    }
+
+    // Str payload: free the heap string. The pointer `ptr_reg` addresses the
+    // slot that holds the Str's char* value; emit_drop_call loads it and calls
+    // tml_str_free (which is a no-op for non-heap/global strings).
+    if (pointee->is<types::PrimitiveType>()) {
+        if (pointee->as<types::PrimitiveType>().kind == types::PrimitiveKind::Str) {
+            DropInfo di;
+            di.var_name = "__drop_in_place";
+            di.var_reg = ptr_reg;
+            di.type_name = "Str";
+            di.llvm_type = "ptr";
+            di.is_heap_str = true;
+            emit_drop_call(di);
+        }
+        // Every other primitive (I32/F64/Bool/...) is trivially destructible.
+        return;
+    }
+
+    // References and raw pointers are non-owning borrows — dropping the pointee
+    // through them is not our responsibility.
+    if (pointee->is<types::RefType>() || pointee->is<types::PtrType>()) {
+        return;
+    }
+
+    // Named/aggregate types: recover the mangled name and LLVM type, then reuse
+    // the same drop-shape analysis and emission path as scope-exit RAII.
+    std::string type_name = mangled_type_name_for_drop(pointee);
+    if (type_name.empty()) {
+        return;
+    }
+    std::string llvm_type = llvm_type_for_drop(pointee);
+
+    bool has_drop = false;
+    bool needs_field_drops = false;
+    bool needs_enum_drop = false;
+    if (!analyze_drop_shape(type_name, has_drop, needs_field_drops, needs_enum_drop)) {
+        // Trivially destructible aggregate — nothing to do.
+        return;
+    }
+    (void)has_drop;
+
+    DropInfo di;
+    di.var_name = "__drop_in_place";
+    di.var_reg = ptr_reg;
+    di.type_name = type_name;
+    di.llvm_type = llvm_type;
+    di.needs_field_drops = needs_field_drops;
+    di.needs_enum_drop = needs_enum_drop;
+    emit_drop_call(di);
 }
 
 void LLVMIRGen::register_heap_str_for_drop(const std::string& var_name,
@@ -1127,87 +1206,13 @@ void LLVMIRGen::ensure_enum_drop_function(const std::string& enum_type_name) {
                      env_.type_implements(mangled.substr(0, mangled.find("__")), "Drop"));
 
                 if (has_drop_impl) {
-                    // For Heap[T] where T needs drop: drop inner before free
-                    if (mangled.starts_with("Heap__")) {
-                        std::string inner = mangled.substr(6);
-                        bool inner_is_this_enum = (inner == enum_type_name);
-                        bool inner_needs = env_.type_needs_drop(inner);
-                        if (!inner_needs) {
-                            auto ie = env_.lookup_enum(inner);
-                            if (ie.has_value())
-                                inner_needs = true;
-                        }
-                        if (inner_is_this_enum || inner_needs) {
-                            // Load Heap.ptr (field 0)
-                            std::string hp = fr();
-                            e("  " + hp + " = getelementptr inbounds %struct." + mangled +
-                              ", ptr " + field_ptr + ", i32 0, i32 0");
-                            std::string rp = fr();
-                            e("  " + rp + " = load ptr, ptr " + hp);
-                            std::string nn = fr();
-                            e("  " + nn + " = icmp ne ptr " + rp + ", null");
-                            std::string idb = "edf_hi" + std::to_string(lc);
-                            std::string aib = "edf_hd" + std::to_string(lc++);
-                            e("  br i1 " + nn + ", label %" + idb + ", label %" + aib);
-                            e(idb + ":");
-                            // Recursive call to THIS function for self-ref enums
-                            if (inner_is_this_enum) {
-                                e("  call void @" + func_name + "(ptr " + rp + ")");
-                            } else {
-                                // Different inner type. Three cases:
-                                //   (a) inner is an enum — pre-emit its drop body
-                                //       via `ensure_enum_drop_function` so the
-                                //       emitted call resolves at link time.
-                                //   (b) inner is a struct with an EXPLICIT user
-                                //       Drop impl — that impl was (or will be)
-                                //       emitted elsewhere, so just reference it.
-                                //   (c) inner is a struct with only auto-synthesised
-                                //       drop (droppable fields but no user impl).
-                                //       `mangle_impl_method(inner, "drop")` names a
-                                //       function that the pending-impl pipeline
-                                //       can't actually synthesise for a non-generic
-                                //       library struct without an impl block, so
-                                //       emitting the call would dangle. Skip the
-                                //       nested drop in that case and rely on
-                                //       `Heap::drop` below to at least reclaim the
-                                //       outer allocation — losing inner-field
-                                //       cleanup is a leak, not a miscompile.
-                                auto ienum = env_.lookup_enum(inner);
-                                bool inner_is_enum =
-                                    ienum.has_value() ||
-                                    pending_generic_enums_.count(inner) > 0;
-                                bool inner_has_explicit_drop =
-                                    env_.type_implements(inner, "Drop");
-                                if (inner_is_enum) {
-                                    ensure_enum_drop_function(inner);
-                                }
-                                bool should_call_inner_drop =
-                                    inner_is_enum || inner_has_explicit_drop;
-                                if (should_call_inner_drop) {
-                                    auto inner_dk = inner + "_drop";
-                                    auto inner_it = functions_.find(inner_dk);
-                                    std::string inner_fn;
-                                    if (inner_it != functions_.end()) {
-                                        inner_fn = inner_it->second.llvm_name;
-                                    } else {
-                                        inner_fn =
-                                            "@" + mangle_impl_method(inner, "drop");
-                                    }
-                                    e("  call void " + inner_fn + "(ptr " + rp +
-                                      ")");
-                                } else {
-                                    // Struct without explicit Drop — skip nested
-                                    // drop, note the leak in the IR comment.
-                                    e("  ; skipped drop for inner struct '" +
-                                      inner +
-                                      "' (no explicit Drop impl; fields may leak)");
-                                }
-                            }
-                            e("  br label %" + aib);
-                            e(aib + ":");
-                        }
-                    }
-
+                    // Handle/owning types (Heap[T], Shared[T], ...) now recursively
+                    // drop their payload inside their OWN drop method (via the
+                    // `drop_in_place` intrinsic) before reclaiming their allocation.
+                    // So we simply call the type's drop here — the old hardcoded
+                    // `Heap__` inner pre-drop was removed because, combined with the
+                    // payload drop now emitted inside `Heap::drop`, it double-freed
+                    // the inner value (L-022 / phase0b).
                     // Now call the Heap/type drop (e.g., mem_free)
                     std::string dfk = mangled + "_drop";
                     auto dit = functions_.find(dfk);

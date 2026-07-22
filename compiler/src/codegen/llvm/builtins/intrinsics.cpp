@@ -138,6 +138,8 @@ auto LLVMIRGen::try_gen_intrinsic(const std::string& fn_name, const parser::Call
         "ctlz", "cttz", "ctpop", "bswap", "bitreverse",
         // Drop intrinsic - for explicit destruction
         "drop",
+        // drop_in_place[T](mut ref T) - run T's destructor in place (no move)
+        "drop_in_place",
         // Checked arithmetic intrinsics
         "checked_add", "checked_sub", "checked_mul", "checked_div",
         // Saturating arithmetic intrinsics
@@ -1071,6 +1073,65 @@ auto LLVMIRGen::try_gen_intrinsic(const std::string& fn_name, const parser::Call
             return "0";
         }
         return "0";
+    }
+
+    // drop_in_place[T](value: mut ref T)
+    //
+    // Compiler intrinsic (L-022 fix): runs T's destructor on the value the
+    // pointer addresses, WITHOUT moving it. The library body of
+    // `core::ops::drop_in_place` is `lowlevel { drop_in_place(value) }`; that
+    // inner self-call is intercepted here and lowered to the monomorphized drop
+    // glue for the concrete pointee type T, instead of a (recursive) function
+    // call. No-op when T is trivially destructible.
+    if (intrinsic_name == "drop_in_place") {
+        if (!call.args.empty()) {
+            std::string ptr = gen_expr(*call.args[0]);
+            std::string ptr_type = last_expr_type_;
+            // The argument is a `mut ref T` / `*T`, which lowers to `ptr`. If it
+            // materialized as an integer address, normalize with inttoptr.
+            if (ptr_type == "i64") {
+                std::string conv = fresh_reg();
+                emit_line("  " + conv + " = inttoptr i64 " + ptr + " to ptr");
+                ptr = conv;
+            }
+
+            // Recover the concrete pointee type T at this monomorphized site.
+            types::TypePtr pointee;
+            // 1. Explicit generic argument: drop_in_place[T](...)
+            if (call.callee->is<parser::PathExpr>()) {
+                const auto& path_expr = call.callee->as<parser::PathExpr>();
+                if (path_expr.generics && !path_expr.generics->args.empty() &&
+                    path_expr.generics->args[0].is_type()) {
+                    pointee = resolve_parser_type_with_subs(*path_expr.generics->args[0].as_type(),
+                                                            current_type_subs_);
+                }
+            }
+            // 2. Otherwise infer from the argument: `mut ref T` / `*T` → pointee T,
+            //    then substitute any active generic params (T → concrete).
+            if (!pointee) {
+                types::TypePtr arg_type = infer_expr_type(*call.args[0]);
+                if (arg_type) {
+                    if (arg_type->is<types::RefType>()) {
+                        pointee = arg_type->as<types::RefType>().inner;
+                    } else if (arg_type->is<types::PtrType>()) {
+                        pointee = arg_type->as<types::PtrType>().inner;
+                    } else {
+                        // Fallback: the arg was already a value place of type T.
+                        pointee = arg_type;
+                    }
+                }
+                if (pointee) {
+                    pointee = apply_type_substitutions(pointee, current_type_subs_);
+                }
+            }
+
+            if (pointee) {
+                emit_drop_in_place_glue(ptr, pointee);
+            }
+            last_expr_type_ = "void";
+            return std::string("0");
+        }
+        return std::string("0");
     }
 
     // store_byte(ptr: *U8, offset: I64, byte: I32) - store byte at ptr+offset

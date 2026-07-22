@@ -1,6 +1,7 @@
 # Codegen Debugger Memory
 
 ## Index
+- [drop-in-place-intrinsic.md](drop-in-place-intrinsic.md) - phase0b L-022: drop_in_place made a real AST-codegen intrinsic (emit_drop_in_place_glue + analyze_drop_shape extracted from register_for_drop); wired Heap/Shared/Sync/List payload drop; removed enum Heap pre-drop double-free. KNOWN pre-existing parse_mangled_type_string arity bug leaks double-nested generic payloads (2026-07-22, FIXED)
 - [test-entry-wrapper-false-pass.md](test-entry-wrapper-false-pass.md) - phase44a: panicking @test reported test_pass — entry wrapper discarded tml_run_test_with_catch result + unconditional `ret i32 0`; also SEH/longjmp fastfail, watchdog leak, invalid NDJSON (2026-07-19, FIXED)
 - [borrow-maybe-ref-and-provenance-bisect.md](borrow-maybe-ref-and-provenance-bisect.md) - interior-ref borrow propagation through Maybe[ref V] when/let-else (ref_kind_in_type recursion, check_stmt didn't visit LetElseStmt at all); + source-swap provenance bisect to prove regression-vs-pre-existing without a compiler rebuild (2026-07-19)
 - [bare-name-struct-layout-collision.md](bare-name-struct-layout-collision.md) - test-local struct (Row) inherits same-named LIBRARY struct's layout under shared-stdlib codegen-state restore; gen_struct_decl's "already emitted" guard + bare-name CodegenLibraryState keys. Fix = skip restoring library types shadowed by local decls + strip type-def text (2026-07-19, FIXED)

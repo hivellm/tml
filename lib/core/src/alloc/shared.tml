@@ -32,7 +32,7 @@
 //! when sharing is only needed within a single thread.
 
 use core::runtime::mem::{mem_alloc, mem_free, size_of}
-use core::ops::Deref
+use core::ops::{Deref, drop_in_place}
 use core::traits::clone::Duplicate
 use core::fmt::{Display, Debug}
 use core::traits::default::Default
@@ -342,6 +342,10 @@ impl[T] Shared[T] {
         lowlevel { (*this.ptr).strong_count = new_strong }
 
         if new_strong == 0 {
+            // Last strong ref released — run the payload's destructor in place
+            // before the control block can be freed (weak refs keep it alive
+            // but observe a dropped value). No-op for trivially-destructible T.
+            lowlevel { drop_in_place(mut ref (*this.ptr).value) }
             // Decrement the implicit weak ref held by strong refs
             let old_weak: I32 = (*this.ptr).weak_count
             let new_weak: I32 = old_weak - 1
