@@ -261,6 +261,11 @@ type State {
     Stopped,
 }
 
+// phase0a: the state-machine test passes the same State value to two
+// consuming functions — with strict moves on (the default) the second call
+// is a use-after-move unless State is Copy. It is POD (payload is I32).
+impl Copy for State {}
+
 func state_value(s: State) -> I32 {
     let result: I32 = when s {
         Initial => 0i32,

@@ -1,0 +1,23 @@
+// phase0a positive fixture (L-021): `let b = a` on a Drop type, NO imports.
+// Before the phase0a routing gate this shape took the MIR codegen path and
+// printed "drop R" TWICE (double-drop: mark_moved has zero call sites in the
+// MIR builder). The gate now routes any module implementing Drop to the AST
+// path, where borrow ownership facts suppress the moved-from drop.
+//
+// Gate: builds clean (a plain move is legal), runs exit 0, stdout contains
+// exactly ONE "drop R" line.
+type R {
+    id: I64
+}
+
+impl Drop for R {
+    func drop(mut this) {
+        println("drop R")
+    }
+}
+
+func main() {
+    let a = R { id: 1 }
+    let b = a
+    println(`have {b.id}`)
+}

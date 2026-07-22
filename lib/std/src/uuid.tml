@@ -49,6 +49,11 @@ pub type Uuid {
     lo: I64
 }
 
+// phase0a: a UUID is a 128-bit POD value (two I64s) — Copy. Without this,
+// strict move checking rejects reusing a namespace UUID across two `v3`/`v5`
+// calls.
+impl Copy for Uuid {}
+
 // ============================================================================
 // Internal helpers
 // ============================================================================
@@ -529,6 +534,15 @@ impl Uuid {
 impl Hash for Uuid {
     pub func hash(this) -> I64 {
         return this.hi * 31 + this.lo
+    }
+}
+
+// phase0a: `impl Eq` (marker) existed with no `PartialEq` providing `eq` —
+// a latent bug that was masked while `Uuid` was move-only (tests failed
+// earlier on a move error). Two 128-bit UUIDs are equal iff both halves match.
+impl PartialEq for Uuid {
+    pub func eq(this, other: ref Uuid) -> Bool {
+        return this.hi == other.hi and this.lo == other.lo
     }
 }
 

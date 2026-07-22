@@ -1,0 +1,22 @@
+// phase0a negative fixture: reading a moved-from binding after `let b = a`
+// must be a B-class "use of moved value" diagnostic BY DEFAULT.
+type R {
+    id: I64
+}
+
+impl Drop for R {
+    func drop(mut this) {
+        println("drop R")
+    }
+}
+
+func take(r: R) -> I64 {
+    return r.id
+}
+
+func main() {
+    let a = R { id: 1 }
+    let b = a
+    let x = take(a)
+    println(`{b.id} {x}`)
+}

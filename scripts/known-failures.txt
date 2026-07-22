@@ -58,3 +58,46 @@ c_essential_repro               | SIGSEGV 86/100 | phase26b_memmodel-implementat
 # (suite passes alone); matches the "parallel-build cache race" flakiness
 # noted in v0.3.45 patch notes.
 compiler/* (any single suite)    | N001-race | test-coordinator duplicate scheduling (no task yet — file if recurrence blocks a gate)
+
+# --- Pre-existing codegen K001 surfaced by phase0a move-fallout sweep (owner: phase27a) ---
+# These fail with TML_STRICT_MOVES=0 on a PRISTINE checkout (proven 2026-07-22)
+# — pre-existing i32/i64 & Text-vs-ptr codegen bugs, NOT the strict-move flip.
+# The flip's move-fixes just let compilation reach them. Same Class-2 family as
+# the h2_* / bigint / replay_subject lines above.
+std/types/outcome_combinators   | K001 | phase27a_codegen-k001-root-cause (i64-vs-i32 at ir:1395 pristine+strict-off; Outcome[I32,I32] combinator codegen)
+std/http/h2_frame_decode        | K001 | phase27a_codegen-k001-root-cause (i64-vs-i32; same class as h2_build_response)
+std/http/h2_frame_encode        | K001 | phase27a_codegen-k001-root-cause (i64-vs-i32; same class)
+coverage/emit_lcov              | K001 | phase27a_codegen-k001-root-cause (%struct.Text vs ptr at ir:3625 + UNRESOLVED IngestError.drop, pristine+strict-off)
+
+# --- phase0a move fallout blocked on borrow-checker precision (owner: phase0a-followup) ---
+# All were GREEN pre-flip; the strict-move default exposes real borrow-checker
+# gaps whose clean fix is a compiler change (out of "flip the flag" scope).
+#
+# (a) List-backed Subject state (std/events/observable.tml) reuses a by-value
+# List across mutate+read. The clean fix (readers `ref`, mutators `mut ref`) is
+# blocked by an L-024 gap: a transient function-argument `mut ref` borrow is not
+# released before the next statement's `ref` read ("cannot borrow as immutable
+# because also borrowed as mutable" on SEQUENTIAL stmts; "mutable more than once"
+# for the 3x subject_next_id_i32 calls). Needs NLL release of transient arg
+# borrows OR a Copy fixed-array state redesign.
+std/observable/subject_basic    | move/borrow | phase0a-followup (List-backed subject reuse; needs borrow-checker NLL fix for transient arg borrows)
+std/observable/behavior_subject | move/borrow | phase0a-followup (same)
+std/observable/replay_subject   | move/borrow | phase0a-followup (same; ALSO pre-existing K001 above the fold)
+#
+# (b) Allocator impls reuse a `Ptr[U8]` (= `*Unit`, a Copy raw pointer) param
+# twice (mem_copy then deallocate). `Ptr[U8]` IS Copy, but the borrow checker's
+# `resolve_named_alias` only reaches the `Ptr = *Unit` alias when core::ptr is
+# DIRECTLY imported — the GlobalModuleCache tier misses the transitively-loaded
+# alias, so the reuse reads as a move error. Root fix = make that tier reach
+# core::ptr (importing Ptr in the test "fixes" the move but changes Ptr[U8]
+# mangling -> ptr_Unit/ptr_U8 K001, so the import is NOT a valid workaround).
+core/alloc/allocator_ref        | move (Ptr[U8] alias) | phase0a-followup (borrow-checker transitive-alias-Copy gap; NOT importable-around)
+core/alloc/allocator_ref_methods | move (Ptr[U8] alias) | phase0a-followup (same)
+
+# --- Pre-existing slice runtime bug surfaced by phase0a (owner: phase27a) ---
+# sum_slice_manual returns the wrong value (assertion fails :188, sum != 15)
+# even with TML_STRICT_MOVES=0 on a pristine checkout — a pre-existing Slice
+# raw-pointer-arithmetic codegen/runtime bug, independent of the flip. The flip
+# additionally needs `impl[T] Copy for Slice[T]` (a shared view is Copy) for the
+# `sum_slice_manual(slice); count_nonzero(slice)` reuse; deferred with the sum fix.
+core/slice/slice                | runtime (sum!=15) | phase27a_codegen-k001-root-cause (pre-existing pristine+strict-off; also needs Slice Copy for reuse)

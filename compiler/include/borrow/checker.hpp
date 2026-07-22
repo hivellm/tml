@@ -966,14 +966,13 @@ private:
     /// Current statement index for location tracking.
     size_t current_stmt_ = 0;
 
-    /// Staged use-after-move policy gate (phase26f 1.2). Read once from the
-    /// `TML_STRICT_MOVES` environment variable at construction. When false
-    /// (default), the checker still records `OwnershipState::Moved` at move
-    /// sites so ownership facts carry signal, but suppresses every
-    /// move-derived diagnostic — zero behaviour change vs. the pre-phase26f
-    /// checker. When true, use-after-move / move-while-borrowed / borrow- and
-    /// assign-after-move become hard B-class errors (Rust-strict).
-    bool strict_moves_ = false;
+    /// Use-after-move policy gate. ON by default since phase0a: use-after-move
+    /// / move-while-borrowed / borrow- and assign-after-move are hard B-class
+    /// errors (Rust-strict). `TML_STRICT_MOVES=0` is a deprecated opt-OUT
+    /// escape hatch (kept for one release) that suppresses every move-derived
+    /// diagnostic while still recording `OwnershipState::Moved` so ownership
+    /// facts carry signal.
+    bool strict_moves_ = true;
 
     /// Current loop nesting depth (for break/continue analysis).
     int loop_depth_ = 0;

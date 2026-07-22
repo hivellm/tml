@@ -942,6 +942,21 @@ std::any provide_codegen_unit(QueryContext& ctx, const QueryKey& key) {
                 has_local_generics = true;
                 break;
             }
+            // phase0a (L-021): the MIR path has no move tracking — a droppable
+            // local double-drops on `let b = a`, drops a returned local before
+            // the caller reads it, and double-drops struct-captured values
+            // (BuildContext::mark_moved has zero call sites). Route any module
+            // that implements Drop to the AST path, where borrow ownership
+            // facts suppress moved-from drops. Remove when MIR gets a real
+            // DropInst + move facts (ADR-009 step 4 / phases 30-33).
+            if (impl.trait_type && impl.trait_type->is<parser::NamedType>()) {
+                const auto& trait_named = impl.trait_type->as<parser::NamedType>();
+                if (!trait_named.path.segments.empty() &&
+                    trait_named.path.segments.back() == "Drop") {
+                    has_local_generics = true;
+                    break;
+                }
+            }
             if (impl.self_type && impl.self_type->is<parser::NamedType>()) {
                 const auto& named = impl.self_type->as<parser::NamedType>();
                 if (named.generics.has_value() && !named.generics->args.empty()) {

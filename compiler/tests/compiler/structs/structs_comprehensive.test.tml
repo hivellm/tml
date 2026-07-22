@@ -14,6 +14,11 @@ type Point {
     y: I32,
 }
 
+// phase0a: several tests pass the same Point/Counter value to two consuming
+// functions — with strict moves on (the default) the second call is a
+// use-after-move unless the type is Copy. Both are PODs.
+impl Copy for Point {}
+
 @test
 func test_struct_construction() -> I32 {
     let p: Point = Point { x: 10, y: 20 }
@@ -312,6 +317,8 @@ type Counter {
     value: I32,
     step: I32,
 }
+
+impl Copy for Counter {}
 
 impl Counter {
     func new(start: I32, step: I32) -> Counter {

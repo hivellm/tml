@@ -82,3 +82,47 @@ at floor; core/hash and compiler/borrow canaries clean.
 NOTE (separate latent bug, out of scope here): the standalone test dispatcher
 reports `test_pass` for a body that panics mid-run. This masks real failures and
 should be fixed in the test-dispatcher codegen (`testing_dispatcher_gen.cpp`).
+(2026-07-20 status: fixed by phase44a / d18f3f52.)
+
+## Findings (2026-07-20, during phase0a gating) — specimen #6: stdlib fast-path
+## emits unsubstituted generic return types + coordinator segfault
+
+**Repro (~70 s, deterministic failure class):**
+```
+TML_STDLIB_FASTPATH=1 ./build/debug/bin/tml.exe test \
+  lib/std/tests/collections/btreemap.test.tml \
+  lib/std/tests/collections/btreemap_iter.test.tml \
+  lib/std/tests/collections/btreemap_range.test.tml \
+  --no-fail-fast --no-cache
+```
+→ K001 `'%tN' defined with type '%struct.List__T' but expected
+'%struct.List__I64'`; the same 9-file superset alternates between this K001
+and a hard SEGFAULT of the test coordinator (exit 139). Same command with
+`TML_STDLIB_FASTPATH=0` → all green. The fast-path auto-enables at ≥32
+files, which is why the consolidated suites (std/collections, full run)
+crash while small targeted runs and `--path` standalone runs pass.
+
+**Mechanism (IR captured via `TML_DUMP_FAILING_IR`):** inside re-emitted
+library bodies (`BTreeMap__I64__I64::iter` / `::new`, emitted on demand from
+the captured `CodegenLibraryState`), calls to `List__I64::new` carry the
+correctly-mangled SYMBOL but the return type is rendered from the DECLARED
+generic signature — `%struct.List__T` — because the enclosing substitution
+map only holds `{K→I64, V→I64}`; the callee's own `T` never gets chained
+through. On the normal (non-cached) path the same emission is correct
+(FuncInfo for the instantiation resolves the concrete return type). Also
+seen in the same runs: `use of undefined value` for on-demand stdlib bodies
+(`Buffer::new`, `I32::debug_string`, `core::iter repeat_n_i32`) — the
+reference-driven emission misses them only in fast-path mode.
+
+**Independence proof:** identical failures with `TML_STRICT_MOVES=0` (the
+phase0a flip changes diagnostics only). NOT reproducible before the
+40-file threshold. Suspect window for the regression: v0.3.81..HEAD
+(the phase26g mut-this signature flips and fc54dd8c's deque.tml snapshot
+change alter which bodies the fast-path re-emits); the fast-path's own
+zero-divergence gate (`TML_STDLIB_FASTPATH=1` forced) has evidently not
+been re-run since.
+
+**Workaround until fixed:** run consolidated suite gates with
+`TML_STDLIB_FASTPATH=0`. Add to 1.1's scope: chain the callee's own generic
+params through `substitute_type` at static-dispatch call sites inside
+library-state re-emission, and re-enable the zero-divergence gate in CI.

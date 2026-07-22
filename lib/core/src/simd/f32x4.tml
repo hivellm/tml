@@ -15,6 +15,9 @@ pub type F32x4 {
     e3: F32
 }
 
+// phase0a: SIMD vectors are POD Copy value types (Rust-faithful `__m128`).
+impl Copy for F32x4 {}
+
 impl F32x4 {
     /// Constructs a vector from four lane values.
     pub func new(e0: F32, e1: F32, e2: F32, e3: F32) -> F32x4 {

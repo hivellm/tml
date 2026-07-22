@@ -73,13 +73,14 @@ namespace tml::borrow {
 // BorrowChecker Implementation
 // ============================================================================
 
-/// Reads the staged strict-moves policy gate once from the environment.
-/// `TML_STRICT_MOVES=1` (or any non-empty value other than "0"/"false") turns
-/// use-after-move into hard errors (phase26f 1.2). Default OFF.
+/// Reads the strict-moves policy gate once from the environment.
+/// Strict moves are ON by default (phase0a): use-after-move is a hard error.
+/// `TML_STRICT_MOVES=0` (or "false"/"off") is a deprecated opt-OUT escape
+/// hatch kept for one release.
 static auto read_strict_moves_env() -> bool {
     const char* v = std::getenv("TML_STRICT_MOVES");
     if (v == nullptr || v[0] == '\0') {
-        return false;
+        return true;
     }
     std::string s(v);
     return !(s == "0" || s == "false" || s == "FALSE" || s == "off" || s == "OFF");

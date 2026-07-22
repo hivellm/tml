@@ -35,13 +35,18 @@ func test_new_full_fields() -> I32 {
 
 @test
 func test_new_with_different_linenos() -> I32 {
-    // Use typed Nothing to avoid type inference issues
-    let no_name: Maybe[Str] = Nothing
-    let no_file: Maybe[Str] = Nothing
-
-    let sym1: BacktraceSymbol = BacktraceSymbol::new(no_name, no_file, 0, 0)
-    let sym2: BacktraceSymbol = BacktraceSymbol::new(no_name, no_file, 100, 0)
-    let sym3: BacktraceSymbol = BacktraceSymbol::new(no_name, no_file, 999, 50)
+    // phase0a: BacktraceSymbol::new consumes its Maybe[Str] args (moved by
+    // value under strict moves), so construct a fresh Nothing per call rather
+    // than reusing one binding three times.
+    let none_a: Maybe[Str] = Nothing
+    let none_b: Maybe[Str] = Nothing
+    let sym1: BacktraceSymbol = BacktraceSymbol::new(none_a, none_b, 0, 0)
+    let none_c: Maybe[Str] = Nothing
+    let none_d: Maybe[Str] = Nothing
+    let sym2: BacktraceSymbol = BacktraceSymbol::new(none_c, none_d, 100, 0)
+    let none_e: Maybe[Str] = Nothing
+    let none_f: Maybe[Str] = Nothing
+    let sym3: BacktraceSymbol = BacktraceSymbol::new(none_e, none_f, 999, 50)
 
     assert(sym1.lineno == 0, "sym1 lineno should be 0")
     assert(sym2.lineno == 100, "sym2 lineno should be 100")
