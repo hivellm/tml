@@ -48,8 +48,11 @@ zero output. Rust makes this a hard error (E0004).
    arg-passing codegen).
 
 ## 2. Tail (docs + tests — check or waive with tailWaiver)
-- [ ] 2.1 Update documentation (pattern-matching spec: exhaustiveness is
-  enforced; new error code in the explain registry)
-- [ ] 2.2 Write tests covering the new behavior (enums, Maybe/Outcome, guards,
-  nested patterns, `else` satisfying exhaustiveness)
-- [ ] 2.3 Run tests and confirm they pass
+- [x] 2.1 Update or create documentation covering the implementation —
+  `docs/user/ch04-02-pattern-matching.md` (enforcement + T087 + guard
+  semantics); T087 registered in the explain DB.
+- [x] 2.2 Write tests covering the new behavior — `compiler/tests/thir/exhaustiveness.test.tml`
+  (positive: enums/Maybe/Outcome/guards/nested/or/bool/payload) +
+  `lib/core/tests/errors/exhaustiveness_errors.error.tml` (5 `@expect-error T087`).
+- [x] 2.3 Run tests and confirm they pass — both suites compile+run; probe gate
+  green; sweep of ~4600 files clean.
