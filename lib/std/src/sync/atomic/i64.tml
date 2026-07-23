@@ -1,6 +1,11 @@
 //! Atomic 64-bit signed integer type.
 
 pub use std::sync::ordering::Ordering
+use std::sync::ordering::{
+    atomic_load_ord, atomic_store_ord, atomic_swap_ord, atomic_cas_ord,
+    atomic_add_ord, atomic_sub_ord, atomic_and_ord, atomic_or_ord, atomic_xor_ord,
+    atomic_max_ord, atomic_min_ord
+}
 
 // ============================================================================
 // AtomicI64
@@ -23,21 +28,17 @@ impl AtomicI64 {
 
     /// Loads the current value atomically.
     pub func load(this, order: Ordering) -> I64 {
-        lowlevel { return this.value }
+        lowlevel { return atomic_load_ord[I64](ref this.value, order) }
     }
 
     /// Stores a value atomically.
     pub func store(mut this, val: I64, order: Ordering) -> Unit {
-        lowlevel { this.value = val }
+        lowlevel { atomic_store_ord[I64](mut ref this.value, val, order) }
     }
 
     /// Atomically swaps the value, returning the previous value.
     pub func swap(mut this, val: I64, order: Ordering) -> I64 {
-        lowlevel {
-            let old: I64 = this.value
-            this.value = val
-            return old
-        }
+        lowlevel { return atomic_swap_ord[I64](mut ref this.value, val, order) }
     }
 
     /// Atomically compares and swaps if equal, returning the previous value.
@@ -49,11 +50,11 @@ impl AtomicI64 {
         failure: Ordering
     ) -> Outcome[I64, I64] {
         lowlevel {
-            if this.value == current {
-                this.value = new
+            let old: I64 = atomic_cas_ord[I64](mut ref this.value, current, new, success, failure)
+            if old == current {
                 return Ok(current)
             }
-            return Err(this.value)
+            return Err(old)
         }
     }
 
@@ -78,65 +79,37 @@ impl AtomicI64 {
 
     /// Atomically adds to the value, returning the previous value.
     pub func fetch_add(mut this, val: I64, order: Ordering) -> I64 {
-        lowlevel {
-            let old: I64 = this.value
-            this.value = this.value + val
-            return old
-        }
+        lowlevel { return atomic_add_ord[I64](mut ref this.value, val, order) }
     }
 
     /// Atomically subtracts from the value, returning the previous value.
     pub func fetch_sub(mut this, val: I64, order: Ordering) -> I64 {
-        lowlevel {
-            let old: I64 = this.value
-            this.value = this.value - val
-            return old
-        }
+        lowlevel { return atomic_sub_ord[I64](mut ref this.value, val, order) }
     }
 
     /// Atomically performs bitwise AND, returning the previous value.
     pub func fetch_and(mut this, val: I64, order: Ordering) -> I64 {
-        lowlevel {
-            let old: I64 = this.value
-            this.value = this.value & val
-            return old
-        }
+        lowlevel { return atomic_and_ord[I64](mut ref this.value, val, order) }
     }
 
     /// Atomically performs bitwise OR, returning the previous value.
     pub func fetch_or(mut this, val: I64, order: Ordering) -> I64 {
-        lowlevel {
-            let old: I64 = this.value
-            this.value = this.value | val
-            return old
-        }
+        lowlevel { return atomic_or_ord[I64](mut ref this.value, val, order) }
     }
 
     /// Atomically performs bitwise XOR, returning the previous value.
     pub func fetch_xor(mut this, val: I64, order: Ordering) -> I64 {
-        lowlevel {
-            let old: I64 = this.value
-            this.value = this.value ^ val
-            return old
-        }
+        lowlevel { return atomic_xor_ord[I64](mut ref this.value, val, order) }
     }
 
     /// Atomically computes the maximum, returning the previous value.
     pub func fetch_max(mut this, val: I64, order: Ordering) -> I64 {
-        lowlevel {
-            let old: I64 = this.value
-            if val > this.value { this.value = val }
-            return old
-        }
+        lowlevel { return atomic_max_ord[I64](mut ref this.value, val, order) }
     }
 
     /// Atomically computes the minimum, returning the previous value.
     pub func fetch_min(mut this, val: I64, order: Ordering) -> I64 {
-        lowlevel {
-            let old: I64 = this.value
-            if val < this.value { this.value = val }
-            return old
-        }
+        lowlevel { return atomic_min_ord[I64](mut ref this.value, val, order) }
     }
 
     /// Returns `true` if operations on this type are lock-free.

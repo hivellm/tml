@@ -1,6 +1,7 @@
 # Codegen Debugger Memory
 
 ## Index
+- [real-atomics-ordering-dispatch.md](real-atomics-ordering-dispatch.md) - phase0c: made std atomics real (all widths, honored Ordering via runtime switch+phi on the `{i32}` Ordering discriminant); emit_atomic_ordering_op in atomic.cpp; Bool→i8; de-FFI core Sync by intercepting atomic_*_i32 names inline. Gotchas: bare-deref receiver copies struct; spawn_fn can't capture (L-103); --no-cache to force reruns. Pre-existing: once_barrier Once-name collision (2026-07-23)
 - [drop-in-place-intrinsic.md](drop-in-place-intrinsic.md) - phase0b L-022: drop_in_place made a real AST-codegen intrinsic (emit_drop_in_place_glue + analyze_drop_shape extracted from register_for_drop); wired Heap/Shared/Sync/List payload drop; removed enum Heap pre-drop double-free. KNOWN pre-existing parse_mangled_type_string arity bug leaks double-nested generic payloads (2026-07-22, FIXED)
 - [test-entry-wrapper-false-pass.md](test-entry-wrapper-false-pass.md) - phase44a: panicking @test reported test_pass — entry wrapper discarded tml_run_test_with_catch result + unconditional `ret i32 0`; also SEH/longjmp fastfail, watchdog leak, invalid NDJSON (2026-07-19, FIXED)
 - [borrow-maybe-ref-and-provenance-bisect.md](borrow-maybe-ref-and-provenance-bisect.md) - interior-ref borrow propagation through Maybe[ref V] when/let-else (ref_kind_in_type recursion, check_stmt didn't visit LetElseStmt at all); + source-swap provenance bisect to prove regression-vs-pre-existing without a compiler rebuild (2026-07-19)

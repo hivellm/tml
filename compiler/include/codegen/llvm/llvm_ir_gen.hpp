@@ -1388,6 +1388,16 @@ private:
         -> std::optional<std::string>;
     auto try_gen_builtin_atomic(const std::string& fn_name, const parser::CallExpr& call)
         -> std::optional<std::string>;
+    // phase0c: emits a real LLVM atomic op whose memory ordering is selected at
+    // runtime by switching on an Ordering enum discriminant. `kind` is one of
+    // load/store/xchg/add/sub/and/or/xor/max/min/umax/umin/cas/fence. `order_reg`
+    // holds the Ordering argument (a `%struct.Ordering` value, a `ptr` to one, or
+    // an integer discriminant); `order_ty` is its LLVM type. Returns the merged
+    // result register (a phi over the ordering arms), or "" for void ops.
+    auto emit_atomic_ordering_op(const std::string& kind, const std::string& ty,
+                                 const std::string& ptr, const std::string& val,
+                                 const std::string& expected, const std::string& order_reg,
+                                 const std::string& order_ty) -> std::string;
     auto try_gen_builtin_sync(const std::string& fn_name, const parser::CallExpr& call)
         -> std::optional<std::string>;
     // try_gen_builtin_time removed (Phase 41) — stub since Phase 25, zero callers

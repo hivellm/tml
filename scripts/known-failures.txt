@@ -101,3 +101,9 @@ core/alloc/allocator_ref_methods | move (Ptr[U8] alias) | phase0a-followup (same
 # additionally needs `impl[T] Copy for Slice[T]` (a shared view is Copy) for the
 # `sum_slice_manual(slice); count_nonzero(slice)` reuse; deferred with the sum fix.
 core/slice/slice                | runtime (sum!=15) | phase27a_codegen-k001-root-cause (pre-existing pristine+strict-off; also needs Slice Copy for reuse)
+
+# --- Once type-name collision surfaced by phase0c (owner: phase0c-followup) ---
+# std::sync::once::Once dispatches to core::iter::sources::Once::is_completed
+# (name collision); "Once should not be completed initially" fails. Verified
+# pre-existing (reproduces on pristine atomic sources). Needs FQN disambiguation.
+std/sync/once_barrier            | logic (Once name collision) | phase0c-followup (std::sync::once::Once vs core::iter::sources::Once)

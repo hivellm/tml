@@ -74,9 +74,16 @@ auto LLVMIRGen::try_gen_intrinsic_extended(const std::string& intrinsic_name,
         return "0";
     }
 
-    // fence()
+    // fence(order?) — honor the Ordering argument when present (phase0c).
+    // The no-arg core::sync::fence() falls back to seq_cst.
     if (intrinsic_name == "fence") {
-        emit_line("  fence seq_cst");
+        if (!call.args.empty()) {
+            std::string order_reg = gen_expr(*call.args[0]);
+            std::string order_ty = last_expr_type_;
+            emit_atomic_ordering_op("fence", "", "", "", "", order_reg, order_ty);
+        } else {
+            emit_line("  fence seq_cst");
+        }
         last_expr_type_ = "void";
         return "0";
     }

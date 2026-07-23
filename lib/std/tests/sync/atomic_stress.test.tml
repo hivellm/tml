@@ -1,0 +1,140 @@
+// Cross-thread stress tests for real atomics (phase0c, task 1.4).
+//
+// N threads perform M read-modify-write cycles on ONE shared location. With
+// real LLVM atomics every update is observed (exact result); with the
+// pre-phase0c fake atomics (plain non-atomic RMWs) updates are lost and these
+// assertions fail. Threads share memory through a raw pointer passed as the
+// thread `arg`; the entry points are top-level / capture-free because the
+// `spawn_fn` closure path cannot yet capture (L-103). The shared atomic lives
+// INLINE inside the job record so that `(*job).counter.fetch_add(...)` binds the
+// receiver to the shared storage (the same field-access pattern Arc uses for
+// its refcount); a bare `(*ptr).method()` would bind to a local copy.
+
+use test
+use std::sync::atomic::{AtomicI64, Ordering}
+use std::sync::Arc
+use core::runtime::mem::{mem_alloc, mem_free, size_of, drop}
+use core::ops::drop_in_place
+
+// Minimal capture-free binding to the runtime thread ABI (same C symbols the
+// std::thread wrappers use). RawThread mirrors std::thread's @repr(C) handle.
+@repr(C)
+type RawThread {
+    _handle: U64
+}
+
+@extern("tml_thread_spawn")
+func raw_spawn(func_ptr: *Unit, arg: *Unit, stack_size: U64) -> RawThread
+
+@extern("tml_thread_join")
+func raw_join(thread: RawThread) -> I32
+
+// Shared job records (entries read everything from `arg` — capture-free).
+@repr(C)
+type CounterJob {
+    counter: AtomicI64,
+    iters: I64,
+}
+
+@repr(C)
+type ArcJob {
+    arc: *Arc[I64],
+    iters: I64,
+}
+
+// Top-level thread entry: add 1 to the shared inline counter `iters` times.
+pub func counter_add_entry(arg: *Unit) {
+    let job: *CounterJob = arg as *CounterJob
+    let iters: I64 = lowlevel { (*job).iters }
+    var i: I64 = 0
+    loop (i < iters) {
+        lowlevel { (*job).counter.fetch_add(1 as I64, Ordering::Relaxed) }
+        i = i + 1
+    }
+}
+
+// Top-level thread entry: clone+drop a shared Arc `iters` times (net zero).
+// Cloning copies the Arc handle but both handles point at the same ArcInner, so
+// the strong count is fetch_add'd/fetch_sub'd on shared memory.
+pub func arc_churn_entry(arg: *Unit) {
+    let job: *ArcJob = arg as *ArcJob
+    let iters: I64 = lowlevel { (*job).iters }
+    let ap: *Arc[I64] = lowlevel { (*job).arc }
+    var i: I64 = 0
+    loop (i < iters) {
+        let c: Arc[I64] = lowlevel { (*ap).duplicate() }
+        drop(c)
+        i = i + 1
+    }
+}
+
+// Spawns `n` threads running `entry` over `arg`, joins them all.
+func run_threads(entry: *Unit, arg: *Unit, n: I64) {
+    var handles: [RawThread; 8] = [RawThread { _handle: 0 as U64 }; 8]
+    var t: I64 = 0
+    loop (t < n) {
+        handles[t] = raw_spawn(entry, arg, 0 as U64)
+        t = t + 1
+    }
+    var j: I64 = 0
+    loop (j < n) {
+        let _ = raw_join(handles[j])
+        j = j + 1
+    }
+}
+
+// N threads each add 1 to a shared AtomicI64 M times => exact total N*M.
+// Re-run several times: any lost update from a non-atomic RMW shows up as a
+// short count.
+@test
+func test_counter_contention() -> Outcome[Unit, Str] {
+    let n: I64 = 8 as I64
+    let m: I64 = 50000 as I64
+    var rep: I64 = 0
+    loop (rep < 5 as I64) {
+        let jsz: I64 = size_of[CounterJob]()
+        let jraw: *Unit = mem_alloc(jsz)
+        let job: *CounterJob = jraw as *CounterJob
+        lowlevel { *job = CounterJob { counter: AtomicI64::new(0 as I64), iters: m } }
+
+        run_threads(counter_add_entry as *Unit, jraw, n)
+
+        let total: I64 = lowlevel { (*job).counter.load(Ordering::SeqCst) }
+        mem_free(jraw)
+        assert_eq(total, n * m, "every atomic increment must be observed")
+        rep = rep + 1
+    }
+    Ok(())
+}
+
+// N threads each clone+drop one shared Arc M times. Net refcount change is zero,
+// so the base handle's strong count must return to exactly 1 — 20 reruns clean.
+@test
+func test_arc_clone_drop_contention() -> Outcome[Unit, Str] {
+    let n: I64 = 8 as I64
+    let m: I64 = 5000 as I64
+    var rep: I64 = 0
+    loop (rep < 20 as I64) {
+        // Heap-allocate the base Arc handle so threads share a stable *Arc.
+        let asz: I64 = size_of[Arc[I64]]()
+        let araw: *Unit = mem_alloc(asz)
+        let ap: *Arc[I64] = araw as *Arc[I64]
+        lowlevel { *ap = Arc::new(rep) }
+
+        let jsz: I64 = size_of[ArcJob]()
+        let jraw: *Unit = mem_alloc(jsz)
+        let job: *ArcJob = jraw as *ArcJob
+        lowlevel { *job = ArcJob { arc: ap, iters: m } }
+
+        run_threads(arc_churn_entry as *Unit, jraw, n)
+
+        let sc: I64 = Arc::strong_count(ref (*ap))
+        // Release the base strong reference (1 -> 0), freeing the ArcInner.
+        lowlevel { drop_in_place(mut ref (*ap)) }
+        mem_free(jraw)
+        mem_free(araw)
+        assert_eq(sc, 1 as I64, "strong count returns to exactly 1 after churn")
+        rep = rep + 1
+    }
+    Ok(())
+}

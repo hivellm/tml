@@ -4,17 +4,11 @@
 
 **Total**: 50 tasks | **Completed**: 0 | **In Progress**: 0 | **Pending**: 50
 
-## phase0b
-
-| Status | Task | Progress | Description |
-|--------|------|----------|-------------|
-| ⬚ | phase0b_drop-in-place-payload-destructors | 0/8 | drop in place payload destructors |
-
 ## phase0c
 
 | Status | Task | Progress | Description |
 |--------|------|----------|-------------|
-| ⬚ | phase0c_real-atomics-one-arc | 0/8 | real atomics one arc |
+| ⬚ | phase0c_real-atomics-one-arc | 7/7 | real atomics one arc |
 
 ## phase0d
 
@@ -69,6 +63,12 @@
 | Status | Task | Progress | Description |
 |--------|------|----------|-------------|
 | ⬚ | phase0l_inprocess-parallel-tests-megabinary | 0/9 | inprocess parallel tests megabinary |
+
+## phase0m
+
+| Status | Task | Progress | Description |
+|--------|------|----------|-------------|
+| ⬚ | phase0m_arc-sync-facade-consolidation | 0/5 | arc sync facade consolidation |
 
 ## phase27a
 
