@@ -49,14 +49,15 @@ a second, correct Arc (`core::alloc::sync::Sync[T]`) uses C FFI interlocked ops.
   `core/*.tml` source change.
 
 ## 2. Tail (docs + tests — check or waive with tailWaiver)
-- [x] 2.1 `docs/specs/32-CONCURRENCY.md` §6.2 (real-LLVM lowering + Ordering
-  map) + §11.2 (one atomic foundation).
-- [x] 2.2 `atomic_stress.test.tml` (contention + Arc clone/drop) + existing
-  per-width per-op suites now exercise real atomics.
-- [x] 2.3 Verified via the test framework (--no-cache): atomic 13/13 suites,
-  std Arc 7/7, core Sync pass, dependents pass. (Standalone `tml build` probes
-  hit the pre-existing standalone library-emission K001 — not phase0c; the
-  test-framework path is the reliable gate.)
+- [x] 2.1 Update or create documentation covering the implementation —
+  `docs/specs/32-CONCURRENCY.md` §6.2 (real-LLVM lowering + Ordering map) +
+  §11.2 (one atomic foundation).
+- [x] 2.2 Write tests covering the new behavior —
+  `atomic_stress.test.tml` (contention + Arc clone/drop); existing per-width
+  per-op suites now exercise real atomics.
+- [x] 2.3 Run tests and confirm they pass — test framework (--no-cache): atomic
+  13/13 suites, std Arc 7/7, core Sync pass. (Standalone `tml build` probes hit
+  the pre-existing standalone library-emission K001 — not phase0c.)
 
 ## Known pre-existing failure surfaced (NOT phase0c)
 `std/sync/once_barrier` fails ("Once should not be completed initially") — a
