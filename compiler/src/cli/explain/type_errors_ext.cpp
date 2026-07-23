@@ -748,6 +748,47 @@ to introduce indirection:
 Allowed indirection types: Heap[T], Shared[T], Sync[T], List[T], *T, ref T.
 )EX"},
 
+        {"T087", R"EX(
+Non-exhaustive `when` [T087]
+
+A `when` expression over an enum or bool does not cover every possible
+value. TML's error-handling idiom (Maybe / Outcome + `when`) relies on
+matches being total, so a missing arm is a real latent bug: the value it
+would match has no handler.
+
+Example of erroneous code:
+
+    enum Color { Red, Green, Blue }
+
+    func code(c: Color) -> I32 {
+        when c {
+            Red => 1,
+            Green => 2,
+            // ERROR: Blue is never matched
+        }
+    }
+
+How to fix — add the missing arm(s):
+
+    when c {
+        Red => 1,
+        Green => 2,
+        Blue => 3,
+    }
+
+or add an `_` catch-all when the remaining cases share a handler:
+
+    when c {
+        Red => 1,
+        _ => 0,
+    }
+
+Notes:
+- A guarded arm (`pat if cond => ...`) does not count toward coverage,
+  because its guard may be false at runtime.
+- `@flags` enums have combinable values and always require a catch-all.
+)EX"},
+
     };
     return db;
 }

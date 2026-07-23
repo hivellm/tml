@@ -652,10 +652,12 @@ std::any provide_mir_build(QueryContext& ctx, const QueryKey& key) {
         return result;
     }
 
-    // Report THIR diagnostics (exhaustiveness warnings, etc.)
-    for (const auto& diag : thir.diagnostics) {
-        TML_LOG_WARN("thir", diag);
-    }
+    // phase0d: pattern exhaustiveness is now enforced at the type-check phase
+    // (TypeChecker::check_when_exhaustiveness, error T087), which is the single
+    // deny-by-default enforcement point reached on every path. The THIR engine
+    // still computes `is_exhaustive` for its own bookkeeping, but its
+    // diagnostics are no longer re-surfaced here as spanless log lines — that
+    // would be a duplicate, weaker voice for the same finding.
 
     // Dump THIR summary
     if (!pipeline_dir.empty() && thir.thir_module) {

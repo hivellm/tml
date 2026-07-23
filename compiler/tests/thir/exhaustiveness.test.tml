@@ -1,0 +1,166 @@
+use test
+
+// ============================================================================
+// Exhaustiveness (phase0d) — positive cases
+//
+// Every `when` here is exhaustive, so it must type-check (no T087) AND produce
+// the correct value at runtime. This guards against false positives in the
+// check-time exhaustiveness diagnostic (TypeChecker::check_when_exhaustiveness)
+// across the shapes the checklist calls out: enums, Maybe/Outcome, guards,
+// nested patterns, or-patterns, bare vs qualified variants, bool, and `_`.
+// ============================================================================
+
+enum Color { Red, Green, Blue }
+
+enum Shape {
+    Circle(I32),
+    Rect(I32, I32),
+}
+
+// ---- bare nullary variants, fully covered ----
+
+func color_code(c: Color) -> I32 {
+    when c {
+        Red => 1,
+        Green => 2,
+        Blue => 3,
+    }
+}
+
+@test
+func test_bare_variants_exhaustive() -> I32 {
+    assert_eq(color_code(Red), 1, "Red")
+    assert_eq(color_code(Green), 2, "Green")
+    assert_eq(color_code(Blue), 3, "Blue")
+    return 0
+}
+
+// ---- qualified variants + wildcard ----
+
+func is_red(c: Color) -> Bool {
+    when c {
+        Color::Red => true,
+        _ => false,
+    }
+}
+
+@test
+func test_qualified_and_wildcard() -> I32 {
+    assert(is_red(Red), "Red is red")
+    assert(not is_red(Blue), "Blue is not red")
+    return 0
+}
+
+// ---- Maybe with payload binding ----
+
+func or_zero(m: Maybe[I32]) -> I32 {
+    when m {
+        Just(x) => x,
+        Nothing => 0,
+    }
+}
+
+@test
+func test_maybe_exhaustive() -> I32 {
+    assert_eq(or_zero(Just(7)), 7, "Just(7)")
+    assert_eq(or_zero(Nothing), 0, "Nothing")
+    return 0
+}
+
+// ---- Outcome ----
+
+func unwrap_or_default(o: Outcome[I32, I32]) -> I32 {
+    when o {
+        Ok(x) => x,
+        Err(e) => e,
+    }
+}
+
+@test
+func test_outcome_exhaustive() -> I32 {
+    assert_eq(unwrap_or_default(Ok(5)), 5, "Ok(5)")
+    assert_eq(unwrap_or_default(Err(3)), 3, "Err(3)")
+    return 0
+}
+
+// ---- guards: a guarded arm plus an unguarded arm for the same variant ----
+
+func sign(m: Maybe[I32]) -> I32 {
+    when m {
+        Just(x) if x > 0 => 1,
+        Just(x) if x < 0 => -1,
+        Just(x) => 0,
+        Nothing => -2,
+    }
+}
+
+@test
+func test_guards_exhaustive() -> I32 {
+    assert_eq(sign(Just(9)), 1, "positive")
+    assert_eq(sign(Just(0)), 0, "zero")
+    assert_eq(sign(Nothing), -2, "nothing")
+    return 0
+}
+
+// ---- or-pattern covering the remaining variants ----
+
+func not_green(c: Color) -> Bool {
+    when c {
+        Red | Blue => true,
+        Green => false,
+    }
+}
+
+@test
+func test_or_pattern_exhaustive() -> I32 {
+    assert(not_green(Red), "Red")
+    assert(not not_green(Green), "Green")
+    return 0
+}
+
+// ---- nested Maybe[Maybe[T]] fully covered ----
+
+func flatten(m: Maybe[Maybe[I32]]) -> I32 {
+    when m {
+        Just(Just(x)) => x,
+        Just(Nothing) => 0,
+        Nothing => -1,
+    }
+}
+
+@test
+func test_nested_exhaustive() -> I32 {
+    assert_eq(flatten(Just(Just(42))), 42, "Just(Just)")
+    assert_eq(flatten(Just(Nothing)), 0, "Just(Nothing)")
+    assert_eq(flatten(Nothing), -1, "Nothing")
+    return 0
+}
+
+// ---- bool, both arms ----
+
+@test
+func test_bool_exhaustive() -> I32 {
+    let b: Bool = true
+    let r: I32 = when b {
+        true => 1,
+        false => 0,
+    }
+    assert_eq(r, 1, "true => 1")
+    return 0
+}
+
+// ---- payload-carrying variants fully covered ----
+
+func area(s: Shape) -> I32 {
+    when s {
+        Circle(r) => r * r,
+        Rect(w, h) => w * h,
+    }
+}
+
+@test
+func test_payload_variants_exhaustive() -> I32 {
+    assert_eq(area(Rect(3, 4)), 12, "rect")
+    assert_eq(area(Circle(5)), 25, "circle")
+    return 0
+}

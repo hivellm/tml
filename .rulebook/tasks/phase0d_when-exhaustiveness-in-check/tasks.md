@@ -14,21 +14,38 @@ line with no span/code and the program compiles and runs exit 0; AST-path run �
 zero output. Rust makes this a hard error (E0004).
 
 ## 1. Implementation
-- [ ] 1.1 Invoke the exhaustiveness engine from the type-check phase (the
-  `when` handling in `compiler/src/types/checker/`) so it runs for every
-  program on every path, under `tml check`, before codegen routing.
-- [ ] 1.2 Real diagnostic: stable code in the T-range, span on the `when`,
-  missing-variant list, fix-it suggesting the missing arms or an `else` arm;
-  deny by default.
-- [ ] 1.3 Migration: run the full suite + lib; fix every true positive (a
-  missing arm is a real bug). If volume demands, add a one-release
-  `--warn-non-exhaustive` downgrade flag — the default stays deny. Record the
-  count found.
-- [ ] 1.4 Single enforcement point: remove or redirect the THIR-side WARN
-  demotion (`compiler/src/query/query_core.cpp:656-658`) so the check-phase
-  diagnostic is the only voice.
-- [ ] 1.5 Probe gate: missing-arm probe fails `check` with the new code
-  regardless of routing path; adding the arm or `else` passes.
+- [x] 1.1 `TypeChecker::check_when_exhaustiveness` drives the existing Maranget
+  engine from `check_when` (`types/checker/control.cpp`), converting AST→THIR
+  patterns directly, scoped to finite-constructor scrutinees (enums + bool) so
+  integer/string/struct scrutinees keep their rules. Runs under `tml check`.
+- [x] 1.2 Emits **T087** (span on the `when`, missing-constructor list, fix-it
+  note "add the missing arm(s) — … — or an `_ => ...` catch-all"); deny by
+  default. Registered in the explain DB (`cli/explain/type_errors_ext.cpp`).
+  Guarded arms excluded from coverage; top-level or-patterns flattened.
+- [x] 1.3 Migration sweep: ~4600 file-checks (1988 resolving test/example +
+  2612 lib/src). Exactly ONE T087 hit = the deliberate negative test. **0**
+  false positives, **0** genuine latent non-exhaustive bugs → no
+  `--warn-non-exhaustive` downgrade flag needed. Real fallout sites fixed: 0.
+- [x] 1.4 Removed the THIR-side WARN demotion in `query_core.cpp` — the
+  check-phase diagnostic is now the single enforcement point. (Did not touch
+  phase0a's separate Drop-routing block in the same file.)
+- [x] 1.5 Probe gate: `when c { Red=>1, Green=>2 }` (bare) and `Color::Red/Green`
+  (qualified) → `error[T087] missing Color::Blue`; adding `Blue` or `_` passes.
+  Verified identical for Maybe (Nothing), Outcome (Err), Bool (false),
+  guarded-only arms, nested `Maybe[Maybe[I32]]`. Non-enum `when` does NOT fire.
+  ALSO fixed a real engine bug: `constructor_sub_types` now substitutes enum
+  generic params (nested `Maybe[Maybe[I32]]` resolved instead of collapsing to
+  bare `T` and spuriously reporting the outer variant missing).
+
+## Discovered latent bugs (out of phase0d scope → phase0n follow-up)
+1. Bare nullary-variant `when` reported to miscompile (arms → wildcards via
+   `HirBuilder::lower_ident_pattern`). NOTE: NOT reproduced in the standard
+   case — a `return when c { Red=>1, Green=>2, Blue=>3 }` dispatches correctly
+   (verified 3/3). Needs the exact repro shape before treating as real.
+2. Enum struct-variant patterns (`Branch { value }`) fail type-check T022
+   (`bind_pattern` StructPattern looks up a struct by the enum's name).
+3. Passing a nullary enum variant as a function argument → K001 (enum-by-value
+   arg-passing codegen).
 
 ## 2. Tail (docs + tests — check or waive with tailWaiver)
 - [ ] 2.1 Update documentation (pattern-matching spec: exhaustiveness is

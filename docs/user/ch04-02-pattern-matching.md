@@ -424,13 +424,14 @@ if let Point { x, y } = current_position() {
 
 ## Exhaustiveness
 
-The compiler verifies that every possible value is handled by at least one arm. If you omit
-a variant, you get a compile error:
+The compiler verifies that every possible value is handled by at least one arm. Exhaustiveness
+is enforced at type-check time (`tml check`) and is **deny-by-default**: if you omit a variant,
+you get a hard compile error, `T087`, before any code is generated:
 
 ```tml
 type Color = Red | Green | Blue
 
-// ERROR: non-exhaustive — Green is not covered
+// ERROR[T087]: non-exhaustive `when`: missing Green
 func name(c: Color) -> Str {
     when c {
         Red  => "red",
@@ -450,8 +451,29 @@ func name(c: Color) -> Str {
 }
 ```
 
+Exhaustiveness is checked for `when` over enums (including `Maybe` and `Outcome`) and `Bool`.
+The bare-variant idiom (`Nothing`, `Red`) and the qualified form (`Color::Red`) are treated
+identically.
+
+A **guarded** arm does not count toward coverage, because its guard may be false at runtime.
+The following is non-exhaustive even though `Just` and `Nothing` both appear — the only `Just`
+arm is guarded, so a positive-or-zero `Just` value has no handler:
+
+```tml
+// ERROR[T087]: non-exhaustive `when`: missing Just
+func first_negative(m: Maybe[I32]) -> I32 {
+    when m {
+        Just(x) if x < 0 => x,   // guard: not guaranteed to match every Just
+        Nothing          => 0,
+    }
+}
+```
+
+Add an unguarded arm (or an `_`) to cover the remaining `Just` values.
+
 Exhaustiveness checking is one of the primary benefits of `when` over chains of `if`/`else`:
-it is impossible to silently forget a case.
+it is impossible to silently forget a case. Run `tml explain T087` for the full diagnostic
+reference.
 
 ## Comparison with Traditional Switch
 

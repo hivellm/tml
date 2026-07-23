@@ -1,0 +1,53 @@
+// Diagnostic test: non-exhaustive `when` (phase0d, error T087)
+// Each `when` below leaves at least one value of an enum/bool scrutinee
+// unmatched, which the type-check phase reports as T087.
+
+// @expect-error T087 missing Color::Blue
+// @expect-error T087 missing Maybe::Nothing
+// @expect-error T087 missing Outcome::Err
+// @expect-error T087 missing false
+// @expect-error T087 missing Maybe::Just
+
+enum Color { Red, Green, Blue }
+
+// Bare nullary variants, Blue unmatched.
+func missing_variant(c: Color) -> I32 {
+    when c {
+        Red => 1,
+        Green => 2,
+    }
+}
+
+// Maybe missing the Nothing arm.
+func missing_nothing(m: Maybe[I32]) -> I32 {
+    when m {
+        Just(x) => x,
+    }
+}
+
+// Outcome missing the Err arm.
+func missing_err(o: Outcome[I32, I32]) -> I32 {
+    when o {
+        Ok(x) => x,
+    }
+}
+
+// Bool missing the false arm.
+func missing_false(b: Bool) -> I32 {
+    when b {
+        true => 1,
+    }
+}
+
+// A guard cannot cover its variant: Just is only matched under a guard, so the
+// unguarded Just value is unhandled.
+func guarded_only(m: Maybe[I32]) -> I32 {
+    when m {
+        Just(x) if x > 0 => x,
+        Nothing => 0,
+    }
+}
+
+func main() -> I32 {
+    return 0
+}
