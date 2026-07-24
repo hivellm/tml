@@ -227,7 +227,7 @@ use std::collections::List
 impl[T: ToJson] ToJson for List[T] {
     func to_json(this) -> Json {
         let b: Builder = array()
-        var i: I64 = 0
+        var i = 0  // defaults to I64 (phase0e) — index-tax annotation no longer needed
         let length: I64 = this.len()
         loop (i < length) {
             let elem: T = this.get(i)

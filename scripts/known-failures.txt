@@ -107,3 +107,10 @@ core/slice/slice                | runtime (sum!=15) | phase27a_codegen-k001-root
 # (name collision); "Once should not be completed initially" fails. Verified
 # pre-existing (reproduces on pristine atomic sources). Needs FQN disambiguation.
 std/sync/once_barrier            | logic (Once name collision) | phase0c-followup (std::sync::once::Once vs core::iter::sources::Once)
+
+# --- I8/I16 Self-return behavior-method resolution (surfaced during phase0e; owner: phase0-followup) ---
+# I8::zero()/one()/min_value()/max_value() (and I16) resolve their Self return
+# type to Unit -> T056 "expected I8, found ()". Verified pre-existing (checker
+# restored to HEAD reproduces identical). Orthogonal to integer-literal default.
+core/num/num_traits_zero_one_bounded | T056 (Self->Unit, I8/I16) | phase0-followup (behavior-method Self-return resolution)
+core/num/num_bounded_all             | T056 (Self->Unit, I8/I16) | phase0-followup (same)

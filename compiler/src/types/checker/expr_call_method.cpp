@@ -529,15 +529,24 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
         // inside them propagate into `read_vars_` (fixes W2 S014 false
         // positive for parameters used only as method-call arguments).
         //
-        // IMPORTANT: we intentionally do NOT pass `func.params[i + 1]` as
-        // an expected type. Doing so triggers bidirectional inference that
-        // can retype integer literals / aggregate constructors in ways
-        // that disagree with downstream MIR/IR lowering (concrete failure:
-        // `core_async_iter_basic` saw `Maybe[I32]` reinterpreted as
-        // `Maybe[I64]` at a store site). The only job of this walk is to
-        // run `check_ident` on nested identifiers.
+        // We pass the parameter type as the expected type ONLY when it
+        // resolves to a concrete primitive. That pins a bare-literal argument
+        // to the parameter's width (L-001: a param `n: I32` given `20` records
+        // `20: I32` in `expr_types_`, so HIR/codegen do not re-default it to
+        // I64 and emit a mismatched call). For non-primitive params
+        // (aggregates / generics) we still withhold the expected type: passing
+        // it there triggers bidirectional inference that can retype aggregate
+        // constructors in ways that disagree with downstream lowering (the W2
+        // regression — `core_async_iter_basic` saw `Maybe[I32]` reinterpreted
+        // as `Maybe[I64]` at a store site). Walking every argument also runs
+        // `check_ident` on nested identifiers, keeping `read_vars_` accurate.
         for (size_t i = 0; i < call.args.size() && i + 1 < func.params.size(); ++i) {
-            check_expr(*call.args[i]);
+            TypePtr param = env_.resolve(func.params[i + 1]);
+            if (param && param->is<PrimitiveType>()) {
+                check_expr(*call.args[i], param);
+            } else {
+                check_expr(*call.args[i]);
+            }
         }
         return func.return_type;
     };
@@ -1032,6 +1041,43 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
                            kind == PrimitiveKind::U16 || kind == PrimitiveKind::U32 ||
                            kind == PrimitiveKind::U64 || kind == PrimitiveKind::U128);
 
+        // L-001: resolve bare-literal value arguments of built-in primitive
+        // methods against their known parameter width, and record the result in
+        // `expr_types_` so HIR/codegen consume the checker's type instead of
+        // re-defaulting. Without this an argument like `20` in
+        // `x.checked_add(20)` (x: I32) falls to the unsuffixed default (now I64)
+        // and mismatches the I32 receiver — a monomorphization crash (phase0e).
+        // Most primitive value methods take a Self-typed argument; shift/rotate
+        // operations take a U32 shift amount. The method groups below early-
+        // return their result type without otherwise walking arguments, so this
+        // single pass covers them all. Passing a concrete primitive as the
+        // expected type only pins the literal width (no bidirectional inference
+        // over aggregates — the W2 regression class does not apply here).
+        if (is_numeric) {
+            static const std::set<std::string> shift_arg_methods = {
+                "shl",          "shr",          "shift_left",   "shift_right",
+                "checked_shl",  "checked_shr",  "wrapping_shl", "wrapping_shr",
+                "rotate_left",  "rotate_right"};
+            static const std::set<std::string> self_arg_methods = {
+                "add",           "sub",           "mul",           "div",
+                "rem",           "eq",            "ne",            "lt",
+                "le",            "gt",            "ge",            "cmp",
+                "max",           "min",           "clamp",         "bitand",
+                "bitor",         "bitxor",        "checked_add",   "checked_sub",
+                "checked_mul",   "checked_div",   "checked_rem",   "saturating_add",
+                "saturating_sub","saturating_mul","wrapping_add",  "wrapping_sub",
+                "wrapping_mul"};
+            if (is_integer && shift_arg_methods.count(call.method)) {
+                for (const auto& arg : call.args) {
+                    check_expr(*arg, make_primitive(PrimitiveKind::U32));
+                }
+            } else if (self_arg_methods.count(call.method)) {
+                for (const auto& arg : call.args) {
+                    check_expr(*arg, prim_type);
+                }
+            }
+        }
+
         // Arithmetic operations that return Self
         if (is_numeric && (call.method == "add" || call.method == "sub" || call.method == "mul" ||
                            call.method == "div" || call.method == "neg")) {
@@ -1155,11 +1201,19 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
         std::string qualified = type_name + "::" + call.method;
         auto func = env_.lookup_func(qualified);
         if (func) {
-            // Walk arguments so identifier reads propagate into
-            // `read_vars_`. Skip the receiver (`func->params[0]`).
-            // We do NOT pass an expected type (W2 regression avoidance).
+            // Walk arguments so identifier reads propagate into `read_vars_`.
+            // Skip the receiver (`func->params[0]`). Pass the parameter type as
+            // the expected type only for concrete-primitive params, pinning a
+            // bare-literal argument to its width (L-001); withhold for
+            // aggregates/generics (W2 regression avoidance). See the matching
+            // note in `apply_type_args`.
             for (size_t i = 0; i < call.args.size() && i + 1 < func->params.size(); ++i) {
-                check_expr(*call.args[i]);
+                TypePtr param = env_.resolve(func->params[i + 1]);
+                if (param && param->is<PrimitiveType>()) {
+                    check_expr(*call.args[i], param);
+                } else {
+                    check_expr(*call.args[i]);
+                }
             }
             return func->return_type;
         }

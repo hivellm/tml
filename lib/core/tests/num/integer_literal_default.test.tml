@@ -1,0 +1,83 @@
+// phase0e — one integer-literal truth: the unsuffixed default is I64, applied
+// consistently by the checker, HIR, and codegen. These runtime tests pin the
+// observable behavior (no silent truncation, context-driven coercion, and
+// cross-routing-path consistency). The compile-error cases (T051 overflow for
+// an out-of-range unsuffixed literal, and `as`-cast width) are exercised by the
+// phase0e probes and recorded in docs/specs/04-TYPES.md.
+use test
+
+// A bare literal defaults to I64 and preserves values beyond the i32 range,
+// rather than silently truncating to 0 (the pre-fix split-brain miscompile).
+@test
+func test_bare_literal_defaults_i64_large() -> I32 {
+    let big = 4294967296            // 2^32, fits I64, no annotation
+    assert_eq(big, 4294967296, "unannotated 2^32 preserved (was 0 pre-fix)")
+    let sum = big + 1
+    assert_eq(sum, 4294967297, "arithmetic on default-I64 literal")
+    return 0
+}
+
+// A bare negative literal defaults to I64 and prints/compares as -5, not the
+// i32-wrapped 4294967291 seen before the fix.
+@test
+func test_bare_negative_literal() -> I32 {
+    let neg = -5
+    assert_eq(neg, -5, "unannotated -5 stays -5 (was 4294967291 pre-fix)")
+    assert(neg < 0, "default-I64 negative literal is negative")
+    return 0
+}
+
+// Cross-path consistency: a bare literal bound with no annotation flows to an
+// I64 parameter with matching width (pre-fix emitted `call i64 f(i32 5)`).
+func want_i64(v: I64) -> I64 { return v }
+
+@test
+func test_bare_literal_to_i64_param() -> I32 {
+    let a = 5
+    assert_eq(want_i64(a), 5, "bare literal binding passes to I64 param")
+    assert_eq(want_i64(7), 7, "bare literal argument to I64 param")
+    return 0
+}
+
+// Context still drives width: a bare literal for an I32 annotation/parameter is
+// I32, and the suffix always wins.
+func want_i32(v: I32) -> I32 { return v }
+
+@test
+func test_context_coercion_to_i32() -> I32 {
+    let x: I32 = 100               // coerced to I32 by annotation
+    assert_eq(x, 100, "annotation coerces bare literal to I32")
+    assert_eq(want_i32(42), 42, "bare literal argument coerces to I32 param")
+    let s = 42i32                  // suffix wins
+    assert_eq(want_i32(s), 42, "suffixed i32 literal")
+    return 0
+}
+
+// Struct fields drive literal width per-field (I64 secs, I32-style small field).
+type Mixed {
+    wide: I64,
+    narrow: I32
+}
+
+@test
+func test_struct_field_widths() -> I32 {
+    let m = Mixed { wide: 9000000000, narrow: 7 }   // wide is I64, narrow I32
+    assert_eq(m.wide, 9000000000, "wide field holds > i32 value")
+    assert_eq(m.narrow, 7, "narrow field coerced to I32")
+    return 0
+}
+
+// The index/length "tax" is gone: a bare loop counter defaults to I64 and works
+// against `.len()` (also I64) and array indexing with no `:I64` annotation.
+@test
+func test_index_tax_gone() -> I32 {
+    let arr: [I32; 4] = [10, 20, 30, 40]
+    var i = 0                      // no `:I64` needed
+    var sum: I32 = 0
+    loop (i < arr.len()) {
+        sum = sum + arr[i]
+        i = i + 1
+    }
+    assert_eq(sum, 100, "bare-counter loop sums correctly")
+    return 0
+}

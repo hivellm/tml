@@ -50,7 +50,7 @@ pub func parse_ipv4(s: Str) -> Outcome[Ipv4Addr, AddrParseError] {
 
     var octets: [U8; 4] = [0 as U8, 0 as U8, 0 as U8, 0 as U8]
 
-    var i: I64 = 0
+    var i = 0  // defaults to I64 (phase0e) — index-tax annotation no longer needed
     loop (i < 4) {
         when parse_u8(parts.get(i)) {
             Just(octet) => { octets[i] = octet }

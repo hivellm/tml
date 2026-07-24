@@ -140,7 +140,18 @@ auto TypeChecker::check_expr(const parser::Expr& expr) -> TypePtr {
             using T = std::decay_t<decltype(e)>;
 
             if constexpr (std::is_same_v<T, parser::LiteralExpr>) {
-                return check_literal(e);
+                // L-001: persist the checker's resolved literal type even on the
+                // no-expected-type path. This is the single source of typed truth
+                // that HIR lowering and codegen consume; without this record a
+                // bare literal (e.g. `let a = 5`, no annotation) has no entry in
+                // `expr_types_`, so HIR re-defaults it to I32 while the checker
+                // typed the binding I64 — the split-brain that emitted the
+                // mismatched `call i64 @f(i32 5)` (phase0e).
+                auto result = check_literal(e);
+                if (result && !env_.get_expr_type(&e)) {
+                    env_.set_expr_type(&e, result);
+                }
+                return result;
             } else if constexpr (std::is_same_v<T, parser::IdentExpr>) {
                 return check_ident(e, expr.span);
             } else if constexpr (std::is_same_v<T, parser::BinaryExpr>) {
@@ -406,6 +417,12 @@ auto TypeChecker::check_literal(const parser::LiteralExpr& lit, TypePtr expected
                 break;
             }
         }
+        // L-001: unsuffixed integer literals default to I64 (THE single default,
+        // recorded in docs/specs/04-TYPES.md). Validate the value fits the
+        // default width so an out-of-range literal fires T051 instead of being
+        // silently truncated downstream (probe: unannotated 4294967296 fits I64;
+        // 10000000000000000000 overflows I64 and must error).
+        check_int_overflow(int_val.value, PrimitiveKind::I64);
         return make_i64();
     }
     case lexer::TokenKind::FloatLiteral: {

@@ -147,15 +147,18 @@ auto HirBuilder::lower_literal(const parser::LiteralExpr& lit) -> HirExprPtr {
         if (std::holds_alternative<lexer::IntValue>(lit.token.value)) {
             auto int_val = std::get<lexer::IntValue>(lit.token.value);
             // Determine type from suffix, then from the type checker's
-            // resolved-type map, else default to I32 (like most languages).
+            // resolved-type map, else fall back to the L-001 default I64.
             //
-            // W3: the type-checker's `check_expr(expr, expected_type)` path
-            // records the resolved literal type in `expr_types_` when the
-            // literal was type-checked in a context that provides an expected
-            // type (e.g., `i <= 138` where `i: I64` gives `138` the expected
-            // type I64). Consulting that map here avoids emitting a useless
-            // `sext i32 138 to i64` at the LLVM level.
-            HirType type = types::make_i32();
+            // The type checker is the single source of typed truth: every
+            // literal (both the expected-type and no-expected-type paths)
+            // records its resolved type in `expr_types_` (see
+            // checker/expr.cpp). We consult that map first; the I64 fallback
+            // only fires if the checker somehow left no entry, and it must
+            // match the checker's own unsuffixed default (I64) so the two
+            // stages can never disagree (phase0e). This also avoids emitting a
+            // useless `sext i32 138 to i64` at the LLVM level for cases like
+            // `i <= 138` where `i: I64`.
+            HirType type = types::make_i64();
             if (!int_val.suffix.empty()) {
                 const auto& suffix = int_val.suffix;
                 if (suffix == "i8")

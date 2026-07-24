@@ -599,7 +599,7 @@ func test_array_map_i64_square() -> I32 {
 func test_array_accumulate() -> I32 {
     let arr: [I32; 5] = [1, 2, 3, 4, 5]
     var sum: I32 = 0
-    var i: I64 = 0
+    var i = 0  // defaults to I64 (phase0e) — no `:I64` index-tax annotation needed
     loop (i < arr.len()) {
         sum = sum + arr[i]
         i = i + 1

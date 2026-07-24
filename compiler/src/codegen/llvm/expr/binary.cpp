@@ -52,12 +52,16 @@ auto LLVMIRGen::gen_binary(const parser::BinaryExpr& bin) -> std::string {
                 if (llvm_type.starts_with("%struct.")) {
                     expected_enum_type_ = llvm_type;
                 }
-                // Set expected_literal_type_ for integer fields
+                // Set expected_literal_type_ for integer fields (i32 explicit:
+                // bare literals now default to I64 — L-001).
                 if (llvm_type == "i8") {
                     expected_literal_type_ = "i8";
                     expected_literal_is_unsigned_ = false;
                 } else if (llvm_type == "i16") {
                     expected_literal_type_ = "i16";
+                    expected_literal_is_unsigned_ = false;
+                } else if (llvm_type == "i32") {
+                    expected_literal_type_ = "i32";
                     expected_literal_is_unsigned_ = false;
                 } else if (llvm_type == "i64") {
                     expected_literal_type_ = "i64";
@@ -79,6 +83,9 @@ auto LLVMIRGen::gen_binary(const parser::BinaryExpr& bin) -> std::string {
                     expected_literal_is_unsigned_ = false;
                 } else if (target_type == "i16") {
                     expected_literal_type_ = "i16";
+                    expected_literal_is_unsigned_ = false;
+                } else if (target_type == "i32") {
+                    expected_literal_type_ = "i32";
                     expected_literal_is_unsigned_ = false;
                 } else if (target_type == "i64") {
                     expected_literal_type_ = "i64";

@@ -14,7 +14,7 @@ TML_MODULE("codegen_x86")
 //!
 //! | Expression | Inferred Type                   |
 //! |------------|---------------------------------|
-//! | Int lit    | I32 (default)                   |
+//! | Int lit    | checker's resolved type, else I32/I64 by magnitude |
 //! | Float lit  | F64 (default)                   |
 //! | Bool lit   | Bool                            |
 //! | String lit | Str                             |
@@ -242,8 +242,39 @@ auto LLVMIRGen::infer_expr_type(const parser::Expr& expr) -> types::TypePtr {
     if (expr.is<parser::LiteralExpr>()) {
         const auto& lit = expr.as<parser::LiteralExpr>();
         switch (lit.token.kind) {
-        case lexer::TokenKind::IntLiteral:
-            return types::make_i32();
+        case lexer::TokenKind::IntLiteral: {
+            // L-001: the type checker is the single source of typed truth. Read
+            // its resolved literal type (recorded in `expr_types_` for every
+            // literal — suffixed, context-inferred, or the unsuffixed default)
+            // before falling back. This keeps codegen inference consistent with
+            // the checker, HIR, and literal emission for reachable code.
+            if (auto tc_type = env_.get_expr_type(&lit)) {
+                if (tc_type->is<types::PrimitiveType>()) {
+                    switch (tc_type->as<types::PrimitiveType>().kind) {
+                    case types::PrimitiveKind::I8:
+                    case types::PrimitiveKind::I16:
+                    case types::PrimitiveKind::I32:
+                    case types::PrimitiveKind::I64:
+                    case types::PrimitiveKind::I128:
+                    case types::PrimitiveKind::U8:
+                    case types::PrimitiveKind::U16:
+                    case types::PrimitiveKind::U32:
+                    case types::PrimitiveKind::U64:
+                    case types::PrimitiveKind::U128:
+                        return tc_type;
+                    default:
+                        break;
+                    }
+                }
+            }
+            // No checker entry reachable (e.g. library code checked in a
+            // separate query): fall back to the value-magnitude rule, matching
+            // gen_literal's emission fallback so inference and emission never
+            // disagree. Values within i32 range stay I32, larger values I64.
+            constexpr uint64_t MAX_I32 = 2147483647ULL; // 2^31 - 1
+            return (lit.token.int_value().value > MAX_I32) ? types::make_i64()
+                                                           : types::make_i32();
+        }
         case lexer::TokenKind::FloatLiteral:
             return types::make_f64();
         case lexer::TokenKind::BoolLiteral:
