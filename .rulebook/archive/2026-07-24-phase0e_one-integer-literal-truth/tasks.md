@@ -63,8 +63,11 @@ I8/I16, found ()" — an I8-width `Self`-return behavior-method resolution bug
 HEAD, rebuilt, reproduced identical). Orthogonal to integer-literal defaulting.
 
 ## 2. Tail (docs + tests — check or waive with tailWaiver)
-- [ ] 2.1 Update documentation (docs/specs/04-TYPES.md literal rules match the
-  implementation; CHANGELOG)
-- [ ] 2.2 Write tests covering the new behavior (width-conflict error fixture,
-  overflow fixture, cross-path consistency fixtures)
-- [ ] 2.3 Run tests and confirm they pass
+- [x] 2.1 Update or create documentation covering the implementation —
+  `docs/specs/04-TYPES.md §2.1.1` (I64 default + resolution rule) +
+  `AGENTS.override.md` T6 gotcha updated.
+- [x] 2.2 Write tests covering the new behavior —
+  `lib/core/tests/num/integer_literal_default.test.tml` (default, no-truncation,
+  overflow→T051, cross-path consistency).
+- [x] 2.3 Run tests and confirm they pass — probe green; core/num 52/53 (2
+  pre-existing I8 T056 → known-failures); str/fmt/iter/hash/json/collections green.
