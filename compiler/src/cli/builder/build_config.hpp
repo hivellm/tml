@@ -21,6 +21,7 @@
 #define TML_CLI_BUILD_CONFIG_HPP
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -29,6 +30,23 @@
 namespace fs = std::filesystem;
 
 namespace tml::cli {
+
+/**
+ * Why a manifest could not be read: where it is and what is wrong.
+ *
+ * `line` and `column` are 1-based; both are 0 when the problem concerns the
+ * whole file (for example, the file cannot be opened).
+ */
+struct ManifestError {
+    fs::path path;
+    int line = 0;
+    int column = 0;
+    std::string message;
+
+    /// Formats as `error: <path>:<line>:<column>: <message>`, or
+    /// `error: <path>: <message>` when there is no position.
+    std::string format() const;
+};
 
 /**
  * Package metadata from [package] section
@@ -164,6 +182,16 @@ struct WorkspaceConfig {
     }
 };
 
+struct Manifest;
+
+/**
+ * Outcome of reading a manifest. Three states:
+ * - `manifest` set: the file was read.
+ * - `error` set: the file exists but cannot be opened or parsed.
+ * - both empty: there is no manifest at that path (not an error).
+ */
+struct ManifestLoadResult;
+
 /**
  * Complete manifest structure
  */
@@ -178,17 +206,23 @@ struct Manifest {
     WorkspaceConfig workspace; ///< [workspace] members (empty if not a workspace root)
 
     /**
-     * Load manifest from tml.toml file
-     * @param path Path to tml.toml file
-     * @return Manifest if successful, std::nullopt on error
+     * Read a manifest file.
+     * @param path Path to tml.toml (or package.toml)
+     * @return The manifest; or the error (path, line, column, reason) when the
+     *         file exists but cannot be opened or parsed; or neither when the
+     *         file does not exist. Callers must not treat `error` as "no manifest".
      */
-    static std::optional<Manifest> load(const fs::path& path);
+    static ManifestLoadResult read(const fs::path& path);
 
     /**
-     * Load manifest from current directory
-     * Looks for tml.toml in current directory
+     * Read `tml.toml` from the current directory (see `read`).
      */
-    static std::optional<Manifest> load_from_current_dir();
+    static ManifestLoadResult read_from_current_dir();
+
+    /**
+     * Parse manifest text. `path` is only used to label the error.
+     */
+    static ManifestLoadResult from_text(const std::string& content, const fs::path& path);
 
     /**
      * Validate entire manifest
@@ -224,21 +258,45 @@ public:
     std::optional<Manifest> parse();
 
     /**
-     * Get error message if parsing failed
+     * First error found by `parse()`, with its line and column. The `path`
+     * field is empty: the parser works on text and does not know the file.
+     */
+    const std::optional<ManifestError>& error() const {
+        return error_;
+    }
+
+    /**
+     * Get error message if parsing failed ("Line L, column C: reason"), or an
+     * empty string when parsing succeeded.
      */
     std::string get_error() const {
-        return error_message_;
+        if (!error_)
+            return "";
+        return "Line " + std::to_string(error_->line) + ", column " +
+               std::to_string(error_->column) + ": " + error_->message;
     }
 
 private:
+    /// 1-based position in the text, for error reports.
+    struct Position {
+        int line;
+        int column;
+    };
+
+    /// Where a skipped value lives: on its own line, or inside `{ ... }`.
+    enum class ValueContext { Line, InlineTable };
+
     std::string content_;
-    std::string error_message_;
+    std::optional<ManifestError> error_; ///< First error only; later ones are ignored
     size_t pos_ = 0;
+    size_t line_start_ = 0; ///< Offset of the first character of the current line
     int line_ = 1;
 
     // Helper methods
     void skip_whitespace();
     void skip_comment();
+    /// Skip whitespace, newlines and comment lines.
+    void skip_trivia();
     bool is_eof() const {
         return pos_ >= content_.size();
     }
@@ -246,11 +304,35 @@ private:
         return is_eof() ? '\0' : content_[pos_];
     }
     char advance();
+    Position here() const {
+        return {line_, static_cast<int>(pos_ - line_start_) + 1};
+    }
+
+    /// Parse `key`, optional whitespace, `=`, optional whitespace. Fails (and
+    /// records the error) on an empty key or a missing `=`.
+    std::optional<std::string> parse_key_equals(const std::string& context);
+    /// Consume the value of a key the reader does not know: a string, a
+    /// (possibly multi-line) array or inline table, or a bare token.
+    void skip_value(ValueContext context);
+    /// Consume a balanced `[...]` or `{...}` value, over several lines, skipping
+    /// strings and comments inside it. Reports an unterminated value at its opener.
+    void skip_balanced();
+    /// Parse `{ key = value, ... }`; the cursor is on `{`. `on_key` consumes the
+    /// value of each key. Reports a table that never closes at its `{` and a key
+    /// without `=` at the key. Returns false after recording an error.
+    bool parse_inline_table(const std::function<void(const std::string&)>& on_key);
+    /// Consume `key = value` of a top-level line or of a section the reader does
+    /// not know. The key may be dotted or quoted. Anything else is an error.
+    void skip_unknown_key_value();
 
     std::string parse_identifier();
+    /// Parse a basic (`"..."`, with escapes) or literal (`'...'`, no escapes)
+    /// string. A string ends at its closing quote; a raw newline before it is an
+    /// "Unterminated string" error reported at the opening quote.
     std::string parse_string();
-    int parse_number();
-    bool parse_boolean();
+    std::optional<int> parse_number();
+    /// `true` or `false`; anything else is an error reported at the value.
+    std::optional<bool> parse_boolean();
     std::vector<std::string> parse_string_array();
 
     std::optional<WorkspaceConfig> parse_workspace_section();
@@ -263,7 +345,20 @@ private:
     std::map<std::string, NativeDep> parse_native_deps_section();
     void parse_native_dep_platform_section(NativeDep& dep, const std::string& platform_name);
 
+    /// Record an error at the cursor. Only the first error is kept.
     void set_error(const std::string& message);
+    /// Record an error at an earlier position. Only the first error is kept.
+    void set_error_at(Position position, const std::string& message);
+    /// Error for a key position that holds no key (`= "x"`, or a stray character).
+    void set_empty_key_error(Position position);
+};
+
+/**
+ * Outcome of reading a manifest (see `Manifest::read`).
+ */
+struct ManifestLoadResult {
+    std::optional<Manifest> manifest;
+    std::optional<ManifestError> error;
 };
 
 /**

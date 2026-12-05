@@ -130,6 +130,14 @@ public:
         return session_timestamp_;
     }
 
+    /// Compiler build hash stored in the file header (0 when the header was not
+    /// read). After a failed `load`, a non-zero value that differs from
+    /// `compiler_build_hash()` means the file was written by another compiler
+    /// build; it is not corrupt.
+    [[nodiscard]] uint32_t build_hash() const {
+        return build_hash_;
+    }
+
     /// Get total number of entries.
     [[nodiscard]] size_t entry_count() const {
         return entries_.size();

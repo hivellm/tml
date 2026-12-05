@@ -221,6 +221,12 @@ int run_add(int argc, char* argv[]) {
         return 1;
     }
 
+    // A manifest that cannot be parsed is reported, not edited blindly
+    if (auto parsed = Manifest::from_text(content, manifest_path); parsed.error) {
+        std::cerr << parsed.error->format() << "\n";
+        return 1;
+    }
+
     // Check if dependency already exists
     if (content.find(package_name + " =") != std::string::npos ||
         content.find(package_name + "=") != std::string::npos) {
@@ -255,9 +261,14 @@ int run_update(int argc, char* argv[]) {
     }
 
     // Load manifest
-    auto manifest = Manifest::load(manifest_path);
+    auto manifest_result = Manifest::read(manifest_path);
+    if (manifest_result.error) {
+        std::cerr << manifest_result.error->format() << "\n";
+        return 1;
+    }
+    auto& manifest = manifest_result.manifest;
     if (!manifest) {
-        TML_LOG_ERROR("pkg", "Could not parse tml.toml");
+        TML_LOG_ERROR("pkg", "No tml.toml found in " << manifest_path.string());
         return 1;
     }
 
@@ -344,6 +355,12 @@ int run_remove(int argc, char* argv[]) {
         return 1;
     }
 
+    // A manifest that cannot be parsed is reported, not edited blindly
+    if (auto parsed = Manifest::from_text(content, manifest_path); parsed.error) {
+        std::cerr << parsed.error->format() << "\n";
+        return 1;
+    }
+
     // Check if dependency exists
     if (content.find(package_name + " =") == std::string::npos &&
         content.find(package_name + "=") == std::string::npos) {
@@ -381,9 +398,14 @@ int run_deps(int argc, char* argv[]) {
     }
 
     // Load manifest
-    auto manifest = Manifest::load(manifest_path);
+    auto manifest_result = Manifest::read(manifest_path);
+    if (manifest_result.error) {
+        std::cerr << manifest_result.error->format() << "\n";
+        return 1;
+    }
+    auto& manifest = manifest_result.manifest;
     if (!manifest) {
-        TML_LOG_ERROR("pkg", "Could not parse tml.toml");
+        TML_LOG_ERROR("pkg", "No tml.toml found in " << manifest_path.string());
         return 1;
     }
 

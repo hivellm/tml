@@ -41,17 +41,18 @@ Higher iteration counts produce more stable measurements but take longer to run.
 
 ## Running Benchmarks
 
-Benchmarks run alongside tests when you use the `--bench` flag:
+`tml test` has no benchmark mode today. The `--bench` flag that earlier
+versions accepted did not run any benchmark, and `tml test` now refuses it as an
+unknown option (`error: Unknown option '--bench'. See 'tml test --help'.`).
+The examples below show the intended usage of a benchmark mode that does not
+exist yet:
 
 ```bash
-# Run all tests and benchmarks
+# Intended: run all tests and benchmarks
 tml test --bench
 
-# Run benchmarks in a specific suite
+# Intended: run benchmarks in a specific suite
 tml test --suite core/str --bench
-
-# Run only benchmarks matching a pattern
-tml test --filter "bench_" --bench
 ```
 
 ## Benchmark Best Practices

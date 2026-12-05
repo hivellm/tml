@@ -57,6 +57,11 @@ tml init --bin --name my_app
 
 ### 2.2 tml build — Compile
 
+`tml build` reads the `tml.toml` of the current directory when there is one. If
+the file exists but cannot be parsed, the build stops with
+`error: <path>:<line>:<column>: <reason>` and exit code 1 (see
+`19-MANIFEST.md`, section 9.2).
+
 ```bash
 # Debug build
 tml build
@@ -65,13 +70,14 @@ tml build
 tml build --release
 
 # Specific target
-tml build --target wasm32
-tml build --target x86_64-linux
+tml build --target=wasm32
+tml build --target=x86_64-linux
 
-# Library types
-tml build --crate-type=lib       # Static library (.lib/.a)
-tml build --crate-type=dylib     # Dynamic library (.dll/.so/.dylib)
-tml build --crate-type=rlib      # TML library format (.rlib with metadata)
+# Library types (file form only)
+tml build mylib.tml --lib-type=lib       # Static library (.lib/.a); also: staticlib
+tml build mylib.tml --lib-type=dylib     # Dynamic library (.dll/.so/.dylib); also: cdylib
+tml build mylib.tml --lib-type=rlib      # TML library format (.rlib with metadata)
+tml build mylib.tml --lib-type=bin       # Executable (default)
 
 # C header generation for FFI
 tml build --emit-header          # Generate .h file from public functions
@@ -83,6 +89,8 @@ tml build --emit-pipeline        # Emit pipeline graph (.dot file) for introspec
 tml build --no-cache             # Disable build cache (force full recompilation)
 tml build --legacy               # Use legacy sequential pipeline (bypass query system)
 tml build --out-dir=path         # Specify output directory
+tml build main.tml -o out/app    # Output file: "app" names the result, "out" is the directory
+tml build main.tml --output=app  # Same as -o app
 tml build --verbose              # Show detailed build output
 tml build --time                 # Show detailed compiler phase timings
 tml build --lto                  # Enable Link-Time Optimization
@@ -104,14 +112,45 @@ tml build --target=x86_64-linux  # Cross-compile to target triple
 tml build --out-dir=path/to/dir  # Save build artifacts to custom directory
 
 # Combined example: Library + header in custom directory
-tml build mylib.tml --crate-type=lib --emit-header --out-dir=examples/ffi
+tml build mylib.tml --lib-type=lib --emit-header --out-dir=examples/ffi
 
-# With features
-tml build --features "async,serde"
+# Usage and the full option list
+tml build --help                 # prints the usage, builds nothing
+tml build -h
 
-# JSON output (for IDEs/LLMs)
-tml build --message-format json
+# JSON diagnostics (for IDEs/LLMs)
+tml build --error-format=json
 ```
+
+`--features "async,serde"` and `--message-format json` are planned: `tml build`
+does not read them today and refuses them as unknown options.
+
+**Unknown options are refused.** An argument that starts with `-` and is neither
+an option of `tml build` nor a global option (section 2.16) stops the command
+before any compilation with `error: Unknown option '<arg>' for 'tml build'. See
+'tml build --help' for the options.` and exit code 1. This also holds inside a
+project (below): an option such as `--release` is read there, it is never
+dropped.
+
+**Two forms.**
+
+- File form, `tml build <file.tml> [options]`: builds that file. The output name
+  is the file name without extension unless `-o` / `--output=` names it. The
+  output type is `--lib-type=` when given, otherwise the first type of the
+  `[lib]` section of `tml.toml` when there is one, otherwise an executable.
+- Manifest form, `tml build [options]` (no file; the first argument is absent or
+  starts with `-`): reads `tml.toml` of the current directory and builds every
+  `[[bin]]` target and the `[lib]` target, each under the name and type that
+  `tml.toml` gives it. `--bin <name>` builds only that `[[bin]]`; `--lib` builds
+  only the `[lib]`. Every other option of the file form is accepted and applies
+  to each target (`--release`, `--no-cache`, `--out-dir=`, `-O2`, ...). The two
+  options that would rename or retype a target, `-o` / `--output=` and
+  `--lib-type=`, are refused here with an error, because the name and type come
+  from `tml.toml`. Without a `tml.toml` the command prints the usage and exits 1.
+
+`-o <file>` and `--output=<file>` take a file name; an empty name, `.` and `..`
+are errors. When the value has a directory part, that directory is the output
+directory (the same effect as `--out-dir=`; the later of the two options wins).
 
 Output:
 ```
@@ -123,15 +162,15 @@ Output:
 Library build output:
 ```bash
 # Static library (default output directory)
-$ tml build mylib.tml --crate-type=lib
+$ tml build mylib.tml --lib-type=lib
 build: f:/path/to/build/debug/mylib.lib
 
 # Dynamic library
-$ tml build mylib.tml --crate-type=dylib
+$ tml build mylib.tml --lib-type=dylib
 build: f:/path/to/build/debug/mylib.dll
 
 # Static library + header in custom directory
-$ tml build mylib.tml --crate-type=lib --emit-header --out-dir=examples/ffi
+$ tml build mylib.tml --lib-type=lib --emit-header --out-dir=examples/ffi
 build: examples/ffi/mylib.lib
 emit-header: examples/ffi/mylib.h
 ```
@@ -162,46 +201,113 @@ This isolates crashes, enables true parallelism, and eliminates coverage hangs.
 # All tests
 tml test
 
-# Filter by file path substring
+# Filter by file path substring (a filter is a part of the path, not a glob)
 tml test add              # test files containing "add" in their path
-tml test --filter "test_*"
+tml test --filter str     # same, spelled as an option; also: --filter=str
 
 # Filter by suite/module
 tml test --suite=core/str         # all core::str tests  (maps to lib/core/tests/str/)
+tml test --suite core/str         # same: the value may be the next argument
 tml test --suite=std/json         # all std::json tests  (maps to lib/std/tests/json/)
 tml test --list-suites            # show available suites with file and test counts
 
-# Parallel (default: CPU core count)
+# Parallel (default: automatic)
 tml test --test-threads=4         # compilation threads
-tml test --exec-threads=8         # execution threads (parallel subprocess count)
 
 # Coverage (no hangs — subprocess model writes coverage files via env var)
 tml test --coverage
 tml test --coverage --suite=core/str   # partial run: console only, no HTML/JSON saved
 
-# Output formats (multiple simultaneous)
-tml test --output=terminal           # colored terminal (default)
-tml test --output=json               # NDJSON to stdout
+# Reports written to a file (FORMAT is json or junit, the path is required)
 tml test --output=json:results.ndjson  # NDJSON to file
-tml test --output=junit              # JUnit XML to stdout
-tml test --output=junit:results.xml  # JUnit XML to file
-tml test --output=terminal --output=junit:ci.xml  # both at once
+tml test --output=junit:results.xml    # JUnit XML to file
 
-# Profile (per-suite compilation + execution timing)
+# Profile (detailed phase timings)
 tml test --profile
 
-# Stop on first failure
-tml test --fail-fast
+# Stop on first failure (the default); run everything instead
+tml test --no-fail-fast
 
-# Timeout per suite (seconds, default: 300)
-tml test --timeout=30
+# Timeout of one suite process (seconds, default: 30)
+tml test --timeout=60
 
 # No color output
 tml test --no-color
 
-# Skip test cache (force full recompilation of all suites)
+# Force a real recompile of every suite
 tml test --no-cache
+
+# Usage and the full option list
+tml test --help                   # prints the usage and runs nothing
 ```
+
+**Unknown options are refused.** Every argument that starts with `-` must be an
+option of the table below or a global option (section 2.16). Anything else stops
+the command before it discovers or compiles a test, with `error: Unknown option
+'<arg>'. See 'tml test --help'.` on stderr and exit code 1. An argument that does
+not start with `-` is a filter (a part of a test file path). `tml test --help`
+and `-h` print the usage and exit with 0; they win over every other problem on
+the line, so `tml test --typo --help` prints the usage.
+
+**Values.** `--filter`, `--suite` and `--group` take their value either as
+`--name=VALUE` or as the next argument. Every other option that takes a value
+needs the `--name=VALUE` form. A missing or empty value is an error. The numeric
+options (`--test-threads`, `--timeout`, `--per-test-timeout`, `--max-compile`)
+take a plain non-negative integer: a sign, a suffix such as `30s`, trailing
+characters and a number too large for the type are errors.
+
+| Option | Meaning |
+|---|---|
+| `--help`, `-h` | Print the usage and run nothing |
+| `--verbose`, `-v` | Verbose output and a JSON log of the run |
+| `--quiet`, `-q` | Minimal output: no terminal report |
+| `--no-color` | Disable colored output |
+| `--log=FILE` | Write the JSON log to FILE (implies `--verbose`) |
+| `--output=FORMAT:PATH` | Also write a report; FORMAT is `json` or `junit`, the path is required |
+| `--profile` | Show detailed phase timings |
+| `--list-suites` | Print the discovered suites and exit |
+| `--suite=GROUP`, `--suite GROUP`, `--group=GROUP`, `--group GROUP` | Run one suite group, for example `core/str` or `compiler/borrow` (repeatable) |
+| `--filter=PATTERN`, `--filter PATTERN` | Run test files whose path contains PATTERN (repeatable) |
+| `--fail-fast`, `-x` | Stop at the first failure (default) |
+| `--no-fail-fast` | Run every test even after a failure |
+| `--test-threads=N` | Parallel compile workers (0 = automatic, the default) |
+| `--timeout=N` | Timeout of one suite process in seconds (default 30) |
+| `--per-test-timeout=N` | Timeout of one test in milliseconds (default 10000) |
+| `--max-compile=N` | Compile at most N suites per run (0 = unlimited, the default) |
+| `--suite-mode` | Aggregate several test files per executable (default) |
+| `--no-suite` | One executable per test file |
+| `--unified` | Compile all tests into one binary |
+| `--no-cache`, `--no-cache!`, `--force-no-cache` | Force a real recompile: ignore the result cache, the incremental cache and the object cache |
+| `--release` | Compile with optimizations (O3) |
+| `--polonius` | Use the Polonius borrow checker |
+| `--stage=NAME:IMPL` | Select the implementation of a pipeline stage; IMPL is `tml` or `cpp` |
+| `--check-leaks` | Detect memory leaks (default) |
+| `--no-check-leaks` | Do not detect memory leaks |
+| `--debug-layers` | Emit HIR, MIR and LLVM IR diagnostics for a failing test |
+| `--coverage` | Collect function coverage |
+| `--coverage-output=FILE` | Coverage report file (implies `--coverage`) |
+| `--coverage-source` | Collect LLVM source coverage |
+| `--coverage-source-dir=DIR` | Directory for source coverage reports (implies `--coverage-source`) |
+
+The `--output` value is checked when the line is read: a format other than
+`json` or `junit`, a missing `:`, or an empty path is an error, and the option
+can be given once (a second `--output=` replaces the first). `--stage=` is
+checked the same way (`NAME` present, `IMPL` `tml` or `cpp`).
+
+**Removed options.** These were accepted by older versions of `tml test` but
+nothing read them, so they changed nothing; they are now refused as unknown
+options: `--nocapture`, `--bench`, `--save-baseline=`, `--compare=`, `--fuzz`,
+`--fuzz-duration=`, `--fuzz-max-len=`, `--corpus=`, `--crashes=`,
+`--new-runner`, `--backend=` and `--feature` / `--feature=`. The forms
+`--output=terminal`, `--output=json` and `--output=junit` without a path are
+refused too (they never produced a report). `--exec-threads=` was never
+accepted; older versions dropped it silently.
+
+**What `--no-cache` covers.** With `--no-cache` every suite is compiled again
+from the source: the suite result cache is ignored, the incremental
+compilation cache is not used, and the object cache is not consulted for a
+hit. In batch mode with cached library state the incremental cache is already
+off and the object cache directory is cleared, so the flag adds nothing there.
 
 **Test cache (Go model):** Results are cached per-suite using CRC32C content hashing.
 Only suites where ALL tests pass are cached. Cache is stored at
@@ -234,26 +340,14 @@ build/debug/
     └── test-exe-cache/     # compiled test suite EXEs (reused across runs)
 ```
 
-### 2.5 tml test --bench — Benchmarks
+### 2.5 tml test --bench — Benchmarks (not available)
 
-```bash
-# Run all benchmarks (discovers *.bench.tml files)
-tml test --bench
+`tml test` has no benchmark mode. `--bench`, `--save-baseline=` and `--compare=`
+were accepted by older versions but no benchmark ran; they are refused now
+(see "Removed options" in section 2.4). The text below is the intended
+output of a benchmark mode that does not exist yet.
 
-# Filter by pattern
-tml test --bench sorting
-
-# Save baseline for comparison
-tml test --bench --save-baseline=baseline.json
-
-# Compare against baseline
-tml test --bench --compare=baseline.json
-
-# Release mode benchmarks (more accurate)
-tml test --bench --release
-```
-
-Benchmark output:
+Intended benchmark output:
 ```
  TML Benchmarks v0.1.0
 
@@ -278,14 +372,21 @@ When comparing against a baseline:
 ### 2.6 tml check — Quick Verification
 
 ```bash
-# Check without generating code
-tml check
+# Check one file without generating code
+tml check src/main.tml
 
-# Include tests
-tml check --tests
+# Diagnostics as JSON
+tml check src/main.tml --error-format=json
 ```
 
 Faster than build, ideal for feedback during development.
+
+`tml check` needs a file; without one it prints its usage and exits with 1.
+After the file it accepts `--error-format=json` and the global options
+(section 2.16). Any other argument is refused with `error: Unknown option
+'<arg>' for 'tml check'. Usage: tml check <file.tml> [--verbose]
+[--error-format=json]` and exit code 1. `tml check --help` (or `-h`) prints the
+usage and exits with 0.
 
 ### 2.7 tml fmt — Formatting
 
@@ -299,6 +400,11 @@ tml fmt --check
 # Specific file
 tml fmt src/main.tml
 ```
+
+`tml fmt` (also spelled `tml format`) takes at most one path, `--check` and the
+global options (section 2.16). An unknown option or a second path is refused
+with `error: Unknown option '<arg>' for 'tml fmt'. Usage: tml fmt [path]
+[--check] [--verbose]` (`Unexpected argument` for a second path) and exit code 1.
 
 ### 2.8 tml lint — Linter
 
@@ -396,12 +502,39 @@ tml cache clean --all
 # Clean files older than N days
 tml cache clean --days 14
 
+# Drop the cached artifacts of given source files
+tml cache invalidate lib/core/src/str.tml
+
 # Cache features:
 # - Content-based hashing (cache hit if source unchanged)
 # - LRU eviction (removes oldest files when cache > 1GB)
 # - Two-level cache: object files + executables
 # - 91% speedup for unchanged code
 ```
+
+The subcommands are `info`, `clean`, `invalidate <file>...` and `clear-meta`;
+the options are `--verbose` / `-v`, `--all` / `-a`, `--days N` / `-d N` and the
+global options (section 2.16). An unknown option is refused with `error:
+Unknown option '<arg>' for 'tml cache'. Run 'tml cache' without arguments to
+see the options.` and exit code 1.
+
+**`tml cache invalidate <file>...`** removes what the cache holds for each
+file: its `<file>.ast.bin` sidecar, its entries in the test result cache (with
+the suite executables they point to), and its entries in the incremental
+cache. The compiler keeps one incremental partition per build configuration
+(`incr.<8 hex digits>.bin`); every partition is rewritten without the entries
+of the file, and the IR sidecars (`.ll`, `.libs`, `.search_paths`) of the
+dropped entries are deleted only after that rewrite succeeded. Details:
+
+- A partition written by another compiler build is skipped with a one-line
+  message (the compiler ignores it as well); that is not a failure.
+- A partition of this build that cannot be read or rewritten is reported on
+  stderr, nothing is removed from it, and the command exits with 1 after it
+  has handled the other files and partitions.
+- When no partition exists, the command says so.
+- The object cache and the `run/` cache are content-addressed and are not
+  touched; `tml cache clean --all` reclaims their space.
+- Without a file the command exits with 1.
 
 ### 2.13 tml rlib — RLIB Library Inspection
 
@@ -458,17 +591,45 @@ tml clean           # remove build/ (FUTURE)
 tml clean --all     # remove everything including cache (FUTURE)
 ```
 
+### 2.16 Global options
+
+These options are read before a command starts and are accepted by every
+command. A command that refuses unknown options (`tml build`, `tml test`,
+`tml check`, `tml fmt`, `tml cache`) lets them through.
+
+| Option | Meaning |
+|---|---|
+| `--verbose`, `-v` | Verbose output |
+| `-vv` | Debug log level |
+| `-vvv` | Trace log level (any longer run of `v` is accepted as well) |
+| `-q`, `--quiet` | Only log errors |
+| `--no-color` | Disable colored output |
+| `--non-interactive` | Never prompt or redraw the terminal |
+| `--log-level=LEVEL` | Log level: error, warn, info, debug or trace |
+| `--log-filter=FILTER` | Per-module log filter, for example `test=debug` |
+| `--log-file=FILE` | Write the log to a file |
+| `--log-format=FORMAT` | Log format: json or text |
+
+The four `--log-*` options take their value after `=`.
+
 ## 3. Dependencies
 
 ### 3.1 tml add
 
 ```bash
-tml add serde
-tml add tokio@1.0
-tml add tokio --features "full"
 tml add mylib --path ../mylib
 tml add mylib --git https://github.com/user/mylib
 ```
+
+`tml add <package>` needs `--path <dir>` or `--git <url>`; it writes
+`mylib = { path = "..." }` or `mylib = { git = "..." }` under `[dependencies]`
+of the `tml.toml` in the current directory (creating the section if needed).
+Without one of them it prints an error and exits 1. `--version <ver>` is
+refused (version dependencies need a package registry, which does not exist
+yet). A dependency that is already listed is refused; run `tml remove` first.
+
+Planned, not implemented: `tml add serde` (a registry lookup), `tml add tokio@1.0`
+and `--features "full"`. The command does not read `@version` or `--features`.
 
 ### 3.2 tml remove
 
@@ -476,15 +637,37 @@ tml add mylib --git https://github.com/user/mylib
 tml remove serde
 ```
 
+`tml add` and `tml remove` read the `tml.toml` of the current directory first.
+If it exists but cannot be parsed they refuse to edit it, print
+`error: <path>:<line>:<column>: <reason>` and exit 1; repair the file first.
+See `19-MANIFEST.md`, section 9.2.
+
 ### 3.3 tml update
 
 ```bash
-tml update          # all
-tml update serde    # specific
-tml update --dry-run
+tml update
 ```
 
-### 3.4 tml tree
+`tml update` takes no arguments (any argument is ignored). It checks every
+dependency of `tml.toml`: a path dependency must exist and contain a
+`tml.toml`; a git dependency is listed with a reminder to run `git pull` in its
+directory; a version dependency is skipped because no registry is available. It
+exits 1 when a path dependency is missing and changes no file.
+
+Planned, not implemented: `tml update serde` (one package) and
+`tml update --dry-run`; both are accepted and ignored today.
+
+A `tml.toml` that exists but cannot be parsed stops `tml update` with
+`error: <path>:<line>:<column>: <reason>` and exit code 1. `tml build`,
+`tml install`, `tml deps` and `tml cv` do the same; a missing `tml.toml` keeps
+the behavior each command had before (see `19-MANIFEST.md`, section 9.2).
+
+### 3.4 tml tree (planned, not implemented)
+
+There is no `tml tree` command. `tml deps` prints the package name and
+version and lists the dependencies; `tml deps --tree` resolves them and prints
+an indented tree with `|--` markers and a `(*)` after a repeated dependency.
+The output below is the designed form of `tml tree`:
 
 ```bash
 tml tree
@@ -505,6 +688,9 @@ tml build -p core          # specific package
 tml test --workspace
 ```
 
+`--workspace` and `-p` are planned: `tml build` and `tml test` do not read them
+today and refuse them as unknown options.
+
 ## 5. Configuration
 
 ### 5.1 tml.toml
@@ -515,6 +701,23 @@ name = "myproject"
 version = "1.0.0"
 edition = "2025"
 
+[build]
+optimization-level = 2
+cache = true
+
+[lint]
+max-line-length = 100
+```
+
+The manifest keys are listed in `19-MANIFEST.md`. In `[lint]` the keys read
+are `max-line-length`, `max-function-lines`, `max-cyclomatic-complexity`,
+`max-nesting-depth` and the `check-*` flags; `[lint.rules]` turns a rule off
+with `false` or `"off"`.
+
+Planned, not implemented: the sections and keys below are accepted by the
+reader and skipped without a message, so they have no effect today.
+
+```toml
 [build]
 jobs = 8
 incremental = true
@@ -547,6 +750,10 @@ TML_JOBS           # parallel jobs
 ```bash
 tml build --message-format json
 ```
+
+`--message-format` is planned: `tml build` refuses it today. The option that
+exists is `--error-format=json` (diagnostics as JSON), accepted by `tml build`
+and `tml check`.
 
 ```json
 {"reason":"compiler-artifact","target":"lib","success":true}
@@ -603,20 +810,20 @@ TML supports multiple output formats for libraries and executables:
 ```bash
 # Executable (default)
 tml build
-tml build --crate-type bin
+tml build mylib.tml --lib-type=bin
 
 # Static library (C-compatible)
-tml build --crate-type staticlib
+tml build mylib.tml --lib-type=staticlib
 # Output: libmylib.a (Linux), mylib.lib (Windows)
 # Also generates: mylib.h (C header)
 
 # Dynamic library (C-compatible)
-tml build --crate-type cdylib
+tml build mylib.tml --lib-type=cdylib
 # Output: libmylib.so (Linux), mylib.dll (Windows)
 # Also generates: mylib.h (C header)
 
 # TML library (with metadata)
-tml build --crate-type rlib
+tml build mylib.tml --lib-type=rlib
 # Output: libmylib.rlib (archive with objects + metadata)
 ```
 
@@ -737,7 +944,7 @@ pub func multiply(a: I32, b: I32) -> I32 {
 
 **Build static library with header:**
 ```bash
-tml build math.tml --crate-type lib --emit-header
+tml build math.tml --lib-type=lib --emit-header
 # Generates:
 #   - build/debug/math.lib (Windows) or libmath.a (Linux)
 #   - build/debug/math.h
@@ -745,7 +952,7 @@ tml build math.tml --crate-type lib --emit-header
 
 **Build dynamic library with header:**
 ```bash
-tml build math.tml --crate-type dylib --emit-header
+tml build math.tml --lib-type=dylib --emit-header
 # Generates:
 #   - build/debug/math.dll (Windows) or libmath.so (Linux)
 #   - build/debug/math.h
@@ -870,7 +1077,7 @@ tml build --lto
 tml build --release --lto
 
 # LTO for libraries
-tml build --crate-type=dylib --lto
+tml build mylib.tml --lib-type=dylib --lto
 ```
 
 **Benefits:**

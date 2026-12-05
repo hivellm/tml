@@ -93,9 +93,18 @@ Common causes:
 2. Invalid configuration key or value
 3. Incompatible configuration options
 
+A manifest that exists but cannot be read stops the command with:
+
+    error: <path>:<line>:<column>: <reason>
+
+The path, line and column point at the first problem found, for example an
+empty key (a line that starts with `=`), a missing `=`, an unterminated
+string, or a number that is empty or too large. A missing tml.toml is not an
+error.
+
 How to fix:
 
-1. Check tml.toml for syntax errors
+1. Check tml.toml for syntax errors at the reported line and column
 2. Verify configuration keys are spelled correctly
 3. Refer to the documentation for valid configuration options
 

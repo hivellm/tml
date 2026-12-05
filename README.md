@@ -7,7 +7,7 @@
 
 One `tml` command carries the compiler, test runner, formatter, linter, documentation generator and MCP server (a launcher plus plugin DLLs; the link step runs an external linker). The repository holds 2,007 test files with about 15,000 `@test` functions (counted 2026-12-05). The table below says what works. Claims in this file follow the rule in [`docs/claims.md`](docs/claims.md): each names its scope and its evidence.
 
-> **Status (v0.3.92, 2026-12-05):** the C++ compiler is in **beta** and is **not complete**. The evidence for each row is in [`docs/claims-ledger.md`](docs/claims-ledger.md).
+> **Status (v0.3.93, 2026-12-05):** the C++ compiler is in **beta** and is **not complete**. The evidence for each row is in [`docs/claims-ledger.md`](docs/claims-ledger.md).
 >
 > | Area | State | What exists, what does not |
 > |------|-------|----------------------------|

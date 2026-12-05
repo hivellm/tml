@@ -212,21 +212,13 @@ tests/
     parsing.bench.tml    # Parsing benchmarks
 ```
 
-### 6.3 Run Benchmarks
+### 6.3 Run Benchmarks (not available)
 
-```bash
-# Run all benchmarks (*.bench.tml files)
-tml test --bench
-
-# Filter by pattern
-tml test --bench sorting
-
-# Save results as baseline
-tml test --bench --save-baseline=baseline.json
-
-# Compare against baseline
-tml test --bench --compare=baseline.json
-```
+`tml test` has no benchmark mode. `--bench`, `--save-baseline=` and
+`--compare=` were accepted by older versions but no benchmark ran; `tml test`
+now refuses them as unknown options (see `09-CLI.md`, section 2.4). The
+sections below describe the intended behaviour of a benchmark mode that does
+not exist yet.
 
 ### 6.4 Benchmark Output
 
@@ -383,22 +375,40 @@ tml test --list-suites
 # Verbose
 tml test --verbose
 
-# Profile (per-suite timing)
+# Profile (detailed phase timings)
 tml test --profile
 
-# Timeout (seconds per suite, default: 300)
-tml test --timeout=30s
+# Timeout (seconds per suite process, default: 30; a plain integer)
+tml test --timeout=60
 
-# Stop on first failure
-tml test --fail-fast
+# Stop on first failure (the default); run everything instead
+tml test --no-fail-fast
 
-# Skip test cache
+# Force a real recompile (result cache, incremental cache and object cache)
 tml test --no-cache
 
-# Output format
+# Additional report file (format json or junit, path required)
 tml test --output=junit:results.xml
 tml test --output=json:results.ndjson
+
+# Usage; runs nothing
+tml test --help
 ```
+
+**Options are checked.** An argument that starts with `-` must be an option
+listed by `tml test --help` (the table is in `09-CLI.md`, section 2.4) or a
+global option; otherwise the command stops before discovering any test with
+`error: Unknown option '<arg>'. See 'tml test --help'.` and exit code 1. A
+missing value, an empty value and a numeric value that is not a plain
+non-negative integer (`30s`, `-1`, `5x`, an overflow) are errors too. An
+argument that does not start with `-` is a filter.
+
+**Discovery.** A filter is a substring of the test file path (`tml test str`
+runs every file whose path contains `str`); it is not a glob. `--filter` and
+`--suite` take the value as `--name=VALUE` or as the next argument. Directories
+named `fixtures` are not searched: programs under them are inputs of other
+tests, not tests. (`.git`, `node_modules`, `build`, `gcc`, `llvm-project`,
+`.hg`, `.sandbox` and `third_party` are skipped as well.)
 
 ## 10. Output
 
@@ -490,7 +500,7 @@ Suite results are cached using CRC32C content hashing:
 - **Cache location**: `build/debug/.new-test-cache.json`
 - **Cold run**: full compilation + execution (~5–6 minutes for full suite)
 - **Warm run**: cache hit skips both compilation and execution (~65ms for full suite — 107x speedup)
-- **Bypass**: `tml test --no-cache` forces full recompilation
+- **Bypass**: `tml test --no-cache` forces a real recompile: the suite result cache is ignored, the incremental compilation cache is not used and the object cache is not consulted for a hit
 
 ### 11.4 Coverage System
 
@@ -516,10 +526,14 @@ The reporter system uses a Catch2-inspired multi-reporter pattern:
 - **JsonReporter**: NDJSON to file, one JSON object per event
 - **JunitXmlReporter**: JUnit-compatible XML for CI systems (GitHub Actions, Jenkins)
 
-Multiple reporters can run simultaneously:
+The terminal reporter is always on (unless `--quiet`). `--output=FORMAT:PATH`
+adds one file reporter, with FORMAT `json` or `junit`:
 ```bash
-tml test --output=terminal --output=junit:ci.xml --output=json:results.ndjson
+tml test --output=junit:ci.xml
 ```
+The option holds one value: a second `--output=` replaces the first, so one
+run writes at most one report file. `--output=terminal` and a format without a
+path are refused.
 
 ---
 

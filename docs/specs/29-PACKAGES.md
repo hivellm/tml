@@ -477,6 +477,9 @@ harness = true
 
 ### 9.3 Running Benchmarks
 
+`tml test --bench` is planned: `tml test` refuses `--bench` today (see
+`09-CLI.md`, section 2.4).
+
 ```bash
 tml test --bench
 tml test --bench performance
@@ -599,7 +602,7 @@ tml new myproject --lib      # Explicit library
 ```bash
 tml build                    # Build package
 tml build --release          # Release build
-tml build --features async   # Enable features
+tml build --features async   # Planned, not implemented: `tml build` refuses this option
 ```
 
 ### 13.3 Test Package
@@ -607,7 +610,7 @@ tml build --features async   # Enable features
 ```bash
 tml test                     # Run all tests
 tml test pattern             # Filter tests
-tml test --doc               # Test documentation
+tml test --doc               # Planned, not implemented: `tml test` refuses this option
 ```
 
 ### 13.4 Run Package

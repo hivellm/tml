@@ -24,15 +24,20 @@ tml test --filter "hash"
 
 | Flag | Description |
 |------|-------------|
-| `--suite <path>` | Run tests for a specific module (e.g., `core/str`, `std/json`) |
-| `--filter <pattern>` | Run only tests whose names match the pattern |
+| `--suite <path>` | Run tests for a specific module (e.g., `core/str`, `std/json`); also `--suite=<path>` |
+| `--filter <pattern>` | Run only test files whose path contains the pattern; also `--filter=<pattern>` |
 | `--coverage` | Generate a coverage report after running |
-| `--profile` | Show timing information for each test |
-| `--fail-fast` | Stop on the first test failure |
-| `--no-cache` | Skip the compilation cache and rebuild everything |
+| `--profile` | Show detailed phase timings |
+| `--fail-fast` | Stop on the first test failure (the default); `--no-fail-fast` runs everything |
+| `--no-cache` | Force a real recompile: ignore the result cache, the incremental cache and the object cache |
 | `--verbose` | Show detailed output including individual test results |
-| `--bench` | Run benchmark functions in addition to tests |
-| `--timeout <seconds>` | Set a per-test timeout |
+| `--timeout=<seconds>` | Set the timeout of one suite process (default 30); a plain integer |
+| `--help` | Print every option and run nothing |
+
+`tml test` refuses an option it does not know: it prints `error: Unknown
+option '<arg>'. See 'tml test --help'.` and exits with 1 before running any
+test. Benchmarks are not part of `tml test`; the old `--bench` flag did nothing
+and is refused now.
 
 ## Test Architecture
 

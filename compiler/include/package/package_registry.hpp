@@ -77,19 +77,34 @@ public:
     /// Force reload — primarily for tests.
     void reload();
 
+    /// Loads the registry if needed and returns the manifest error that stopped
+    /// it, formatted as `error: <path>:<line>:<column>: <reason>`; empty when
+    /// every manifest was read. A workspace manifest that exists but cannot be
+    /// read is an error, not "no workspace". After an error the registry stays
+    /// empty and the next call reads the manifests again, so a long-lived
+    /// process (the daemon) recovers when the file is repaired. A missing
+    /// workspace manifest, member directory or member manifest is not an error.
+    std::string manifest_error();
+
     PackageRegistry(const PackageRegistry&) = delete;
     PackageRegistry& operator=(const PackageRegistry&) = delete;
 
 private:
     PackageRegistry() = default;
 
-    void ensure_loaded() const;
+    /// Locks `load_mutex_`, loads (or re-reads after an error) and returns the
+    /// held lock, so a reader keeps the registry stable for its whole lookup.
+    std::unique_lock<std::mutex> lock_loaded() const;
+    /// Clears and loads again. The caller holds `load_mutex_`.
+    void reload_locked();
     void load_impl();
 
     mutable std::mutex load_mutex_;
+    std::string reported_error_; ///< Last error already shown to the user
     mutable bool loaded_ = false;
     std::map<std::string, PackageInfo> packages_;
     std::filesystem::path workspace_root_;
+    std::string load_error_; ///< Formatted manifest error of the last load; empty if none
 };
 
 } // namespace tml::pkg

@@ -26,6 +26,7 @@ TML_MODULE("compiler")
 #endif
 
 #include <cstdlib>
+#include <iostream>
 
 namespace tml::cli {
 
@@ -428,7 +429,13 @@ NativeLibResolver::resolve_package(const fs::path& package_dir) const {
     std::vector<ResolvedNativeLib> results;
 
     fs::path pkg_toml = package_dir / "package.toml";
-    auto manifest = Manifest::load(pkg_toml);
+    auto manifest_result = Manifest::read(pkg_toml);
+    if (manifest_result.error) {
+        // The signature has no error channel; never leave it silent.
+        std::cerr << manifest_result.error->format() << "\n";
+        return results;
+    }
+    auto& manifest = manifest_result.manifest;
     if (!manifest)
         return results;
 

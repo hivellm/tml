@@ -60,7 +60,12 @@ static int run_build_impl(const std::string& path, const BuildOptions& options) 
     const std::string& output_dir = options.output_dir;
 
     // Try to load tml.toml manifest
-    auto manifest_opt = Manifest::load_from_current_dir();
+    auto manifest_result = Manifest::read_from_current_dir();
+    if (manifest_result.error) {
+        std::cerr << manifest_result.error->format() << "\n";
+        return 1;
+    }
+    auto& manifest_opt = manifest_result.manifest;
     if (manifest_opt) {
         TML_LOG_INFO("build",
                      "Found tml.toml manifest for project: " << manifest_opt->package.name);
@@ -825,12 +830,15 @@ static int run_build_impl(const std::string& path, const BuildOptions& options) 
         // Try to read version from manifest (tml.toml)
         std::string version = "0.1.0";
         fs::path manifest_path = fs::path(path).parent_path() / "tml.toml";
-        if (fs::exists(manifest_path)) {
-            if (auto manifest = Manifest::load(manifest_path)) {
-                version = manifest->package.version;
-                if (!manifest->package.name.empty()) {
-                    metadata.library.name = manifest->package.name;
-                }
+        auto manifest_result_rlib = Manifest::read(manifest_path);
+        if (manifest_result_rlib.error) {
+            std::cerr << manifest_result_rlib.error->format() << "\n";
+            return 1;
+        }
+        if (auto& manifest = manifest_result_rlib.manifest) {
+            version = manifest->package.version;
+            if (!manifest->package.name.empty()) {
+                metadata.library.name = manifest->package.name;
             }
         }
         metadata.library.version = version;

@@ -38,6 +38,16 @@ TML_MODULE("compiler")
 #include <mutex>
 #include <thread>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace tml::cli {
@@ -47,11 +57,60 @@ static std::mutex compilation_mutex;
 static std::map<std::string, bool> compilation_in_progress;
 
 /// Quotes a command path if it contains spaces.
+///
+/// A command without a directory part that has a space (`zig cc`) is a program
+/// followed by its sub-command, not a path: it stays unquoted, otherwise the shell
+/// hands the whole text to the program as one argument.
 static std::string quote_command(const std::string& cmd) {
-    if (cmd.find(' ') != std::string::npos) {
-        return "\"" + cmd + "\"";
+    auto space = cmd.find(' ');
+    if (space == std::string::npos) {
+        return cmd;
     }
-    return cmd;
+    if (cmd.find_first_of("/\\:") == std::string::npos) {
+        return cmd;
+    }
+    return "\"" + cmd + "\"";
+}
+
+/// Directory of the running executable (empty when the system does not tell).
+static fs::path running_executable_dir() {
+    std::error_code ec;
+#ifdef _WIN32
+    char buf[MAX_PATH];
+    DWORD len = GetModuleFileNameA(nullptr, buf, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH) {
+        return {};
+    }
+    return fs::path(std::string(buf, len)).parent_path();
+#else
+    fs::path self = fs::read_symlink("/proc/self/exe", ec);
+    return ec ? fs::path() : self.parent_path();
+#endif
+}
+
+/// Directories that can be the repository root of the running compiler, found from
+/// the executable (`<root>/build/debug/bin/tml.exe`, `<root>/build/debug/tml.exe`,
+/// `<root>/bin/tml.exe`). Used after the current-directory candidates.
+static std::vector<fs::path> executable_root_candidates() {
+    std::vector<fs::path> roots;
+    fs::path dir = running_executable_dir();
+    for (int up = 0; up < 4 && !dir.empty(); ++up) {
+        roots.push_back(dir);
+        dir = dir.parent_path();
+    }
+    return roots;
+}
+
+/// First `<root>/<relative>` that exists, over the roots found from the executable.
+static std::string find_from_executable(const std::string& relative) {
+    for (const auto& root : executable_root_candidates()) {
+        fs::path candidate = root / relative;
+        std::error_code ec;
+        if (fs::exists(candidate, ec)) {
+            return to_forward_slashes(fs::absolute(candidate).lexically_normal().string());
+        }
+    }
+    return "";
 }
 
 #ifdef _WIN32
@@ -156,7 +215,17 @@ std::string find_clang() {
         }
     }
 
-    // 1b. Auto-detect zig in PATH — use "zig cc" directly
+    // 1a. The same wrapper found from the running executable, so a build started
+    //     in any directory (a project folder, for example) finds it.
+    {
+        std::string from_exe = find_from_executable("scripts/toolchain/zig-cc.bat");
+        if (!from_exe.empty()) {
+            return from_exe;
+        }
+    }
+
+    // 1b. Auto-detect zig in PATH — use "zig cc" directly (quote_command keeps
+    //     it as a program and a sub-command)
     {
         int ret = std::system("zig version >nul 2>nul");
         if (ret == 0) {
@@ -194,7 +263,8 @@ std::string find_runtime() {
             return to_forward_slashes(fs::absolute(rp).string());
         }
     }
-    return "";
+    // Found from the running executable when the current directory is elsewhere.
+    return find_from_executable("compiler/runtime/core/essential.c");
 }
 
 std::string find_runtime_library() {
@@ -225,6 +295,19 @@ std::string find_runtime_library() {
             fs::path lib_path = fs::path(path) / lib_name;
             if (fs::exists(lib_path)) {
                 return to_forward_slashes(fs::absolute(lib_path).string());
+            }
+        }
+    }
+
+    // Next to the running executable and in the build directories above it
+    // (<root>/build/debug/bin/tml.exe finds <root>/build/debug/tml_runtime.lib).
+    for (const auto& lib_name : lib_names) {
+        for (const char* rel : {"", "build/debug", "build/release"}) {
+            std::string found = find_from_executable(std::string(rel).empty()
+                                                         ? lib_name
+                                                         : std::string(rel) + "/" + lib_name);
+            if (!found.empty()) {
+                return found;
             }
         }
     }

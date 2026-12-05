@@ -65,8 +65,10 @@ TML_MODULE("compiler")
 #include "commands/cmd_profile.hpp"
 #include "commands/cmd_rlib.hpp"
 #include "commands/cmd_test.hpp"
+#include "commands/global_options.hpp"
 #include "common.hpp"
 #include "log/log.hpp"
+#include "package/package_registry.hpp"
 #include "query/query_context.hpp"
 #include "tty_output.hpp"
 #include "utils.hpp"
@@ -79,6 +81,423 @@ TML_MODULE("compiler")
 namespace fs = std::filesystem;
 
 namespace tml::cli {
+
+/// What tml.toml decides for one target of `tml build` run without a file.
+struct ManifestBuildTarget {
+    std::string name;     ///< Output name ([[bin]].name, [lib].name or the package name)
+    BuildOutputType type; ///< Output type (executable or library kind)
+};
+
+/// Prints the options of `tml build`.
+static void print_build_usage(std::ostream& out) {
+    out << "Usage: tml build <file.tml> [options]\n"
+           "       tml build [options]       (builds all [[bin]] + [lib] from tml.toml in CWD)\n"
+           "       tml build --bin <name>    (only the named [[bin]] target; no file)\n"
+           "       tml build --lib           (only the [lib] target; no file)\n"
+           "Options:\n"
+           "  --help, -h          Print this usage\n"
+           "  --emit-ir           Emit LLVM IR instead of executable\n"
+           "  --emit-mir          Emit MIR (Mid-level IR) for debugging\n"
+           "  --emit-header       Generate C header for FFI\n"
+           "  --emit-pipeline[=<dir>]  Dump all pipeline stages to <dir> (default: "
+           ".sandbox/pipeline/)\n"
+           "  --verbose, -v       Show detailed output\n"
+           "  --no-cache          Disable build cache\n"
+           "  --release           Build with optimizations (-O3)\n"
+           "  --debug, -g         Include debug info (DWARF, equivalent to -g2)\n"
+           "  -g0, -g1, -g2, -g3  Set debug info level (0=none, 1=minimal, "
+           "2=standard, 3=full)\n"
+           "  --time              Show detailed compiler phase timings\n"
+           "  --debug-codegen-timing  Print per-function MIR->LLVM lowering time\n"
+           "  --dump-dead-functions  Print functions kept/removed by "
+           "dead_function_elimination\n"
+           "  --lto               Enable Link-Time Optimization\n"
+           "  -O0...-O3           Set optimization level\n"
+           "  -Os, -Oz            Optimize for size\n"
+           "  --lib-type=<type>   Output type: bin, lib, dylib, rlib (file form only)\n"
+           "  --backend=<name>    Codegen backend: llvm (default), cranelift\n"
+           "  --polonius          Use Polonius borrow checker (more permissive)\n"
+           "  --legacy            Use the legacy (non-query) build pipeline\n"
+           "  --target=<triple>   Target triple (e.g., x86_64-unknown-linux-gnu)\n"
+           "  --sysroot=<path>    Sysroot path for cross-compilation\n"
+           "  --out-dir=<dir>     Output directory\n"
+           "  -o <file>, --output=<file>  Output file: its name (without extension) "
+           "names the result, its directory is the output directory (file form only)\n"
+           "  -Wnone              Disable all warnings\n"
+           "  -Wextra             Enable extra warnings\n"
+           "  -Wall               Enable all warnings\n"
+           "  -Wpedantic          Enable pedantic warnings\n"
+           "  -Werror             Treat warnings as errors\n"
+           "  --error-format=json Output diagnostics as JSON\n"
+           "  --no-check-leaks    Disable memory leak detection (enabled by default)\n"
+           "  --profile-generate  Generate profile data for PGO\n"
+           "  --profile-use=<file> Use profile data for PGO\n"
+           "  --use-external-tools Force use of clang/system linker\n";
+}
+
+/// Builds one source file with the options in `argv[first_arg..argc)`.
+///
+/// Used by both forms of `tml build`: a file (`target` is null: the output name
+/// and type come from the options and tml.toml's [lib] default) and the
+/// manifest form (`target` carries what tml.toml decides for that target; `-o`
+/// and `--lib-type=` are then refused, `--bin <name>` and `--lib` are skipped
+/// because the caller already used them).
+static int build_one_source(const std::string& source, int argc, char* argv[], int first_arg,
+                            bool verbose, const ManifestBuildTarget* target) {
+    // Load manifest for default settings
+    auto manifest_result = Manifest::read_from_current_dir();
+    if (manifest_result.error) {
+        std::cerr << manifest_result.error->format() << "\n";
+        return 1;
+    }
+    auto& manifest_opt = manifest_result.manifest;
+
+    // Initialize with defaults (manifest values if available, otherwise hardcoded defaults)
+    bool emit_ir_only = manifest_opt ? manifest_opt->build.emit_ir : false;
+    bool emit_mir = false;
+    bool emit_hir = false;
+    bool emit_header = manifest_opt ? manifest_opt->build.emit_header : false;
+    bool no_cache = manifest_opt ? !manifest_opt->build.cache : false;
+    bool debug_info = false;
+    int debug_level = 0;
+    int opt_level = manifest_opt ? manifest_opt->build.optimization_level : 0;
+    BuildOutputType output_type = BuildOutputType::Executable;
+    std::string output_dir = "";    // Empty means use default (build/debug)
+    std::string output_name;        // Empty means the source file name (-o sets it)
+    std::string target_triple = ""; // Empty means use host target
+    std::string sysroot = "";       // Empty means use system default
+
+    if (target != nullptr) {
+        // Manifest form: the name and the type are decided by tml.toml.
+        output_type = target->type;
+        output_name = target->name;
+    } else if (manifest_opt && manifest_opt->lib) {
+        // File form: if the manifest has a [lib] section, default to library output
+        if (!manifest_opt->lib->lib_types.empty()) {
+            const auto& lib_type = manifest_opt->lib->lib_types[0];
+            if (lib_type == "rlib") {
+                output_type = BuildOutputType::RlibLib;
+            } else if (lib_type == "lib") {
+                output_type = BuildOutputType::StaticLib;
+            } else if (lib_type == "dylib") {
+                output_type = BuildOutputType::DynamicLib;
+            }
+        }
+    }
+
+    // Additional options for extended build
+    bool show_timings = false;
+    bool lto = false;
+    bool use_legacy = false;          // Use legacy (non-query) build pipeline
+    std::vector<std::string> defines; // Preprocessor defines (-D)
+
+    // PGO options
+    bool profile_generate = false;
+    std::string profile_use;
+
+    // Backend selection
+    std::string backend = "llvm";
+    bool polonius = false; // Use Polonius borrow checker
+
+    // Pipeline dump
+    bool emit_pipeline = false;
+    std::string pipeline_output_dir;
+
+    // Bundle: copy all runtime DLLs alongside output
+    bool bundle = false;
+    std::string bundle_dir;
+
+    // Hybrid pipeline (phase12f): --stage=<name>:tml stage overrides.
+    // Default: TML frontend for parser (phase13d switchover).
+    // Use --stage=parser:cpp to force C++ frontend.
+    std::map<std::string, std::string> stage_overrides = {{"parser", "tml"}};
+
+    // Parse command-line arguments (override manifest settings)
+    for (int i = first_arg; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (target != nullptr && (arg == "--lib" || arg == "--bin")) {
+            // Target selection of the manifest form, already used by the caller.
+            if (arg == "--bin") {
+                ++i; // skip the target name
+            }
+        } else if (target != nullptr && (arg == "-o" || arg.starts_with("--output=") ||
+                                         arg.starts_with("--lib-type="))) {
+            std::cerr << "error: Option '" << arg
+                      << "' is not accepted by 'tml build' without a file: the output name and "
+                         "type come from tml.toml (use --out-dir=<dir> for the directory).\n";
+            return 1;
+        } else if (arg == "--emit-ir" || arg == "--emit-c") {
+            emit_ir_only = true;
+        } else if (arg == "--emit-mir") {
+            emit_mir = true;
+        } else if (arg == "--emit-hir") {
+            emit_hir = true;
+        } else if (arg == "--emit-header") {
+            emit_header = true;
+        } else if (arg == "--no-cache") {
+            no_cache = true;
+        } else if (arg == "--release") {
+            opt_level = 3;
+            // Disable leak checking in release mode for performance
+            tml::CompilerOptions::check_leaks = false;
+        } else if (arg == "--debug" || arg == "-g") {
+            debug_info = true;
+            debug_level = 2; // -g is equivalent to -g2
+        } else if (arg == "-g0") {
+            debug_info = false;
+            debug_level = 0;
+        } else if (arg == "-g1") {
+            debug_info = true;
+            debug_level = 1; // Minimal: function names and line numbers only
+        } else if (arg == "-g2") {
+            debug_info = true;
+            debug_level = 2; // Standard: includes local variables
+        } else if (arg == "-g3") {
+            debug_info = true;
+            debug_level = 3; // Full: includes all debug info
+        } else if (arg == "--time") {
+            show_timings = true;
+        } else if (arg == "--lto") {
+            lto = true;
+        } else if (arg == "-O0") {
+            opt_level = 0;
+        } else if (arg == "-O1") {
+            opt_level = 1;
+        } else if (arg == "-O2") {
+            opt_level = 2;
+        } else if (arg == "-O3") {
+            opt_level = 3;
+        } else if (arg == "-Os") {
+            opt_level = 4; // Optimize for size
+        } else if (arg == "-Oz") {
+            opt_level = 5; // Optimize for size (aggressive)
+        } else if (arg.starts_with("--lib-type=")) {
+            std::string lib_type = arg.substr(11);
+            if (lib_type == "bin") {
+                output_type = BuildOutputType::Executable;
+            } else if (lib_type == "lib" || lib_type == "staticlib") {
+                output_type = BuildOutputType::StaticLib;
+            } else if (lib_type == "dylib" || lib_type == "cdylib") {
+                output_type = BuildOutputType::DynamicLib;
+            } else if (lib_type == "rlib") {
+                output_type = BuildOutputType::RlibLib;
+            } else {
+                TML_LOG_ERROR("build", "Unknown lib type '"
+                                           << lib_type << "'. Valid types: bin, lib, dylib, rlib");
+                return 1;
+            }
+        } else if (arg == "-o" || arg.starts_with("--output=")) {
+            // -o <file> / --output=<file>: the file name without extension is
+            // the output name; a parent directory, when present, is the output
+            // directory (same effect as --out-dir=, which creates a missing
+            // directory in build.cpp; the later option wins).
+            std::string out_file;
+            if (arg == "-o") {
+                if (i + 1 >= argc) {
+                    TML_LOG_ERROR("build", "Option '-o' needs a file name: -o <file>");
+                    return 1;
+                }
+                out_file = argv[++i];
+            } else {
+                out_file = arg.substr(9);
+            }
+            fs::path out_path(out_file);
+            std::string file_name = out_path.filename().string();
+            if (file_name.empty() || file_name == "." || file_name == "..") {
+                TML_LOG_ERROR("build", "Option '" << arg << "' needs a file name, got '"
+                                                  << out_file << "'");
+                return 1;
+            }
+            output_name = out_path.stem().string();
+            if (out_path.has_parent_path()) {
+                output_dir = out_path.parent_path().string();
+            }
+        } else if (arg.starts_with("--out-dir=")) {
+            output_dir = arg.substr(10);
+        } else if (arg.starts_with("--target=")) {
+            target_triple = arg.substr(9);
+        } else if (arg.starts_with("--sysroot=")) {
+            sysroot = arg.substr(10);
+        } else if (arg == "-Wnone") {
+            tml::CompilerOptions::warning_level = tml::WarningLevel::None;
+        } else if (arg == "-Wextra") {
+            tml::CompilerOptions::warning_level = tml::WarningLevel::Extra;
+        } else if (arg == "-Wall") {
+            tml::CompilerOptions::warning_level = tml::WarningLevel::All;
+        } else if (arg == "-Wpedantic") {
+            tml::CompilerOptions::warning_level = tml::WarningLevel::Pedantic;
+        } else if (arg == "-Werror") {
+            tml::CompilerOptions::warnings_as_errors = true;
+        } else if (arg == "--error-format=json") {
+            tml::CompilerOptions::diagnostic_format = tml::DiagnosticFormat::JSON;
+        } else if (arg == "--coverage") {
+            tml::CompilerOptions::coverage = true;
+        } else if (arg.starts_with("--coverage-output=")) {
+            tml::CompilerOptions::coverage_output = arg.substr(18);
+            tml::CompilerOptions::coverage = true; // Implicitly enable coverage
+        } else if (arg == "--check-leaks") {
+            tml::CompilerOptions::check_leaks = true;
+        } else if (arg == "--no-check-leaks") {
+            tml::CompilerOptions::check_leaks = false;
+        } else if (arg == "--backtrace") {
+            tml::CompilerOptions::backtrace = true;
+        } else if (arg.starts_with("-D")) {
+            // Preprocessor define: -DSYMBOL or -DSYMBOL=VALUE
+            if (arg.length() > 2) {
+                defines.push_back(arg.substr(2));
+            }
+        } else if (arg.starts_with("--define=")) {
+            // Preprocessor define: --define=SYMBOL or --define=SYMBOL=VALUE
+            defines.push_back(arg.substr(9));
+        } else if (arg == "--profile-generate") {
+            profile_generate = true;
+        } else if (arg.starts_with("--profile-use=")) {
+            profile_use = arg.substr(14);
+        } else if (arg == "--use-external-tools") {
+            tml::CompilerOptions::use_external_tools = true;
+        } else if (arg == "--legacy") {
+            use_legacy = true;
+        } else if (arg.starts_with("--backend=")) {
+            backend = arg.substr(10);
+            if (backend != "llvm" && backend != "cranelift") {
+                TML_LOG_ERROR("build",
+                              "Unknown backend '" << backend << "'. Valid: llvm, cranelift");
+                return 1;
+            }
+        } else if (arg == "--polonius") {
+            polonius = true;
+        } else if (arg == "--emit-pipeline") {
+            emit_pipeline = true;
+        } else if (arg.starts_with("--emit-pipeline=")) {
+            emit_pipeline = true;
+            pipeline_output_dir = arg.substr(16);
+        } else if (arg == "--checked-math") {
+            tml::CompilerOptions::checked_math = true;
+        } else if (arg == "--no-checked-math") {
+            tml::CompilerOptions::checked_math = false;
+        } else if (arg == "--debug-codegen-timing") {
+            // Print per-function MIR→LLVM lowering time to stderr.
+            // Used to diagnose codegen timeouts caused by pathological
+            // functions (e.g., phase0p C1/C5 blockers).
+            tml::CompilerOptions::debug_codegen_timing = true;
+        } else if (arg == "--dump-dead-functions") {
+            // Print the functions kept and removed by
+            // dead_function_elimination. Used to diagnose why an
+            // unused function is still being lowered into a test
+            // binary (e.g., phase0p C5 blocker).
+            tml::CompilerOptions::dump_dead_functions = true;
+        } else if (arg == "--bundle") {
+            bundle = true;
+        } else if (arg.starts_with("--bundle=")) {
+            bundle = true;
+            bundle_dir = arg.substr(9);
+        } else if (arg.starts_with("--stage=")) {
+            // phase12f hybrid pipeline: --stage=<name>:<impl>
+            // impl="tml"  → use TML frontend (default since phase13d)
+            // impl="cpp"  → force C++ frontend (fallback)
+            std::string spec = arg.substr(8);
+            auto colon = spec.find(':');
+            if (colon == std::string::npos) {
+                TML_LOG_ERROR("build",
+                              "Invalid --stage flag '"
+                                  << arg << "'. Expected --stage=<name>:<impl> where "
+                                  << "<name> is one of: " << tml::query::valid_stage_names_csv()
+                                  << " and <impl> is 'tml' or 'cpp'");
+                return 1;
+            }
+            std::string stage_name = spec.substr(0, colon);
+            std::string impl = spec.substr(colon + 1);
+            if (!tml::query::is_valid_stage_name(stage_name)) {
+                TML_LOG_ERROR("build", "Unknown stage '"
+                                           << stage_name << "'. Valid stages: "
+                                           << tml::query::valid_stage_names_csv());
+                return 1;
+            }
+            if (impl != "tml" && impl != "cpp") {
+                TML_LOG_ERROR("build", "Unknown stage implementation '"
+                                           << impl << "' for stage '" << stage_name
+                                           << "'. Valid values: 'tml' (TML frontend, default)"
+                                           << " or 'cpp' (C++ frontend).");
+                return 1;
+            }
+            stage_overrides[stage_name] = impl;
+        } else if (!is_global_option(arg)) {
+            // No branch above handled it, and it was not read before the command started.
+            std::cerr << "error: "
+                      << unexpected_argument_message("build", arg,
+                                                     "See 'tml build --help' for the options.")
+                      << "\n";
+            return 1;
+        }
+    }
+
+    // Default checked_math: enabled at O0 (debug), disabled at O1+ (release)
+    // This can be overridden by explicit --checked-math / --no-checked-math flags above
+    // Only set default if the user didn't explicitly pass either flag
+    {
+        bool explicit_checked_math = false;
+        for (int i = first_arg; i < argc; ++i) {
+            std::string a = argv[i];
+            if (a == "--checked-math" || a == "--no-checked-math") {
+                explicit_checked_math = true;
+                break;
+            }
+        }
+        if (!explicit_checked_math) {
+            tml::CompilerOptions::checked_math = (opt_level == 0);
+        }
+    }
+
+    // Set default coverage output if not specified
+    if (tml::CompilerOptions::coverage && tml::CompilerOptions::coverage_output.empty()) {
+        fs::path coverage_dir = fs::path("build") / "coverage";
+        fs::create_directories(coverage_dir);
+        tml::CompilerOptions::coverage_output = (coverage_dir / "coverage.html").string();
+    }
+
+    // Store optimization settings in global options for use by build
+    tml::CompilerOptions::optimization_level = opt_level;
+    tml::CompilerOptions::debug_info = debug_info;
+    tml::CompilerOptions::debug_level = debug_level;
+    tml::CompilerOptions::target_triple = target_triple;
+    tml::CompilerOptions::sysroot = sysroot;
+
+    // Build options (shared by both query and legacy paths)
+    BuildOptions opts;
+    opts.verbose = verbose;
+    opts.emit_ir_only = emit_ir_only;
+    opts.emit_mir = emit_mir;
+    opts.emit_hir = emit_hir;
+    opts.no_cache = no_cache;
+    opts.emit_header = emit_header;
+    opts.show_timings = show_timings;
+    opts.lto = lto;
+    opts.output_type = output_type;
+    opts.output_dir = output_dir;
+    opts.output_name = output_name;
+    opts.debug = debug_info;
+    opts.release = (opt_level >= 2);
+    opts.optimization_level = opt_level;
+    opts.target = target_triple;
+    opts.defines = std::move(defines);
+    opts.profile_generate = profile_generate;
+    opts.profile_use = std::move(profile_use);
+    opts.backend = std::move(backend);
+    opts.polonius = polonius;
+    tml::CompilerOptions::polonius = polonius;
+    opts.emit_pipeline = emit_pipeline;
+    opts.pipeline_output_dir = std::move(pipeline_output_dir);
+    opts.bundle = bundle;
+    opts.bundle_dir = std::move(bundle_dir);
+    opts.stage_overrides = std::move(stage_overrides);
+
+    // Default: query-based build (demand-driven with incremental compilation)
+    // Use --legacy to fall back to the traditional pipeline
+    if (use_legacy) {
+        return run_build_ex(source, opts);
+    }
+    return run_build_with_queries(source, opts);
+}
 
 /// Main entry point for the TML compiler CLI.
 ///
@@ -187,10 +606,72 @@ int tml_main(int argc, char* argv[]) {
         // Daemon not reachable — fall through to direct compilation
     }
 
+    // A workspace manifest (root or member) that exists but cannot be read stops
+    // the command with file, line, column and reason; it is never treated as "no
+    // workspace". A command may skip this check only if it never reads a
+    // manifest or reports the read error itself with the same text:
+    // - lex, parse, explain, demangle: no manifest involved.
+    // - init: creates the manifest.
+    // - mcp, daemon, __daemon_server: servers; each request they run goes
+    //   through this check again (the daemon re-reads after an error).
+    // - add, rm/remove, update, deps, install, cv/coverage: read the manifest of
+    //   the current directory and report its error themselves.
+    const bool reports_manifest_errors_itself =
+        command == "lex" || command == "parse" || command == "explain" || command == "demangle" ||
+        command == "init" || command == "mcp" || command == "daemon" ||
+        command == "__daemon_server" || command == "add" || command == "remove" ||
+        command == "rm" || command == "update" || command == "deps" || command == "install" ||
+        command == "cv" || command == "coverage";
+    // `--help` / `-h` must work even when tml.toml is broken: the help text does
+    // not read the manifest.
+    bool help_requested = false;
+    for (int i = 2; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--help" || arg == "-h") {
+            help_requested = true;
+        }
+    }
+    if (!reports_manifest_errors_itself && !help_requested) {
+        std::string manifest_error = tml::pkg::PackageRegistry::instance().manifest_error();
+        if (!manifest_error.empty()) {
+            std::cerr << manifest_error << "\n";
+            return 1;
+        }
+    }
+
     if (command == "check") {
+        for (int i = 2; i < argc; ++i) {
+            std::string arg = argv[i];
+            if (arg == "--help" || arg == "-h") {
+                std::cout << "Usage: tml check <file.tml> [--verbose] [--error-format=json]\n"
+                             "Options:\n"
+                             "  --help, -h           Print this usage\n"
+                             "  --error-format=json  Output diagnostics as JSON\n"
+                             "  --verbose, -v        Show detailed output\n"
+                             "Global options (-v, -q, --no-color, --log-level=, ...): see "
+                             "'tml test --help'.\n";
+                return 0;
+            }
+        }
         if (argc < 3) {
             std::cerr << "Usage: tml check <file.tml> [--verbose]\n";
             return 1;
+        }
+        // After the file only the global options (--verbose / -v, ...) and
+        // --error-format=json are allowed. The diagnostics of `check` are printed
+        // by the shared emitter (diagnostic.cpp), which reads diagnostic_format.
+        for (int i = 3; i < argc; ++i) {
+            std::string arg = argv[i];
+            if (arg == "--error-format=json") {
+                tml::CompilerOptions::diagnostic_format = tml::DiagnosticFormat::JSON;
+            } else if (!is_global_option(arg)) {
+                std::cerr << "error: "
+                          << unexpected_argument_message(
+                                 "check", arg,
+                                 "Usage: tml check <file.tml> [--verbose] [--error-format=json]")
+                          << "\n";
+                return 1;
+            }
         }
         return run_check(argv[2], verbose);
     }
@@ -205,36 +686,47 @@ int tml_main(int argc, char* argv[]) {
     }
 
     if (command == "build") {
+        for (int i = 2; i < argc; ++i) {
+            std::string arg = argv[i];
+            if (arg == "--help" || arg == "-h") {
+                print_build_usage(std::cout);
+                return 0;
+            }
+        }
+
         // Manifest-driven form: `tml build` with no path loads tml.toml from
         // CWD and builds every [[bin]] target (+ [lib] if present). Targets
         // are named after [[bin]].name / [lib].name, not the source stem.
-        // Positional `--bin <name>` / `--lib` filters to a single target.
+        // `--bin <name>` / `--lib` filter to a single target; every other
+        // option is the same as in the file form (build_one_source).
         if (argc < 3 || std::string(argv[2]).starts_with("-")) {
-            auto manifest_opt = Manifest::load_from_current_dir();
+            auto manifest_result = Manifest::read_from_current_dir();
+            if (manifest_result.error) {
+                std::cerr << manifest_result.error->format() << "\n";
+                return 1;
+            }
+            auto& manifest_opt = manifest_result.manifest;
             if (!manifest_opt) {
-                std::cerr << "Usage: tml build <file.tml> [options]\n";
-                std::cerr << "       tml build                (builds all [[bin]] + [lib] from "
-                             "tml.toml in CWD)\n";
-                std::cerr << "       tml build --bin <name>   (builds only the named bin target)\n";
-                std::cerr << "       tml build --lib          (builds only the [lib] target)\n";
+                print_build_usage(std::cerr);
                 std::cerr << "\nNo path given and no tml.toml found in current directory.\n";
                 return 1;
             }
 
-            // Parse filter flags
+            // Target selection
             std::string only_bin;
             bool only_lib = false;
             for (int i = 2; i < argc; ++i) {
                 std::string arg = argv[i];
-                if (arg == "--bin" && i + 1 < argc) {
+                if (arg == "--bin") {
+                    if (i + 1 >= argc) {
+                        std::cerr << "error: Option '--bin' needs a target name: --bin <name>\n";
+                        return 1;
+                    }
                     only_bin = argv[++i];
                 } else if (arg == "--lib") {
                     only_lib = true;
                 }
             }
-
-            BuildOptions opts;
-            opts.verbose = verbose;
 
             const auto& manifest = *manifest_opt;
             int last_rc = 0;
@@ -251,11 +743,9 @@ int tml_main(int argc, char* argv[]) {
                                       "[[bin]] entry '" << bin.name << "' missing required 'path'");
                         return 1;
                     }
-                    BuildOptions per_opts = opts;
-                    per_opts.output_type = BuildOutputType::Executable;
-                    per_opts.output_name = bin.name;
+                    ManifestBuildTarget bin_target{bin.name, BuildOutputType::Executable};
                     TML_LOG_INFO("build", "Building bin '" << bin.name << "' from " << bin.path);
-                    int rc = run_build_with_queries(bin.path, per_opts);
+                    int rc = build_one_source(bin.path, argc, argv, 2, verbose, &bin_target);
                     if (rc != 0) {
                         return rc;
                     }
@@ -271,24 +761,23 @@ int tml_main(int argc, char* argv[]) {
             }
             if (only_bin.empty() && manifest.lib) {
                 const auto& lib = *manifest.lib;
-                BuildOptions per_opts = opts;
+                ManifestBuildTarget lib_target{
+                    lib.name.empty() ? manifest.package.name : lib.name,
+                    BuildOutputType::RlibLib};
                 // Default lib type: first entry from manifest (rlib/lib/dylib)
                 if (!lib.lib_types.empty()) {
                     const auto& ct = lib.lib_types[0];
                     if (ct == "rlib") {
-                        per_opts.output_type = BuildOutputType::RlibLib;
+                        lib_target.type = BuildOutputType::RlibLib;
                     } else if (ct == "dylib") {
-                        per_opts.output_type = BuildOutputType::DynamicLib;
+                        lib_target.type = BuildOutputType::DynamicLib;
                     } else {
-                        per_opts.output_type = BuildOutputType::StaticLib;
+                        lib_target.type = BuildOutputType::StaticLib;
                     }
-                } else {
-                    per_opts.output_type = BuildOutputType::RlibLib;
                 }
-                per_opts.output_name = lib.name.empty() ? manifest.package.name : lib.name;
                 TML_LOG_INFO("build",
-                             "Building lib '" << per_opts.output_name << "' from " << lib.path);
-                int rc = run_build_with_queries(lib.path, per_opts);
+                             "Building lib '" << lib_target.name << "' from " << lib.path);
+                int rc = build_one_source(lib.path, argc, argv, 2, verbose, &lib_target);
                 if (rc != 0) {
                     return rc;
                 }
@@ -303,348 +792,7 @@ int tml_main(int argc, char* argv[]) {
             return last_rc;
         }
 
-        if (argc < 3) {
-            std::cerr << "Usage: tml build <file.tml> [options]\n";
-            std::cerr << "Options:\n";
-            std::cerr << "  --emit-ir           Emit LLVM IR instead of executable\n";
-            std::cerr << "  --emit-mir          Emit MIR (Mid-level IR) for debugging\n";
-            std::cerr << "  --emit-header       Generate C header for FFI\n";
-            std::cerr << "  --emit-pipeline[=<dir>]  Dump all pipeline stages to <dir> (default: "
-                         ".sandbox/pipeline/)\n";
-            std::cerr << "  --verbose, -v       Show detailed output\n";
-            std::cerr << "  --no-cache          Disable build cache\n";
-            std::cerr << "  --release           Build with optimizations (-O3)\n";
-            std::cerr << "  --debug, -g         Include debug info (DWARF, equivalent to -g2)\n";
-            std::cerr << "  -g0, -g1, -g2, -g3  Set debug info level (0=none, 1=minimal, "
-                         "2=standard, 3=full)\n";
-            std::cerr << "  --time              Show detailed compiler phase timings\n";
-            std::cerr << "  --debug-codegen-timing  Print per-function MIR→LLVM lowering time\n";
-            std::cerr << "  --dump-dead-functions  Print functions kept/removed by "
-                         "dead_function_elimination\n";
-            std::cerr << "  --lto               Enable Link-Time Optimization\n";
-            std::cerr << "  -O0...-O3           Set optimization level\n";
-            std::cerr << "  -Os, -Oz            Optimize for size\n";
-            std::cerr << "  --lib-type=<type>   Output type: bin, lib, dylib, rlib\n";
-            std::cerr << "  --backend=<name>    Codegen backend: llvm (default), cranelift\n";
-            std::cerr << "  --polonius          Use Polonius borrow checker (more permissive)\n";
-            std::cerr << "  --no-thir           Disable THIR pipeline (fall back to HIR→MIR)\n";
-            std::cerr << "  --target=<triple>   Target triple (e.g., x86_64-unknown-linux-gnu)\n";
-            std::cerr << "  --sysroot=<path>    Sysroot path for cross-compilation\n";
-            std::cerr << "  --out-dir=<dir>     Output directory\n";
-            std::cerr << "  -Wnone              Disable all warnings\n";
-            std::cerr << "  -Wextra             Enable extra warnings\n";
-            std::cerr << "  -Wall               Enable all warnings\n";
-            std::cerr << "  -Wpedantic          Enable pedantic warnings\n";
-            std::cerr << "  -Werror             Treat warnings as errors\n";
-            std::cerr << "  --error-format=json Output diagnostics as JSON\n";
-            std::cerr
-                << "  --no-check-leaks    Disable memory leak detection (enabled by default)\n";
-            std::cerr << "  --profile-generate  Generate profile data for PGO\n";
-            std::cerr << "  --profile-use=<file> Use profile data for PGO\n";
-            std::cerr << "  --use-external-tools Force use of clang/system linker\n";
-            return 1;
-        }
-
-        // Load manifest for default settings
-        auto manifest_opt = Manifest::load_from_current_dir();
-
-        // Initialize with defaults (manifest values if available, otherwise hardcoded defaults)
-        bool emit_ir_only = manifest_opt ? manifest_opt->build.emit_ir : false;
-        bool emit_mir = false;
-        bool emit_hir = false;
-        bool emit_header = manifest_opt ? manifest_opt->build.emit_header : false;
-        bool no_cache = manifest_opt ? !manifest_opt->build.cache : false;
-        bool debug_info = false;
-        int debug_level = 0;
-        int opt_level = manifest_opt ? manifest_opt->build.optimization_level : 0;
-        BuildOutputType output_type = BuildOutputType::Executable;
-        std::string output_dir = "";    // Empty means use default (build/debug)
-        std::string target_triple = ""; // Empty means use host target
-        std::string sysroot = "";       // Empty means use system default
-
-        // Determine output type from manifest if available
-        if (manifest_opt && manifest_opt->lib) {
-            // If manifest has [lib] section, default to library output
-            if (!manifest_opt->lib->lib_types.empty()) {
-                const auto& lib_type = manifest_opt->lib->lib_types[0];
-                if (lib_type == "rlib") {
-                    output_type = BuildOutputType::RlibLib;
-                } else if (lib_type == "lib") {
-                    output_type = BuildOutputType::StaticLib;
-                } else if (lib_type == "dylib") {
-                    output_type = BuildOutputType::DynamicLib;
-                }
-            }
-        }
-
-        // Additional options for extended build
-        bool show_timings = false;
-        bool lto = false;
-        bool use_legacy = false;          // Use legacy (non-query) build pipeline
-        std::vector<std::string> defines; // Preprocessor defines (-D)
-
-        // PGO options
-        bool profile_generate = false;
-        std::string profile_use;
-
-        // Backend selection
-        std::string backend = "llvm";
-        bool polonius = false; // Use Polonius borrow checker
-
-        // Pipeline dump
-        bool emit_pipeline = false;
-        std::string pipeline_output_dir;
-
-        // Bundle: copy all runtime DLLs alongside output
-        bool bundle = false;
-        std::string bundle_dir;
-
-        // Hybrid pipeline (phase12f): --stage=<name>:tml stage overrides.
-        // Default: TML frontend for parser (phase13d switchover).
-        // Use --stage=parser:cpp to force C++ frontend.
-        std::map<std::string, std::string> stage_overrides = {{"parser", "tml"}};
-
-        // Parse command-line arguments (override manifest settings)
-        for (int i = 3; i < argc; ++i) {
-            std::string arg = argv[i];
-            if (arg == "--emit-ir" || arg == "--emit-c") {
-                emit_ir_only = true;
-            } else if (arg == "--emit-mir") {
-                emit_mir = true;
-            } else if (arg == "--emit-hir") {
-                emit_hir = true;
-            } else if (arg == "--emit-header") {
-                emit_header = true;
-            } else if (arg == "--no-cache") {
-                no_cache = true;
-            } else if (arg == "--release") {
-                opt_level = 3;
-                // Disable leak checking in release mode for performance
-                tml::CompilerOptions::check_leaks = false;
-            } else if (arg == "--debug" || arg == "-g") {
-                debug_info = true;
-                debug_level = 2; // -g is equivalent to -g2
-            } else if (arg == "-g0") {
-                debug_info = false;
-                debug_level = 0;
-            } else if (arg == "-g1") {
-                debug_info = true;
-                debug_level = 1; // Minimal: function names and line numbers only
-            } else if (arg == "-g2") {
-                debug_info = true;
-                debug_level = 2; // Standard: includes local variables
-            } else if (arg == "-g3") {
-                debug_info = true;
-                debug_level = 3; // Full: includes all debug info
-            } else if (arg == "--time") {
-                show_timings = true;
-            } else if (arg == "--lto") {
-                lto = true;
-            } else if (arg == "-O0") {
-                opt_level = 0;
-            } else if (arg == "-O1") {
-                opt_level = 1;
-            } else if (arg == "-O2") {
-                opt_level = 2;
-            } else if (arg == "-O3") {
-                opt_level = 3;
-            } else if (arg == "-Os") {
-                opt_level = 4; // Optimize for size
-            } else if (arg == "-Oz") {
-                opt_level = 5; // Optimize for size (aggressive)
-            } else if (arg.starts_with("--lib-type=")) {
-                std::string lib_type = arg.substr(11);
-                if (lib_type == "bin") {
-                    output_type = BuildOutputType::Executable;
-                } else if (lib_type == "lib" || lib_type == "staticlib") {
-                    output_type = BuildOutputType::StaticLib;
-                } else if (lib_type == "dylib" || lib_type == "cdylib") {
-                    output_type = BuildOutputType::DynamicLib;
-                } else if (lib_type == "rlib") {
-                    output_type = BuildOutputType::RlibLib;
-                } else {
-                    TML_LOG_ERROR("build", "Unknown lib type '"
-                                               << lib_type
-                                               << "'. Valid types: bin, lib, dylib, rlib");
-                    return 1;
-                }
-            } else if (arg.starts_with("--out-dir=")) {
-                output_dir = arg.substr(10);
-            } else if (arg.starts_with("--target=")) {
-                target_triple = arg.substr(9);
-            } else if (arg.starts_with("--sysroot=")) {
-                sysroot = arg.substr(10);
-            } else if (arg == "-Wnone") {
-                tml::CompilerOptions::warning_level = tml::WarningLevel::None;
-            } else if (arg == "-Wextra") {
-                tml::CompilerOptions::warning_level = tml::WarningLevel::Extra;
-            } else if (arg == "-Wall") {
-                tml::CompilerOptions::warning_level = tml::WarningLevel::All;
-            } else if (arg == "-Wpedantic") {
-                tml::CompilerOptions::warning_level = tml::WarningLevel::Pedantic;
-            } else if (arg == "-Werror") {
-                tml::CompilerOptions::warnings_as_errors = true;
-            } else if (arg == "--error-format=json") {
-                tml::CompilerOptions::diagnostic_format = tml::DiagnosticFormat::JSON;
-            } else if (arg == "--coverage") {
-                tml::CompilerOptions::coverage = true;
-            } else if (arg.starts_with("--coverage-output=")) {
-                tml::CompilerOptions::coverage_output = arg.substr(18);
-                tml::CompilerOptions::coverage = true; // Implicitly enable coverage
-            } else if (arg == "--check-leaks") {
-                tml::CompilerOptions::check_leaks = true;
-            } else if (arg == "--no-check-leaks") {
-                tml::CompilerOptions::check_leaks = false;
-            } else if (arg == "--backtrace") {
-                tml::CompilerOptions::backtrace = true;
-            } else if (arg.starts_with("-D")) {
-                // Preprocessor define: -DSYMBOL or -DSYMBOL=VALUE
-                if (arg.length() > 2) {
-                    defines.push_back(arg.substr(2));
-                }
-            } else if (arg.starts_with("--define=")) {
-                // Preprocessor define: --define=SYMBOL or --define=SYMBOL=VALUE
-                defines.push_back(arg.substr(9));
-            } else if (arg == "--profile-generate") {
-                profile_generate = true;
-            } else if (arg.starts_with("--profile-use=")) {
-                profile_use = arg.substr(14);
-            } else if (arg == "--use-external-tools") {
-                tml::CompilerOptions::use_external_tools = true;
-            } else if (arg == "--legacy") {
-                use_legacy = true;
-            } else if (arg.starts_with("--backend=")) {
-                backend = arg.substr(10);
-                if (backend != "llvm" && backend != "cranelift") {
-                    TML_LOG_ERROR("build",
-                                  "Unknown backend '" << backend << "'. Valid: llvm, cranelift");
-                    return 1;
-                }
-            } else if (arg == "--polonius") {
-                polonius = true;
-            } else if (arg == "--emit-pipeline") {
-                emit_pipeline = true;
-            } else if (arg.starts_with("--emit-pipeline=")) {
-                emit_pipeline = true;
-                pipeline_output_dir = arg.substr(16);
-            } else if (arg == "--checked-math") {
-                tml::CompilerOptions::checked_math = true;
-            } else if (arg == "--no-checked-math") {
-                tml::CompilerOptions::checked_math = false;
-            } else if (arg == "--debug-codegen-timing") {
-                // Print per-function MIR→LLVM lowering time to stderr.
-                // Used to diagnose codegen timeouts caused by pathological
-                // functions (e.g., phase0p C1/C5 blockers).
-                tml::CompilerOptions::debug_codegen_timing = true;
-            } else if (arg == "--dump-dead-functions") {
-                // Print the functions kept and removed by
-                // dead_function_elimination. Used to diagnose why an
-                // unused function is still being lowered into a test
-                // binary (e.g., phase0p C5 blocker).
-                tml::CompilerOptions::dump_dead_functions = true;
-            } else if (arg == "--bundle") {
-                bundle = true;
-            } else if (arg.starts_with("--bundle=")) {
-                bundle = true;
-                bundle_dir = arg.substr(9);
-            } else if (arg.starts_with("--stage=")) {
-                // phase12f hybrid pipeline: --stage=<name>:<impl>
-                // impl="tml"  → use TML frontend (default since phase13d)
-                // impl="cpp"  → force C++ frontend (fallback)
-                std::string spec = arg.substr(8);
-                auto colon = spec.find(':');
-                if (colon == std::string::npos) {
-                    TML_LOG_ERROR("build",
-                                  "Invalid --stage flag '"
-                                      << arg << "'. Expected --stage=<name>:<impl> where "
-                                      << "<name> is one of: " << tml::query::valid_stage_names_csv()
-                                      << " and <impl> is 'tml' or 'cpp'");
-                    return 1;
-                }
-                std::string stage_name = spec.substr(0, colon);
-                std::string impl = spec.substr(colon + 1);
-                if (!tml::query::is_valid_stage_name(stage_name)) {
-                    TML_LOG_ERROR("build", "Unknown stage '"
-                                               << stage_name << "'. Valid stages: "
-                                               << tml::query::valid_stage_names_csv());
-                    return 1;
-                }
-                if (impl != "tml" && impl != "cpp") {
-                    TML_LOG_ERROR("build", "Unknown stage implementation '"
-                                               << impl << "' for stage '" << stage_name
-                                               << "'. Valid values: 'tml' (TML frontend, default)"
-                                               << " or 'cpp' (C++ frontend).");
-                    return 1;
-                }
-                stage_overrides[stage_name] = impl;
-            }
-        }
-
-        // Default checked_math: enabled at O0 (debug), disabled at O1+ (release)
-        // This can be overridden by explicit --checked-math / --no-checked-math flags above
-        // Only set default if the user didn't explicitly pass either flag
-        {
-            bool explicit_checked_math = false;
-            for (int i = 3; i < argc; ++i) {
-                std::string a = argv[i];
-                if (a == "--checked-math" || a == "--no-checked-math") {
-                    explicit_checked_math = true;
-                    break;
-                }
-            }
-            if (!explicit_checked_math) {
-                tml::CompilerOptions::checked_math = (opt_level == 0);
-            }
-        }
-
-        // Set default coverage output if not specified
-        if (tml::CompilerOptions::coverage && tml::CompilerOptions::coverage_output.empty()) {
-            fs::path coverage_dir = fs::path("build") / "coverage";
-            fs::create_directories(coverage_dir);
-            tml::CompilerOptions::coverage_output = (coverage_dir / "coverage.html").string();
-        }
-
-        // Store optimization settings in global options for use by build
-        tml::CompilerOptions::optimization_level = opt_level;
-        tml::CompilerOptions::debug_info = debug_info;
-        tml::CompilerOptions::debug_level = debug_level;
-        tml::CompilerOptions::target_triple = target_triple;
-        tml::CompilerOptions::sysroot = sysroot;
-
-        // Build options (shared by both query and legacy paths)
-        BuildOptions opts;
-        opts.verbose = verbose;
-        opts.emit_ir_only = emit_ir_only;
-        opts.emit_mir = emit_mir;
-        opts.emit_hir = emit_hir;
-        opts.no_cache = no_cache;
-        opts.emit_header = emit_header;
-        opts.show_timings = show_timings;
-        opts.lto = lto;
-        opts.output_type = output_type;
-        opts.output_dir = output_dir;
-        opts.debug = debug_info;
-        opts.release = (opt_level >= 2);
-        opts.optimization_level = opt_level;
-        opts.target = target_triple;
-        opts.defines = std::move(defines);
-        opts.profile_generate = profile_generate;
-        opts.profile_use = std::move(profile_use);
-        opts.backend = std::move(backend);
-        opts.polonius = polonius;
-        tml::CompilerOptions::polonius = polonius;
-        opts.emit_pipeline = emit_pipeline;
-        opts.pipeline_output_dir = std::move(pipeline_output_dir);
-        opts.bundle = bundle;
-        opts.bundle_dir = std::move(bundle_dir);
-        opts.stage_overrides = std::move(stage_overrides);
-
-        // Default: query-based build (demand-driven with incremental compilation)
-        // Use --legacy to fall back to the traditional pipeline
-        if (use_legacy) {
-            return run_build_ex(argv[2], opts);
-        }
-        return run_build_with_queries(argv[2], opts);
+        return build_one_source(argv[2], argc, argv, 3, verbose, nullptr);
     }
 
     if (command == "fmt" || command == "format") {
@@ -657,9 +805,16 @@ int tml_main(int argc, char* argv[]) {
             std::string arg(argv[i]);
             if (arg == "--check") {
                 check_only = true;
-            } else if (arg == "--verbose" || arg == "-v") {
-                // Already handled above
-            } else if (!path_set) {
+            } else if (is_global_option(arg)) {
+                // Already handled above (--verbose, -v, --no-color, --log-level=, ...)
+            } else if (arg.starts_with("-") || path_set) {
+                // An unknown option, or a second path.
+                std::cerr << "error: "
+                          << unexpected_argument_message(
+                                 "fmt", arg, "Usage: tml fmt [path] [--check] [--verbose]")
+                          << "\n";
+                return 1;
+            } else {
                 fmt_path = arg;
                 path_set = true;
             }

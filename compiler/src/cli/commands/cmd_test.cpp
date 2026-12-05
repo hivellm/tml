@@ -7,6 +7,7 @@ TML_MODULE("compiler")
 
 #include "cmd_test.hpp"
 
+#include "cmd_test_args.hpp"
 #include "common.hpp"
 #include "log/log.hpp"
 #include "testing/testing_coordinator.hpp"
@@ -16,6 +17,8 @@ TML_MODULE("compiler")
 #include <filesystem>
 #include <iostream>
 #include <sstream>
+#include <string>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -71,136 +74,33 @@ struct Colors {
 };
 
 // ============================================================================
-// Argument Parsing
-// ============================================================================
-
-static TestOptions parse_args(int argc, char* argv[], int start_index) {
-    TestOptions opts;
-
-    for (int i = start_index; i < argc; ++i) {
-        std::string arg = argv[i];
-
-        if (arg == "--nocapture") {
-            opts.nocapture = true;
-        } else if (arg == "--verbose" || arg == "-v") {
-            opts.verbose = true;
-        } else if (arg == "--quiet" || arg == "-q") {
-            opts.quiet = true;
-        } else if (arg == "--bench") {
-            opts.bench = true;
-        } else if (arg == "--fuzz") {
-            opts.fuzz = true;
-        } else if (arg.starts_with("--fuzz-duration=")) {
-            opts.fuzz_duration = std::stoi(arg.substr(16));
-            opts.fuzz = true;
-        } else if (arg.starts_with("--fuzz-max-len=")) {
-            opts.fuzz_max_len = std::stoi(arg.substr(15));
-        } else if (arg.starts_with("--corpus=")) {
-            opts.corpus_dir = arg.substr(9);
-        } else if (arg.starts_with("--crashes=")) {
-            opts.crashes_dir = arg.substr(10);
-        } else if (arg == "--release") {
-            opts.release = true;
-        } else if (arg == "--no-color") {
-            opts.no_color = true;
-        } else if (arg == "--no-cache" || arg == "--no-cache!" || arg == "--force-no-cache") {
-            opts.no_cache = true;
-        } else if (arg.starts_with("--save-baseline=")) {
-            opts.save_baseline = arg.substr(16);
-        } else if (arg.starts_with("--compare=")) {
-            opts.compare_baseline = arg.substr(10);
-        } else if (arg == "--coverage") {
-            opts.coverage = true;
-        } else if (arg.starts_with("--coverage-output=")) {
-            opts.coverage_output = arg.substr(18);
-            opts.coverage = true;
-        } else if (arg == "--coverage-source") {
-            opts.coverage_source = true;
-        } else if (arg.starts_with("--coverage-source-dir=")) {
-            opts.coverage_source_dir = arg.substr(22);
-            opts.coverage_source = true;
-        } else if (arg == "--check-leaks") {
-            opts.check_leaks = true;
-        } else if (arg == "--no-check-leaks") {
-            opts.check_leaks = false;
-        } else if (arg == "--profile") {
-            opts.profile = true;
-        } else if (arg.starts_with("--log=")) {
-            opts.log_path = arg.substr(6);
-            opts.verbose = true;
-        } else if (arg == "--fail-fast" || arg == "-x") {
-            opts.fail_fast = true;
-        } else if (arg == "--no-fail-fast") {
-            opts.fail_fast = false;
-        } else if (arg.starts_with("--test-threads=")) {
-            opts.test_threads = std::stoi(arg.substr(15));
-        } else if (arg.starts_with("--timeout=")) {
-            opts.timeout_seconds = std::stoi(arg.substr(10));
-        } else if (arg.starts_with("--per-test-timeout=")) {
-            opts.per_test_timeout_ms = std::stoi(arg.substr(19));
-        } else if (arg.starts_with("--group=") || arg.starts_with("--suite=")) {
-            auto eq = arg.find('=');
-            opts.suite_filters.push_back(arg.substr(eq + 1));
-        } else if (arg.starts_with("--filter=")) {
-            opts.patterns.push_back(arg.substr(9));
-        } else if (arg == "--filter" && i + 1 < argc) {
-            opts.patterns.push_back(argv[++i]);
-        } else if (arg == "--list-suites") {
-            opts.list_suites = true;
-        } else if (arg.starts_with("--backend=")) {
-            opts.backend = arg.substr(10);
-        } else if (arg == "--polonius") {
-            CompilerOptions::polonius = true;
-        } else if (arg.starts_with("--feature=")) {
-            opts.features.push_back(arg.substr(10));
-        } else if (arg == "--feature" && i + 1 < argc) {
-            opts.features.push_back(argv[++i]);
-        } else if (arg.starts_with("--max-compile=")) {
-            opts.max_compile_suites = std::stoi(arg.substr(14));
-        } else if (arg == "--no-suite") {
-            opts.suite_mode = false; // Individual mode: 1 DLL per test file
-        } else if (arg == "--suite-mode") {
-            opts.suite_mode = true; // Suite mode: multiple tests per DLL
-        } else if (arg == "--debug-layers") {
-            opts.debug_layers = true;
-        } else if (arg == "--unified") {
-            opts.unified_binary = true;
-        } else if (arg == "--new-runner") {
-            // Ignored - new runner is now the default and only runner
-        } else if (arg.starts_with("--output=")) {
-            // Parse --output=json:path or --output=junit:path
-            std::string output_spec = arg.substr(9);
-            // For now, just store it; cmd_test.cpp will parse the format
-            opts.output_dir = output_spec;
-        } else if (arg.starts_with("--stage=")) {
-            // phase13d hybrid pipeline: --stage=<name>:<impl>
-            // impl="tml"  → use TML frontend (default since phase13d)
-            // impl="cpp"  → force C++ frontend (fallback)
-            std::string spec = arg.substr(8);
-            auto colon = spec.find(':');
-            if (colon != std::string::npos) {
-                std::string stage_name = spec.substr(0, colon);
-                std::string impl = spec.substr(colon + 1);
-                if (impl == "tml" || impl == "cpp") {
-                    opts.stage_overrides[stage_name] = impl;
-                }
-            }
-        } else if (!arg.starts_with("--")) {
-            opts.patterns.push_back(arg);
-        }
-    }
-
-    return opts;
-}
-
-// ============================================================================
 // Test Command Entry Point
 // ============================================================================
 
 int run_test(int argc, char* argv[], bool verbose) {
     enable_ansi_colors();
 
-    TestOptions opts = parse_args(argc, argv, 2);
+    // The option table (cmd_test_args.cpp) is the single source of the parser
+    // and the help text. Help and errors return here, before any logging
+    // setup, discovery or cache access.
+    std::vector<std::string> args;
+    for (int i = 2; i < argc; ++i) {
+        args.emplace_back(argv[i]);
+    }
+    TestArgsResult parsed = parse_test_args(args);
+    if (parsed.show_help) {
+        print_test_help(std::cout);
+        return 0;
+    }
+    if (!parsed.error.empty()) {
+        std::cerr << "error: " << parsed.error << "\n";
+        return 1;
+    }
+    if (parsed.polonius) {
+        CompilerOptions::polonius = true;
+    }
+
+    TestOptions opts = std::move(parsed.options);
     opts.verbose = opts.verbose || verbose;
 
     // Don't propagate verbose to compiler debug output
@@ -272,16 +172,6 @@ int run_test(int argc, char* argv[], bool verbose) {
     }
 
     Colors c(!opts.no_color);
-
-    // Benchmarks and fuzzing: not yet reimplemented
-    if (opts.bench) {
-        TML_LOG_ERROR("test", "Benchmarks not yet supported. Coming soon.");
-        return 1;
-    }
-    if (opts.fuzz) {
-        TML_LOG_ERROR("test", "Fuzz tests not yet supported. Coming soon.");
-        return 1;
-    }
 
     // ======================================================================
     // Coordinator-based test runner

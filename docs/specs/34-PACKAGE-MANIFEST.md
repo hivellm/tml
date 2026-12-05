@@ -74,10 +74,24 @@ struct PackageInfo {
 
 ### Loading semantics
 
-`ensure_loaded()` runs once via mutex on first use. If no workspace
-root is found, the registry stays empty and callers fall back to their
-default behavior — `tml check file.tml` continues to work from
-arbitrary directories.
+The registry loads under a mutex on first use (`lock_loaded()`), and a
+lookup holds the mutex while it reads the map. If no workspace root is
+found, the registry stays empty and callers fall back to their default
+behavior — `tml check file.tml` continues to work from arbitrary
+directories.
+
+A manifest that **exists** but cannot be read is different from a missing
+one: it is an error, not "no workspace". This covers the workspace root
+manifest, each member manifest, and a `tml.toml` found while walking up
+that cannot be opened. The error has the form
+`error: <path>:<line>:<column>: <reason>` (see `19-MANIFEST.md`, section
+9.2). The registry then stays empty and records the error;
+`PackageRegistry::manifest_error()` returns it, and `tml_main` calls it
+before every command that is not exempt (the list is in `19-MANIFEST.md`,
+section 9.2) and exits 1. While an error is recorded, the next use reads
+the manifests again, so a long-lived process (the daemon) recovers when
+the file is repaired. A missing member directory, a missing member
+manifest and a member without `[package].name` are still warnings.
 
 ## 4. Module Resolution Flow
 
@@ -109,11 +123,19 @@ TML build outputs go to `<workspace>/build/{debug,release}/` (or
 `<project_root>/build/...` when no workspace is active). See
 `get_tml_artifact_root()` in `compiler/src/cli/builder/builder_helpers.cpp`.
 
-## 7. Cycle Detection
+## 7. Cycle Detection (planned in the registry, not implemented)
 
-Dependencies declared in `[dependencies]` are validated by
-`PackageRegistry::load_impl()` for cycles using a DFS coloring pass. A
-cycle aborts loading and emits a diagnostic naming the cycle members.
+Designed, not implemented: `PackageRegistry::load_impl()` validates the
+`[dependencies]` of the workspace members for cycles with a DFS coloring
+pass; a cycle aborts loading and emits a diagnostic naming the cycle
+members. `load_impl()` only records each member's dependency names
+(`PackageInfo::dependencies`); it does not check them.
+
+What exists today: `DependencyResolver` (`compiler/src/cli/builder/dependency_resolver.cpp`)
+detects a cycle while it resolves path and git dependencies (`tml install`,
+`tml deps`, builds with such dependencies) and reports
+`Circular dependency detected: a -> b`. It does not look at workspace
+members that are not declared as dependencies.
 
 ## 8. Lib vs Crate Terminology
 

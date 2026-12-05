@@ -279,7 +279,7 @@ CompileResult compile_unified_binary(const std::vector<Suite>& suites, const Com
             qopts.verbose = verbose;
             qopts.coverage = config.coverage;
             qopts.optimization_level = config.optimization_level;
-            qopts.incremental = true;
+            qopts.incremental = !config.no_cache;
             qopts.generate_exe_main = false;
             qopts.test_entry_index = i;
             qopts.cached_library_state = g_stdlib_codegen_state;
@@ -344,7 +344,7 @@ CompileResult compile_unified_binary(const std::vector<Suite>& suites, const Com
                 // half of IR identical across test files in the same suite.
                 auto cached_obj = obj_cache_dir / (ir_fp.to_hex() + cli::get_object_extension());
                 bool used_cache = false;
-                if (fs::exists(cached_obj)) {
+                if (!config.no_cache && fs::exists(cached_obj)) {
                     std::error_code ec;
                     fs::copy_file(cached_obj, obj_path, fs::copy_options::overwrite_existing, ec);
                     if (!ec) {

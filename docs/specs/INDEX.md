@@ -381,7 +381,7 @@ tml build              # compile
 tml run                # execute
 tml run --backtrace    # execute with stack traces on panic
 tml test               # run tests (backtraces enabled by default)
-tml test --no-backtrace # run tests without backtraces
+tml test --no-backtrace # planned, not implemented: `tml test` refuses this option
 tml check              # check without compiling
 tml fmt                # format code
 ```

@@ -531,8 +531,8 @@ func test_complex_calculation() {
 
 ```bash
 tml test
-tml test --filter="test_add*"
-tml test --module=math
+tml test --filter=test_add     # test files whose path contains "test_add"
+tml test --module=math         # planned: refused today (use a filter or --suite=<group>)
 ```
 
 ---

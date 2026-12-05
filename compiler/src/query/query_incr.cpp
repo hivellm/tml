@@ -646,7 +646,13 @@ bool IncrCacheWriter::write(const fs::path& cache_file, uint32_t options_hash, s
         if (ec) {
             // Fallback: copy + remove
             fs::copy_file(temp_file, cache_file, fs::copy_options::overwrite_existing, ec);
-            fs::remove(temp_file, ec);
+            std::error_code remove_ec;
+            fs::remove(temp_file, remove_ec);
+            if (ec) {
+                TML_LOG_ERROR("query", "Incremental cache write failed: cannot replace "
+                                           << cache_file.string() << ": " << ec.message());
+                return false;
+            }
         }
 
         TML_LOG_DEBUG("incr", "Saved incremental cache: " << entries_.size() << " entries");

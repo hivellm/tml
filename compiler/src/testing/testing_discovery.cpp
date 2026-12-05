@@ -113,9 +113,11 @@ std::vector<TestFileInfo> discover_tests(const std::string& root_dir) {
                         ++it;
                         continue;
                     }
+                    // Programs under a `fixtures` directory are inputs of other tests, not tests.
                     if (dirname == ".git" || dirname == "node_modules" || dirname == "build" ||
                         dirname == "gcc" || dirname == "llvm-project" || dirname == ".hg" ||
-                        dirname == ".sandbox" || dirname == "third_party") {
+                        dirname == ".sandbox" || dirname == "third_party" ||
+                        dirname == "fixtures") {
                         it.disable_recursion_pending();
                         ++it;
                         continue;

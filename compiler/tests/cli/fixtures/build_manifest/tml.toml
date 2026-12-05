@@ -1,0 +1,9 @@
+[package]
+name = "build_manifest_fixture"
+version = "0.1.0"
+authors = []
+edition = "2024"
+
+[[bin]]
+name = "p0p_manifest_bin"
+path = "src/main.tml"

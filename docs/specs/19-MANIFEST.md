@@ -34,7 +34,7 @@ edition = "2025"
 
 [lib]
 path = "src/lib.tml"
-crate-type = ["rlib"]
+lib-type = ["rlib"]
 
 [[bin]]
 name = "my_app"
@@ -63,7 +63,7 @@ Defines package metadata.
 name = "my_package"           # Package name (required)
 version = "1.0.0"              # Semver version (required)
 authors = ["Author Name <email@example.com>"]  # Optional
-edition = "2025"               # TML edition (optional, default: 2025)
+edition = "2024"               # TML edition (optional, default: "2024")
 description = "A sample TML package"  # Optional
 license = "MIT"                # Optional
 repository = "https://github.com/user/repo"  # Optional
@@ -72,7 +72,7 @@ repository = "https://github.com/user/repo"  # Optional
 **Constraints:**
 - `name`: Must be lowercase, alphanumeric, hyphens/underscores allowed
 - `version`: Must follow Semantic Versioning (MAJOR.MINOR.PATCH)
-- `edition`: Currently only "2024" is supported
+- `edition`: Currently only "2024" is supported. The reader accepts any string, but `Manifest::validate()` (which no command calls today, see section 9) rejects anything else; the manifests in this repository say `"2025"`.
 
 ### 4.2 `[lib]` - Optional
 
@@ -83,12 +83,14 @@ Configures library output.
 ```toml
 [lib]
 path = "src/lib.tml"           # Library entry point (default: src/lib.tml)
-crate-type = ["rlib", "lib"]   # Output formats (default: ["rlib"])
+lib-type = ["rlib", "lib"]     # Output formats (default: ["rlib"])
 name = "my_lib"                # Library name (default: package name)
 emit-header = true             # Generate C header (default: false)
 ```
 
-**Crate Types:**
+The key is `lib-type` (TML says `lib`, not Rust's `crate`; see `34-PACKAGE-MANIFEST.md`, section 8). The reader skips a key it does not know, in this section and in every other known section, without a message: a misspelt key (`crate-type`, `libtype`) silently has no effect.
+
+**Library types:**
 - `"rlib"`: TML native library format (.rlib)
 - `"lib"`: Static library (.lib on Windows, .a on Linux)
 - `"dylib"`: Dynamic library (.dll on Windows, .so on Linux)
@@ -98,7 +100,7 @@ emit-header = true             # Generate C header (default: false)
 ```toml
 [lib]
 path = "src/lib.tml"
-crate-type = ["rlib", "lib", "dylib"]  # Build all three formats
+lib-type = ["rlib", "lib", "dylib"]  # Build all three formats
 emit-header = true  # Also generate mylib.h for C FFI
 ```
 
@@ -211,7 +213,7 @@ repository = "https://github.com/example/web_server"
 
 [lib]
 path = "src/lib.tml"
-crate-type = ["rlib", "lib"]
+lib-type = ["rlib", "lib"]
 emit-header = true
 
 [[bin]]
@@ -247,6 +249,8 @@ When running `tml build`, the compiler automatically reads `tml.toml` from the c
 2. Parse manifest
 3. Apply settings to build
 4. Command-line flags override manifest settings
+
+If there is no `tml.toml`, the command goes on without one (`tml build` with no file argument prints its usage and exits 1, as before). If the file exists but cannot be read, the command stops with an error that names the file, line, column and reason; see section 9.2.
 
 ### 6.2 Overriding Manifest
 
@@ -343,9 +347,9 @@ The lock file ensures that:
 - CI builds are reproducible
 - Version upgrades are explicit (`tml update`)
 
-## 8. Workspace Support (Future)
+## 8. Workspace Support
 
-For multi-package projects:
+For multi-package projects. **Implemented:** a root `tml.toml` with a `[workspace]` section and `members = [...]`, a list of paths relative to the root. The reader reads `members` (a plain list of strings; patterns such as `"crates/*"` are not expanded), and `PackageRegistry` loads each member's `tml.toml`; the member's `[package].name` becomes its import namespace and its sources live in `<member>/src/` (see `34-PACKAGE-MANIFEST.md`). A root manifest is found by walking up from the current directory to the first `tml.toml` that contains `[workspace]`.
 
 ```toml
 # Workspace root tml.toml
@@ -355,10 +359,16 @@ members = [
     "client",
     "shared"
 ]
+```
 
+**Planned, not implemented:** shared dependency versions.
+
+```toml
 [workspace.dependencies]
 logger = "1.0.0"  # Shared dependency version
 ```
+
+The reader skips any key of `[workspace]` other than `members` and a `[workspace.dependencies]` section without a message; nothing uses them.
 
 Each member has its own `tml.toml`:
 
@@ -378,16 +388,9 @@ project/
 
 ## 9. Manifest Validation
 
-The compiler validates `tml.toml` on every build:
+**What exists today.** `Manifest::validate()` returns `true` or `false` and prints nothing. It checks: `package.name` is non-empty, starts with a lowercase letter and holds lowercase letters, digits, `-` and `_`; `package.version` is MAJOR.MINOR.PATCH (optional pre-release and build suffix); `package.edition` is `"2024"`; `lib.path` is non-empty and every `lib-type` is `rlib`, `lib` or `dylib`; every `[[bin]]` has a name and a path; every dependency has exactly one of `version`, `path` or `git`; the optimization level is 0 to 5; profile names are `debug` or `release`. No command calls `Manifest::validate()`. The only validation that runs is `[build]` in `tml build`, which logs the warning `Invalid build settings in tml.toml, using defaults`. Other checks exist elsewhere: `tml build` with no file argument stops with an error for a `[[bin]]` without a `path`, and the dependency resolver reports `Circular dependency detected: a -> b` when it resolves dependencies. The existence of `lib.path` and `bin.path` files is not checked by the manifest code.
 
-**Checks:**
-- Required fields present (`package.name`, `package.version`)
-- Valid semver versions
-- Valid dependency specifications
-- File paths exist (`lib.path`, `bin.path`)
-- No circular dependencies
-
-**Example errors:**
+**Designed diagnostics (planned, not implemented).** Errors that name the missing field or invalid value with a source snippet:
 
 ```
 error: missing field `package.name` in tml.toml
@@ -405,81 +408,107 @@ error: invalid version `1.x.0` in tml.toml
   │           ^^^^^^^ expected semver format (MAJOR.MINOR.PATCH)
 ```
 
+### 9.1 What the Reader Accepts
+
+The reader (`SimpleTomlParser`) understands a **subset of TOML**. Everything below is checked against `compiler/src/cli/builder/build_config.cpp`.
+
+**Text.** Optional UTF-8 byte order mark at the start; LF or CRLF line endings. A `#` starts a comment that runs to the end of the line. Comments may appear between any two tokens: after a section header, between keys, after a value, and inside multi-line arrays and inline tables. A `#` inside a quoted string is part of the string.
+
+**Sections.** `[name]`, `[[name]]` and dotted names such as `[profile.release]` or `[native-deps.libpq.win-x64]`. A name part is made of letters, digits, `_` and `-`. Quoted section names are not accepted. Only `[[bin]]` is read as an array of tables.
+
+| Section | Keys the reader uses |
+|---|---|
+| `[package]` | `name`, `version`, `edition`, `description`, `license`, `repository`, `authors` |
+| `[lib]` | `path`, `name`, `lib-type`, `emit-header` |
+| `[[bin]]` | `name`, `path` |
+| `[dependencies]` | each entry: a version string, or an inline table with `version`, `path`, `git`, `tag` |
+| `[native-deps]` | each entry: an inline table with `lib`, `version`, `headers` |
+| `[native-deps.<dep>.<platform>]` | `runtime`, `link`, `source`, `download`, `sha256` |
+| `[build]` and `[profile.<name>]` | `optimization-level` (or `opt-level`), `emit-ir`, `emit-header`, `verbose`, `cache`, `parallel` |
+| `[workspace]` | `members` |
+
+**Unknown keys and sections.** A key the reader does not use, and a whole section it does not know (for example `[features]`), are skipped. Their lines must still be well formed: `key = value`. In a section the reader does not know, and before the first section, the key may be dotted (`a.b = 1`) or quoted (`"a b" = 1`). In the sections of the table above a key is letters, digits, `_` and `-` only.
+
+**Values.**
+- Strings: basic (`"text"`, escapes `\n \t \r \\ \"`; any other character after a backslash is kept as it is) and literal (`'text'`, no escapes). A string ends at its closing quote; a raw newline before it makes it unterminated.
+- Integers: unsigned decimal digits. Only `optimization-level` reads a number.
+- Booleans: exactly `true` or `false`.
+- Arrays of strings, over one or several lines, with comments and a trailing comma, for the keys that read an array (`members`, `authors`, `lib-type`, `headers`, `runtime`, `link`).
+- Inline tables `{ key = value, ... }`, over one or several lines, with comments, in `[dependencies]` and `[native-deps]`. Entries are separated by commas. Keys the reader does not use (`optional = true`, `features = ["a"]`, a nested table) are skipped.
+- For a key the reader does not use, the value may be a string, a number, a boolean, an array or an inline table of any content, on one line or several.
+
+**Valid TOML the reader does not accept.**
+- Multi-line strings (`"""..."""`, `'''...'''`).
+- Dotted or quoted keys inside the sections of the table above.
+- Quoted section names such as `[profile."x"]`.
+- Inline tables or arrays of non-strings as the value of a key the reader uses.
+- Signed numbers, digits with `_`, other number bases and floats where a number is read.
+- `\uXXXX` and `\UXXXXXXXX` escapes (the character after the backslash is kept).
+
+Two things are lenient and are not errors: the same key given twice (the last one wins, with no message), and a `[native-deps]` entry whose value is not an inline table (it creates an entry with no fields).
+
+### 9.2 Manifest Errors
+
+A `tml.toml` that **exists** but cannot be opened or parsed stops the command. The message is printed to standard error and the exit code is 1:
+
+```
+error: <path>/tml.toml:<line>:<column>: <reason>
+```
+
+`<path>` is the full path of the file. `line` and `column` are 1-based (the column counts bytes). Only the first problem is reported. When the whole file is the problem (it cannot be opened) there is no line and column: `error: <path>/tml.toml: cannot open file`.
+
+Example. This manifest:
+
+```toml
+[package]
+name = "alpha
+version = "1"
+```
+
+gives
+
+```
+error: <path>/tml.toml:2:8: Unterminated string
+```
+
+The position is where the problem starts: the opening quote of an unterminated string; the end of the key for a missing `=`; the opening `{` or `[` of an inline table or array that never closes. Other reasons, with the position they use:
+
+| Reason | Example input | Position |
+|---|---|---|
+| `Empty key before '='` | a line that starts with `=` | the `=` |
+| `Expected '=' after key '<key>' in <section>` | `version "1.0"` | end of the key |
+| `Unterminated string` | `name = "alpha` | the opening quote |
+| `Unterminated inline table...` | `foo = { path = "x"` | the `{` |
+| `Unterminated array` | `list = [` with no `]` (a key the reader does not use) | the `[` |
+| `Expected true or false` | `cache = 1`, `cache = True` | the value |
+| `Expected a number` / `Number out of range: <digits>` | `opt-level = "3"`, `opt-level = 99999999999` | the value |
+| `Expected a version string or an inline table for dependency '<name>'` | `foo = 5` under `[dependencies]` | the value |
+| `Expected '=' after key '<key>'` | a line such as `junk line` outside a known section | end of the key |
+
+**Stricter than invalid-but-tolerated input of earlier versions.** These were accepted before and are errors now: an empty key; a string that spans lines; an inline table that never closes, lacks a comma between entries or has a key without `=`; a boolean that is not `true` or `false`; a dependency value that is neither a string nor an inline table; a line outside a known section that is not `key = value`.
+
+**A missing manifest is not an error.** Without a `tml.toml` the commands behave as before: the build uses defaults, `tml update` and `tml deps` print that no `tml.toml` was found and exit 1, and workspace discovery finds no workspace.
+
+**Where the check applies.**
+- Workspace discovery (walking up from the current directory to a `tml.toml` that contains `[workspace]`, then each member manifest) runs before every command except `lex`, `parse`, `explain`, `demangle`, `init`, `mcp`, `daemon`, `add`, `remove`, `rm`, `update`, `deps`, `install`, `cv` and `coverage`. A broken workspace or member manifest stops the command. A missing member directory or member manifest is still only a warning.
+- `tml build`, in both forms, reads the `tml.toml` of the current directory and stops on an error.
+- `tml add` and `tml remove` parse the manifest first and refuse to edit one that does not parse: editing a file the reader cannot read could damage it further. Repair the file first.
+- `tml update`, `tml deps`, `tml install` and `tml cv` print the same error and exit 1. `tml install` also reads every `lib/*/package.toml`: it reports each broken one, goes on with the others and exits 1 at the end.
+- Dependencies built from a path or git source stop the build with the error of the dependency's manifest.
+- The daemon runs the check for each request and reads the manifests again while an error is recorded, so repairing the file needs no restart.
+
 ## 10. Implementation Files
 
 ### 10.1 Core Implementation
 
-- **`src/cli/build_config.hpp`**: Manifest data structures
-- **`src/cli/build_config.cpp`**: TOML parsing and validation
-- **`src/cli/cmd_init.cpp`**: `tml init` command
-- **`src/cli/dependency_resolver.hpp`**: Dependency resolution (future)
+- **`compiler/src/cli/builder/build_config.hpp`**: Manifest data structures and the reader
+- **`compiler/src/cli/builder/build_config.cpp`**: TOML parsing and validation
+- **`compiler/src/cli/commands/cmd_init.cpp`**: `tml init` command
+- **`compiler/src/cli/builder/dependency_resolver.hpp`**: Dependency resolution (path and git dependencies; version dependencies need a registry, which does not exist yet)
 
 ### 10.2 Data Structures
 
-```cpp
-namespace tml::cli {
-
-struct PackageInfo {
-    std::string name;
-    std::string version;
-    std::vector<std::string> authors;
-    std::string edition;
-    std::string description;
-    std::string license;
-    std::string repository;
-};
-
-struct LibConfig {
-    std::string path;
-    std::vector<std::string> crate_types;  // ["rlib", "lib", "dylib"]
-    std::string name;  // Optional override
-    bool emit_header = false;
-};
-
-struct BinConfig {
-    std::string name;
-    std::string path;
-};
-
-struct Dependency {
-    std::string name;
-    std::string version;  // Semver constraint
-    std::string path;     // For path dependencies
-    std::string git;      // For git dependencies (future)
-    std::string tag;      // Git tag (future)
-};
-
-struct BuildConfig {
-    int optimization_level = 0;
-    bool emit_ir = false;
-    bool emit_header = false;
-    bool verbose = false;
-    bool cache = true;
-    bool parallel = true;
-};
-
-struct ProfileConfig {
-    std::string name;  // "debug" or "release"
-    BuildConfig build;
-};
-
-struct Manifest {
-    PackageInfo package;
-    std::optional<LibConfig> lib;
-    std::vector<BinConfig> bins;
-    std::vector<Dependency> dependencies;
-    BuildConfig build;
-    std::map<std::string, ProfileConfig> profiles;
-
-    // Load from file
-    static std::optional<Manifest> load(const fs::path& path);
-
-    // Validate manifest
-    bool validate() const;
-};
-
-} // namespace tml::cli
-```
+The data structures (`PackageInfo`, `LibConfig`, `BinConfig`, `Dependency`, `BuildSettings`, `ProfileConfig`, `NativeDep`, `WorkspaceConfig`, `Manifest`) and the loading API (`ManifestError`, `ManifestLoadResult`, `Manifest::read`, `Manifest::read_from_current_dir`, `Manifest::from_text`, `Manifest::validate`) are declared in `compiler/src/cli/builder/build_config.hpp`. They are not repeated here because the header is the single source: this page used to carry a copy that drifted (for example `crate_types` for `lib_types`, `BuildConfig` for `BuildSettings`, a vector instead of a map for dependencies).
 
 ## 11. Migration Guide
 
@@ -488,7 +517,7 @@ struct Manifest {
 **Before (all command-line):**
 
 ```bash
-tml build src/main.tml --crate-type=lib --emit-header --out-dir=build/debug
+tml build src/main.tml --lib-type=lib --emit-header --out-dir=build/debug
 ```
 
 **After (with tml.toml):**
@@ -500,7 +529,7 @@ version = "1.0.0"
 
 [lib]
 path = "src/lib.tml"
-crate-type = ["lib"]
+lib-type = ["lib"]
 emit-header = true
 ```
 

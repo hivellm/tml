@@ -1765,6 +1765,8 @@ add_library(tml_cli STATIC
     src/cli/builder/native_lib_resolver.cpp
     # Test system
     src/cli/commands/cmd_test.cpp
+    src/cli/commands/cmd_test_args.cpp
+    src/cli/commands/global_options.cpp
     # Coverage
     src/cli/commands/cmd_coverage.cpp
     # C frontend FFI bridge (phase24)
@@ -2160,6 +2162,22 @@ if(TML_BUILD_TESTS)
         RUNTIME_OUTPUT_DIRECTORY "${TML_OUTPUT_DIR}/tests"
     )
     gtest_discover_tests(tml_decorator_ir_tests)
+
+    # Option tables and argument parsers of the command line (`tml test`, and the
+    # other subcommands that use the same table), as a small standalone
+    # GoogleTest binary on the same pattern.
+    add_executable(tml_test_args_tests
+        tests/cli/test_args_test.cpp
+    )
+    target_link_libraries(tml_test_args_tests PRIVATE
+        tml_cli
+        GTest::gtest_main
+        $<$<BOOL:${TML_USE_ZIG_CC}>:oldnames>
+    )
+    set_target_properties(tml_test_args_tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${TML_OUTPUT_DIR}/tests"
+    )
+    gtest_discover_tests(tml_test_args_tests)
 endif()
 
 # =============================================================================

@@ -40,6 +40,7 @@ TML_MODULE("compiler")
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <fstream>
 #include <regex>
 #include <sstream>
@@ -207,25 +208,51 @@ BuildSettings Manifest::get_build_settings(const std::string& profile_name) cons
     return build;
 }
 
-std::optional<Manifest> Manifest::load(const fs::path& path) {
-    if (!fs::exists(path)) {
-        return std::nullopt;
+std::string ManifestError::format() const {
+    std::string text = "error: " + path.string();
+    if (line > 0) {
+        text += ":" + std::to_string(line) + ":" + std::to_string(column);
+    }
+    return text + ": " + message;
+}
+
+ManifestLoadResult Manifest::from_text(const std::string& content, const fs::path& path) {
+    SimpleTomlParser parser(content);
+    ManifestLoadResult result;
+    result.manifest = parser.parse();
+    if (!result.manifest) {
+        ManifestError error = parser.error().value_or(ManifestError{{}, 0, 0, "invalid manifest"});
+        error.path = path;
+        result.error = std::move(error);
+    }
+    return result;
+}
+
+ManifestLoadResult Manifest::read(const fs::path& path) {
+    std::error_code ec;
+    bool exists = fs::exists(path, ec);
+    if (ec) {
+        return {std::nullopt, ManifestError{path, 0, 0, "cannot access file: " + ec.message()}};
+    }
+    if (!exists) {
+        return {};
     }
 
     std::ifstream file(path);
     if (!file) {
-        return std::nullopt;
+        return {std::nullopt, ManifestError{path, 0, 0, "cannot open file"}};
     }
 
     std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (file.bad()) {
+        return {std::nullopt, ManifestError{path, 0, 0, "cannot read file"}};
+    }
 
-    SimpleTomlParser parser(content);
-    return parser.parse();
+    return from_text(content, path);
 }
 
-std::optional<Manifest> Manifest::load_from_current_dir() {
-    fs::path manifest_path = fs::current_path() / "tml.toml";
-    return load(manifest_path);
+ManifestLoadResult Manifest::read_from_current_dir() {
+    return read(fs::current_path() / "tml.toml");
 }
 
 // ============================================================================
@@ -233,14 +260,24 @@ std::optional<Manifest> Manifest::load_from_current_dir() {
 // ============================================================================
 
 SimpleTomlParser::SimpleTomlParser(const std::string& content)
-    : content_(content), pos_(0), line_(1) {}
+    : content_(content), pos_(0), line_start_(0), line_(1) {
+    // A UTF-8 byte order mark is not part of the text.
+    if (content_.compare(0, 3, "\xEF\xBB\xBF") == 0) {
+        pos_ = 3;
+        line_start_ = 3;
+    }
+}
 
 void SimpleTomlParser::skip_whitespace() {
-    while (!is_eof() && std::isspace(peek())) {
-        if (peek() == '\n')
-            line_++;
+    // The cast keeps bytes above 127 (UTF-8 text) valid arguments of isspace.
+    while (!is_eof() && std::isspace(static_cast<unsigned char>(peek()))) {
         advance();
     }
+}
+
+void SimpleTomlParser::skip_trivia() {
+    skip_whitespace();
+    skip_comment();
 }
 
 void SimpleTomlParser::skip_comment() {
@@ -259,29 +296,206 @@ void SimpleTomlParser::skip_comment() {
 char SimpleTomlParser::advance() {
     if (is_eof())
         return '\0';
-    return content_[pos_++];
+    // The only place the cursor moves, so line and column stay right even for
+    // newlines inside strings.
+    char c = content_[pos_++];
+    if (c == '\n') {
+        line_++;
+        line_start_ = pos_;
+    }
+    return c;
 }
 
 std::string SimpleTomlParser::parse_identifier() {
     std::string result;
-    while (!is_eof() && (std::isalnum(peek()) || peek() == '_' || peek() == '-')) {
+    while (!is_eof() && (std::isalnum(static_cast<unsigned char>(peek())) || peek() == '_' ||
+                         peek() == '-')) {
         result += advance();
     }
     return result;
 }
 
+std::optional<std::string> SimpleTomlParser::parse_key_equals(const std::string& context) {
+    Position key_position = here();
+    std::string key = parse_identifier();
+    if (key.empty()) {
+        set_empty_key_error(key_position);
+        return std::nullopt;
+    }
+
+    Position after_key = here();
+    skip_whitespace();
+    if (peek() != '=') {
+        // Reported at the end of the key, not where skip_whitespace() stopped,
+        // which can be on a later line.
+        set_error_at(after_key, "Expected '=' after key '" + key + "' in " + context);
+        return std::nullopt;
+    }
+    advance();
+    skip_whitespace();
+    return key;
+}
+
+void SimpleTomlParser::skip_value(ValueContext context) {
+    char c = peek();
+    if (c == '"' || c == '\'') {
+        parse_string();
+    } else if (c == '[' || c == '{') {
+        skip_balanced();
+    } else if (context == ValueContext::InlineTable) {
+        // Bare value (true, 3, 3.5): ends at a separator, a comment or whitespace.
+        Position start = here();
+        while (!is_eof() && !std::isspace(static_cast<unsigned char>(peek())) && peek() != ',' &&
+               peek() != '}' && peek() != ']' && peek() != '#') {
+            advance();
+        }
+        if (here().column == start.column && here().line == start.line) {
+            set_error_at(start, "Expected a value");
+        }
+    } else {
+        // Bare value on a line: skip to the end of the line.
+        while (!is_eof() && peek() != '\n' && peek() != '\r') {
+            advance();
+        }
+    }
+}
+
+void SimpleTomlParser::skip_balanced() {
+    const Position opener = here();
+    const bool is_array = peek() == '[';
+    std::string closers; // the closing bracket each open bracket still waits for
+
+    while (!is_eof()) {
+        char c = peek();
+        if (c == '"' || c == '\'') {
+            parse_string();
+            if (error_)
+                return;
+            continue;
+        }
+        if (c == '#') {
+            while (!is_eof() && peek() != '\n') {
+                advance();
+            }
+            continue;
+        }
+        if (c == '[' || c == '{') {
+            closers.push_back(c == '[' ? ']' : '}');
+        } else if (c == ']' || c == '}') {
+            if (closers.empty() || closers.back() != c) {
+                set_error(std::string("Unexpected '") + c + "'");
+                return;
+            }
+            closers.pop_back();
+            advance();
+            if (closers.empty())
+                return;
+            continue;
+        }
+        advance();
+    }
+    set_error_at(opener, is_array ? "Unterminated array" : "Unterminated inline table");
+}
+
+bool SimpleTomlParser::parse_inline_table(const std::function<void(const std::string&)>& on_key) {
+    const Position open = here();
+    advance(); // Skip '{'
+    skip_trivia();
+
+    while (true) {
+        if (is_eof() || peek() == '[') {
+            // End of file, or the next section header: the table never closed.
+            set_error_at(open, "Unterminated inline table");
+            return false;
+        }
+        if (peek() == '}') {
+            advance();
+            return true;
+        }
+
+        Position key_position = here();
+        std::string key = parse_identifier();
+        if (key.empty()) {
+            set_empty_key_error(key_position);
+            return false;
+        }
+        skip_whitespace();
+        if (peek() != '=') {
+            set_error_at(key_position, "Expected '=' after key '" + key + "' in inline table");
+            return false;
+        }
+        advance();
+        skip_whitespace();
+
+        on_key(key);
+        if (error_)
+            return false;
+
+        skip_trivia();
+        if (peek() == ',') {
+            advance();
+            skip_trivia();
+        } else if (peek() != '}') {
+            set_error_at(open, "Unterminated inline table: expected ',' or '}' after a value");
+            return false;
+        }
+    }
+}
+
+void SimpleTomlParser::skip_unknown_key_value() {
+    Position key_position = here();
+    std::string key;
+    Position after_key = key_position;
+    while (true) {
+        Position part_position = here();
+        if (peek() == '"' || peek() == '\'') {
+            key += parse_string();
+            if (error_)
+                return;
+        } else {
+            std::string part = parse_identifier();
+            if (part.empty()) {
+                set_empty_key_error(part_position);
+                return;
+            }
+            key += part;
+        }
+        after_key = here();
+        skip_whitespace();
+        if (peek() == '.') {
+            key += '.';
+            advance();
+            skip_whitespace();
+            continue;
+        }
+        break;
+    }
+    if (peek() != '=') {
+        set_error_at(after_key, "Expected '=' after key '" + key + "'");
+        return;
+    }
+    advance();
+    skip_whitespace();
+    skip_value(ValueContext::Line);
+}
+
 std::string SimpleTomlParser::parse_string() {
-    if (peek() != '"') {
+    const char quote = peek();
+    if (quote != '"' && quote != '\'') {
         set_error("Expected string");
         return "";
     }
+    const bool literal = quote == '\''; // 'text': no escapes
+    Position string_start = here();
     advance(); // Skip opening quote
 
     std::string result;
-    while (!is_eof() && peek() != '"') {
-        if (peek() == '\\') {
+    // A string ends at its closing quote; a raw newline before it means the
+    // closing quote is missing (otherwise it would pair with a quote further down).
+    while (!is_eof() && peek() != quote && peek() != '\n') {
+        if (!literal && peek() == '\\') {
             advance();
-            if (is_eof())
+            if (is_eof() || peek() == '\n')
                 break;
             char escaped = advance();
             switch (escaped) {
@@ -309,8 +523,8 @@ std::string SimpleTomlParser::parse_string() {
         }
     }
 
-    if (peek() != '"') {
-        set_error("Unterminated string");
+    if (peek() != quote) {
+        set_error_at(string_start, "Unterminated string");
         return "";
     }
     advance(); // Skip closing quote
@@ -318,17 +532,35 @@ std::string SimpleTomlParser::parse_string() {
     return result;
 }
 
-int SimpleTomlParser::parse_number() {
-    std::string num_str;
-    while (!is_eof() && std::isdigit(peek())) {
-        num_str += advance();
+std::optional<int> SimpleTomlParser::parse_number() {
+    Position start = here();
+    std::string digits;
+    while (!is_eof() && std::isdigit(static_cast<unsigned char>(peek()))) {
+        digits += advance();
     }
-    return std::stoi(num_str);
+    if (digits.empty()) {
+        set_error_at(start, "Expected a number");
+        return std::nullopt;
+    }
+
+    int value = 0;
+    auto [end, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+    if (ec != std::errc() || end != digits.data() + digits.size()) {
+        set_error_at(start, "Number out of range: " + digits);
+        return std::nullopt;
+    }
+    return value;
 }
 
-bool SimpleTomlParser::parse_boolean() {
+std::optional<bool> SimpleTomlParser::parse_boolean() {
+    Position start = here();
     std::string value = parse_identifier();
-    return value == "true";
+    if (value == "true")
+        return true;
+    if (value == "false")
+        return false;
+    set_error_at(start, "Expected true or false");
+    return std::nullopt;
 }
 
 std::vector<std::string> SimpleTomlParser::parse_string_array() {
@@ -347,7 +579,7 @@ std::vector<std::string> SimpleTomlParser::parse_string_array() {
         skip_whitespace();
         skip_comment();
 
-        if (peek() == '"') {
+        if (peek() == '"' || peek() == '\'') {
             result.push_back(parse_string());
         }
 
@@ -377,7 +609,24 @@ std::vector<std::string> SimpleTomlParser::parse_string_array() {
 }
 
 void SimpleTomlParser::set_error(const std::string& message) {
-    error_message_ = "Line " + std::to_string(line_) + ": " + message;
+    set_error_at(here(), message);
+}
+
+void SimpleTomlParser::set_error_at(Position position, const std::string& message) {
+    if (error_) {
+        return; // The first error is the cause; later ones are fallout.
+    }
+    error_ = ManifestError{{}, position.line, position.column, message};
+}
+
+void SimpleTomlParser::set_empty_key_error(Position position) {
+    if (peek() == '=') {
+        set_error_at(position, "Empty key before '='");
+    } else if (is_eof()) {
+        set_error_at(position, "Unexpected end of input");
+    } else {
+        set_error_at(position, std::string("Unexpected character '") + peek() + "'");
+    }
 }
 
 std::optional<WorkspaceConfig> SimpleTomlParser::parse_workspace_section() {
@@ -393,29 +642,15 @@ std::optional<WorkspaceConfig> SimpleTomlParser::parse_workspace_section() {
         if (peek() == '[' || is_eof())
             break;
 
-        std::string key = parse_identifier();
-        skip_whitespace();
-
-        if (peek() != '=') {
-            set_error("Expected '=' after key in [workspace]");
+        auto parsed_key = parse_key_equals("[workspace]");
+        if (!parsed_key)
             return std::nullopt;
-        }
-        advance();
-        skip_whitespace();
+        const std::string& key = *parsed_key;
 
         if (key == "members") {
             ws.members = parse_string_array();
         } else {
-            // Skip unknown key value
-            if (peek() == '"') {
-                parse_string();
-            } else if (peek() == '[') {
-                parse_string_array();
-            } else {
-                while (!is_eof() && peek() != '\n' && peek() != '\r') {
-                    advance();
-                }
-            }
+            skip_value(ValueContext::Line);
         }
 
         skip_whitespace();
@@ -438,15 +673,10 @@ std::optional<PackageInfo> SimpleTomlParser::parse_package_section() {
         if (peek() == '[' || is_eof())
             break;
 
-        std::string key = parse_identifier();
-        skip_whitespace();
-
-        if (peek() != '=') {
-            set_error("Expected '=' after key");
+        auto parsed_key = parse_key_equals("[package]");
+        if (!parsed_key)
             return std::nullopt;
-        }
-        advance();
-        skip_whitespace();
+        const std::string& key = *parsed_key;
 
         if (key == "name") {
             info.name = parse_string();
@@ -464,15 +694,7 @@ std::optional<PackageInfo> SimpleTomlParser::parse_package_section() {
             info.authors = parse_string_array();
         } else {
             // Skip unknown key value (string, array, bool, number)
-            if (peek() == '"') {
-                parse_string();
-            } else if (peek() == '[') {
-                parse_string_array();
-            } else {
-                while (!is_eof() && peek() != '\n' && peek() != '\r') {
-                    advance();
-                }
-            }
+            skip_value(ValueContext::Line);
         }
 
         skip_whitespace();
@@ -495,15 +717,10 @@ std::optional<LibConfig> SimpleTomlParser::parse_lib_section() {
         if (peek() == '[' || is_eof())
             break;
 
-        std::string key = parse_identifier();
-        skip_whitespace();
-
-        if (peek() != '=') {
-            set_error("Expected '=' after key");
+        auto parsed_key = parse_key_equals("[lib]");
+        if (!parsed_key)
             return std::nullopt;
-        }
-        advance();
-        skip_whitespace();
+        const std::string& key = *parsed_key;
 
         if (key == "path") {
             config.path = parse_string();
@@ -512,7 +729,12 @@ std::optional<LibConfig> SimpleTomlParser::parse_lib_section() {
         } else if (key == "lib-type") {
             config.lib_types = parse_string_array();
         } else if (key == "emit-header") {
-            config.emit_header = parse_boolean();
+            auto flag = parse_boolean();
+            if (!flag)
+                return std::nullopt;
+            config.emit_header = *flag;
+        } else {
+            skip_value(ValueContext::Line);
         }
 
         skip_whitespace();
@@ -535,20 +757,17 @@ std::optional<BinConfig> SimpleTomlParser::parse_bin_section() {
         if (peek() == '[' || is_eof())
             break;
 
-        std::string key = parse_identifier();
-        skip_whitespace();
-
-        if (peek() != '=') {
-            set_error("Expected '=' after key");
+        auto parsed_key = parse_key_equals("[[bin]]");
+        if (!parsed_key)
             return std::nullopt;
-        }
-        advance();
-        skip_whitespace();
+        const std::string& key = *parsed_key;
 
         if (key == "name") {
             config.name = parse_string();
         } else if (key == "path") {
             config.path = parse_string();
+        } else {
+            skip_value(ValueContext::Line);
         }
 
         skip_whitespace();
@@ -571,57 +790,43 @@ std::map<std::string, Dependency> SimpleTomlParser::parse_dependencies_section()
         if (peek() == '[' || is_eof())
             break;
 
-        std::string name = parse_identifier();
-        skip_whitespace();
-
-        if (peek() != '=') {
-            set_error("Expected '=' after dependency name");
+        auto parsed_name = parse_key_equals("[dependencies]");
+        if (!parsed_name)
             return deps;
-        }
-        advance();
-        skip_whitespace();
+        const std::string name = *parsed_name;
 
         Dependency dep;
         dep.name = name;
 
-        if (peek() == '"') {
+        if (peek() == '"' || peek() == '\'') {
             // Simple version string
             dep.version = parse_string();
         } else if (peek() == '{') {
-            // Inline table: { path = "...", version = "..." }
-            advance(); // Skip '{'
-            skip_whitespace();
-
-            while (!is_eof() && peek() != '}') {
-                std::string key = parse_identifier();
-                skip_whitespace();
-
-                if (peek() != '=')
-                    break;
-                advance();
-                skip_whitespace();
-
-                std::string value = parse_string();
-
-                if (key == "version") {
-                    dep.version = value;
-                } else if (key == "path") {
-                    dep.path = value;
-                } else if (key == "git") {
-                    dep.git = value;
-                } else if (key == "tag") {
-                    dep.tag = value;
+            // Inline table: { path = "...", version = "..." }, possibly over
+            // several lines and with comments. Keys the reader does not know
+            // (optional = true, features = [...]) are skipped.
+            bool closed = parse_inline_table([&](const std::string& key) {
+                if (key == "version" || key == "path" || key == "git" || key == "tag") {
+                    std::string value = parse_string();
+                    if (key == "version") {
+                        dep.version = value;
+                    } else if (key == "path") {
+                        dep.path = value;
+                    } else if (key == "git") {
+                        dep.git = value;
+                    } else {
+                        dep.tag = value;
+                    }
+                } else {
+                    skip_value(ValueContext::InlineTable);
                 }
-
-                skip_whitespace();
-                if (peek() == ',') {
-                    advance();
-                    skip_whitespace();
-                }
-            }
-
-            if (peek() == '}')
-                advance();
+            });
+            if (!closed)
+                return deps;
+        } else {
+            set_error("Expected a version string or an inline table for dependency '" + name +
+                      "'");
+            return deps;
         }
 
         deps[name] = dep;
@@ -646,39 +851,35 @@ std::optional<BuildSettings> SimpleTomlParser::parse_build_section() {
         if (peek() == '[' || is_eof())
             break;
 
-        std::string key = parse_identifier();
-        skip_whitespace();
-
-        if (peek() != '=') {
-            set_error("Expected '=' after key");
+        auto parsed_key = parse_key_equals("[build]");
+        if (!parsed_key)
             return std::nullopt;
-        }
-        advance();
-        skip_whitespace();
+        const std::string& key = *parsed_key;
 
         if (key == "optimization-level" || key == "opt-level") {
-            settings.optimization_level = parse_number();
-        } else if (key == "emit-ir") {
-            settings.emit_ir = parse_boolean();
-        } else if (key == "emit-header") {
-            settings.emit_header = parse_boolean();
-        } else if (key == "verbose") {
-            settings.verbose = parse_boolean();
-        } else if (key == "cache") {
-            settings.cache = parse_boolean();
-        } else if (key == "parallel") {
-            settings.parallel = parse_boolean();
+            auto level = parse_number();
+            if (!level)
+                return std::nullopt;
+            settings.optimization_level = *level;
+        } else if (key == "emit-ir" || key == "emit-header" || key == "verbose" ||
+                   key == "cache" || key == "parallel") {
+            auto flag = parse_boolean();
+            if (!flag)
+                return std::nullopt;
+            if (key == "emit-ir") {
+                settings.emit_ir = *flag;
+            } else if (key == "emit-header") {
+                settings.emit_header = *flag;
+            } else if (key == "verbose") {
+                settings.verbose = *flag;
+            } else if (key == "cache") {
+                settings.cache = *flag;
+            } else {
+                settings.parallel = *flag;
+            }
         } else {
             // Skip unknown key value (debug, lto, etc.)
-            if (peek() == '"') {
-                parse_string();
-            } else if (peek() == '[') {
-                parse_string_array();
-            } else {
-                while (!is_eof() && peek() != '\n' && peek() != '\r') {
-                    advance();
-                }
-            }
+            skip_value(ValueContext::Line);
         }
 
         skip_whitespace();
@@ -714,33 +915,18 @@ std::map<std::string, NativeDep> SimpleTomlParser::parse_native_deps_section() {
         if (peek() == '[' || is_eof())
             break;
 
-        std::string name = parse_identifier();
-        skip_whitespace();
-
-        if (peek() != '=') {
-            set_error("Expected '=' after native dep name");
+        auto parsed_name = parse_key_equals("[native-deps]");
+        if (!parsed_name)
             return deps;
-        }
-        advance();
-        skip_whitespace();
+        const std::string name = *parsed_name;
 
         NativeDep dep;
         dep.name = name;
 
         if (peek() == '{') {
-            // Inline table: { lib = "libpq", version = "16.0", headers = ["libpq-fe.h"] }
-            advance(); // Skip '{'
-            skip_whitespace();
-
-            while (!is_eof() && peek() != '}') {
-                std::string key = parse_identifier();
-                skip_whitespace();
-
-                if (peek() != '=')
-                    break;
-                advance();
-                skip_whitespace();
-
+            // Inline table: { lib = "libpq", version = "16.0", headers = ["libpq-fe.h"] },
+            // possibly over several lines and with comments.
+            bool closed = parse_inline_table([&](const std::string& key) {
                 if (key == "lib") {
                     dep.lib = parse_string();
                 } else if (key == "version") {
@@ -748,21 +934,11 @@ std::map<std::string, NativeDep> SimpleTomlParser::parse_native_deps_section() {
                 } else if (key == "headers") {
                     dep.headers = parse_string_array();
                 } else {
-                    // Skip unknown string value
-                    if (peek() == '"') {
-                        parse_string();
-                    }
+                    skip_value(ValueContext::InlineTable);
                 }
-
-                skip_whitespace();
-                if (peek() == ',') {
-                    advance();
-                    skip_whitespace();
-                }
-            }
-
-            if (peek() == '}')
-                advance();
+            });
+            if (!closed)
+                return deps;
         }
 
         deps[name] = dep;
@@ -788,15 +964,10 @@ void SimpleTomlParser::parse_native_dep_platform_section(NativeDep& dep,
         if (peek() == '[' || is_eof())
             break;
 
-        std::string key = parse_identifier();
-        skip_whitespace();
-
-        if (peek() != '=') {
-            set_error("Expected '=' after key in native-deps platform section");
+        auto parsed_key = parse_key_equals("a [native-deps] platform section");
+        if (!parsed_key)
             return;
-        }
-        advance();
-        skip_whitespace();
+        const std::string& key = *parsed_key;
 
         if (key == "runtime") {
             plat.runtime = parse_string_array();
@@ -809,12 +980,7 @@ void SimpleTomlParser::parse_native_dep_platform_section(NativeDep& dep,
         } else if (key == "sha256") {
             plat.sha256 = parse_string();
         } else {
-            // Skip unknown value
-            if (peek() == '"') {
-                parse_string();
-            } else if (peek() == '[') {
-                parse_string_array();
-            }
+            skip_value(ValueContext::Line);
         }
 
         skip_whitespace();
@@ -828,6 +994,11 @@ std::optional<Manifest> SimpleTomlParser::parse() {
     Manifest manifest;
 
     while (!is_eof()) {
+        // A section reader that records an error without returning (dependencies,
+        // native-deps, platform sections) must stop the parse at the first error.
+        if (error_)
+            return std::nullopt;
+
         skip_whitespace();
         skip_comment();
 
@@ -918,14 +1089,13 @@ std::optional<Manifest> SimpleTomlParser::parse() {
                 manifest.profiles[subsection] = *profile;
             }
         } else {
-            // Skip unknown content (entire line)
-            while (!is_eof() && peek() != '\n' && peek() != '\r') {
-                advance();
-            }
+            // A `key = value` line before the first section, or inside a section the
+            // reader does not know: valid TOML, consumed. Any other line is an error.
+            skip_unknown_key_value();
         }
     }
 
-    if (!error_message_.empty()) {
+    if (error_) {
         return std::nullopt;
     }
 

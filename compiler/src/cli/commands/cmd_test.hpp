@@ -15,9 +15,8 @@
 //! ## Test Options
 //!
 //! Key options include:
-//! - `--nocapture`: Show stdout/stderr during tests
-//! - `--bench`: Run benchmarks instead of tests
-//! - `--fuzz`: Run fuzz tests
+//! - `--no-cache`: Force a real recompile (result, incremental and object caches)
+//! - `--list-suites`: Print the discovered suites and exit
 //! - `--profile`: Show detailed phase timings
 //! - `--suite-mode`: Aggregate test files into shared EXEs (default since phase41a)
 //! - `--no-suite`: Force one EXE per test file (the pre-phase41a default)

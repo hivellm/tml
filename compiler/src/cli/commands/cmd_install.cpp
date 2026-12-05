@@ -74,9 +74,14 @@ static int install_tml_deps(bool verbose) {
         return 0;
     }
 
-    auto manifest = Manifest::load(manifest_path);
+    auto manifest_result = Manifest::read(manifest_path);
+    if (manifest_result.error) {
+        std::cerr << manifest_result.error->format() << "\n";
+        return 1;
+    }
+    auto& manifest = manifest_result.manifest;
     if (!manifest) {
-        TML_LOG_ERROR("install", "Could not parse tml.toml");
+        TML_LOG_ERROR("install", "No tml.toml found in " << manifest_path.string());
         return 1;
     }
     if (manifest->dependencies.empty()) {
@@ -187,6 +192,7 @@ int run_install(int argc, char* argv[]) {
 
     int packages_found = 0;
     int libs_installed = 0;
+    int manifest_errors = 0; // package.toml files that could not be read
 
     std::error_code ec;
     for (const auto& pkg_entry : fs::directory_iterator(lib_dir, ec)) {
@@ -202,17 +208,16 @@ int run_install(int argc, char* argv[]) {
         std::string pkg_name = pkg_entry.path().filename().string();
 
         // Load package.toml
-        auto manifest = Manifest::load(pkg_toml);
-        if (!manifest) {
-            if (verbose) {
-                // Try to read raw content for debugging
-                std::ifstream dbg(pkg_toml);
-                std::string content((std::istreambuf_iterator<char>(dbg)),
-                                    std::istreambuf_iterator<char>());
-                std::cout << "  " << pkg_name << ": failed to parse package.toml ("
-                          << content.size() << " bytes)\n";
-            }
+        auto manifest_result = Manifest::read(pkg_toml);
+        if (manifest_result.error) {
+            // Report it and go on with the other packages; the exit code says it failed.
+            std::cerr << manifest_result.error->format() << "\n";
+            manifest_errors++;
             continue;
+        }
+        auto& manifest = manifest_result.manifest;
+        if (!manifest) {
+            continue; // removed between the exists() check and the read
         }
         if (manifest->native_deps.empty()) {
             if (verbose) {
@@ -331,6 +336,10 @@ int run_install(int argc, char* argv[]) {
                   << " package(s) to " << cache_dir.string() << "\n";
     }
 
+    if (manifest_errors > 0) {
+        std::cerr << manifest_errors << " package.toml file(s) could not be read\n";
+        return 1;
+    }
     return 0;
 }
 

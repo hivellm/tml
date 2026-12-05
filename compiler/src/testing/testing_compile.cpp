@@ -604,11 +604,13 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
 
             // Use cached library state to skip emit_module_pure_tml_functions().
             // Disable incremental cache when using cached state to avoid stale hits.
+            // `--no-cache` also turns the incremental cache off: the file is
+            // compiled from scratch.
             if (g_stdlib_codegen_state) {
                 qopts.cached_library_state = g_stdlib_codegen_state;
                 qopts.incremental = false;
             } else {
-                qopts.incremental = true;
+                qopts.incremental = !config.no_cache;
             }
 
             auto source_dir = fs::path(file_path).parent_path();
@@ -738,7 +740,9 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
                 // half of IR identical across test files in the same suite.
                 auto cached_obj = obj_cache_dir / (ir_fp.to_hex() + cli::get_object_extension());
                 bool used_cache = false;
-                bool obj_exists = fs::exists(cached_obj);
+                // `--no-cache`: do not consult the object cache (the fresh object is
+                // still stored below, replacing the old one).
+                bool obj_exists = !config.no_cache && fs::exists(cached_obj);
                 if (obj_exists) {
                     std::error_code ec;
                     fs::copy_file(cached_obj, obj_path, fs::copy_options::overwrite_existing, ec);

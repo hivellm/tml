@@ -1,0 +1,4 @@
+// Fixture of compiler/tests/cli/unknown_options.sh: one [[bin]] built through the
+// manifest form of `tml build` (no file argument).
+func main() {
+}

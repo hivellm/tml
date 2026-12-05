@@ -57,6 +57,32 @@ static bool file_exists(const fs::path& path) {
     return fs::exists(path, ec);
 }
 
+/// Directories that can be the repository root of the running compiler, found from
+/// the executable (`<root>/build/debug/bin/tml.exe` has the root three levels up).
+/// Empty when the system does not tell where the executable is.
+static std::vector<fs::path> executable_root_candidates() {
+    std::vector<fs::path> roots;
+    fs::path dir;
+#ifdef _WIN32
+    char buf[MAX_PATH];
+    DWORD len = GetModuleFileNameA(nullptr, buf, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        dir = fs::path(std::string(buf, len)).parent_path();
+    }
+#else
+    std::error_code ec;
+    fs::path self = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec) {
+        dir = self.parent_path();
+    }
+#endif
+    for (int up = 0; up < 4 && !dir.empty(); ++up) {
+        roots.push_back(dir);
+        dir = dir.parent_path();
+    }
+    return roots;
+}
+
 // ============================================================================
 // LLDLinker Implementation
 // ============================================================================
@@ -92,6 +118,13 @@ auto LLDLinker::find_lld() -> bool {
     // — lld-link.exe lives under build/llvm/bin/ for the locally-vendored
     // LLVM build. No LLVM_DIR env var needed.
     search_paths.push_back(fs::current_path() / "build" / "llvm" / "bin");
+
+    // The same two locations found from the running executable, so a build started
+    // in another directory (a project folder) finds the same linker.
+    for (const auto& root : executable_root_candidates()) {
+        search_paths.push_back(root / "src" / "llvm-install" / "bin");
+        search_paths.push_back(root / "build" / "llvm" / "bin");
+    }
 
     // PATH entries
     if (const char* path_env = std::getenv("PATH")) {
@@ -457,6 +490,21 @@ auto LLDLinker::build_static_lib_command(const std::vector<fs::path>& object_fil
 #endif
         if (file_exists(project_ar)) {
             ar = project_ar;
+        }
+    }
+    if (ar.empty() || !file_exists(ar)) {
+        // The same location found from the running executable.
+        for (const auto& root : executable_root_candidates()) {
+            fs::path candidate = root / "src" / "llvm-install" / "bin" /
+#ifdef _WIN32
+                                 "llvm-ar.exe";
+#else
+                                 "llvm-ar";
+#endif
+            if (file_exists(candidate)) {
+                ar = candidate;
+                break;
+            }
         }
     }
 

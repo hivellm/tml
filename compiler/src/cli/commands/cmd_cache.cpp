@@ -29,6 +29,7 @@ TML_MODULE("compiler")
 #include "cmd_cache.hpp"
 
 #include "cli/utils.hpp"
+#include "global_options.hpp"
 #include "log/log.hpp"
 #include "query/query_incr.hpp"          // F-030: PrevSessionCache / IncrCacheWriter
 #include "query/query_key.hpp"           // F-030: QueryKey file_path visitor
@@ -86,6 +87,26 @@ std::string normalize_path(const std::string& p) {
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 #endif
     return s;
+}
+
+/// Lists the incremental cache files in `incr_dir`: `incr.<hash>.bin` (and the
+/// legacy `incr.bin`), sorted by name. Empty when the directory does not exist.
+std::vector<fs::path> list_incr_partitions(const fs::path& incr_dir) {
+    std::vector<fs::path> partitions;
+    std::error_code ec;
+    for (fs::directory_iterator it(incr_dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code type_ec;
+        if (!it->is_regular_file(type_ec)) {
+            continue;
+        }
+        const fs::path& p = it->path();
+        std::string name = p.filename().string();
+        if (name.starts_with("incr.") && p.extension() == ".bin") {
+            partitions.push_back(p);
+        }
+    }
+    std::sort(partitions.begin(), partitions.end());
+    return partitions;
 }
 
 /// Extract the `file_path` field common to every QueryKey variant.
@@ -660,13 +681,21 @@ int run_cache_invalidate(const std::vector<std::string>& files, bool /*verbose*/
     const fs::path cache_root = get_cache_root();
     const fs::path tests_json = cache_root / "tests.json";
     const fs::path incr_dir = cache_root / "incr";
-    const fs::path incr_bin = incr_dir / "incr.bin";
+
+    // The compiler writes one `incr.<options hash>.bin` per build configuration
+    // (query_incr.cpp, incr_cache_file_for), so every partition is rewritten.
+    std::vector<fs::path> incr_partitions = list_incr_partitions(incr_dir);
+    bool incr_load_failed = false;
 
     int files_touched = 0;
 
     // User-facing report goes to stdout so it is visible regardless of log level.
     std::cout << "Invalidating cache for " << files.size() << " file(s)...\n";
     std::cout << "  Cache root: " << cache_root.string() << "\n";
+    if (incr_partitions.empty()) {
+        std::cout << "  [incr] no incremental cache partition (incr.<hash>.bin) found in "
+                  << incr_dir.string() << "\n";
+    }
 
     for (const auto& file : files) {
         const std::string abs_source = [&] {
@@ -713,35 +742,55 @@ int run_cache_invalidate(const std::vector<std::string>& files, bool /*verbose*/
             }
         }
 
-        // --- Layer 3: incremental cache — incr.bin entries + ir/*.ll sidecars ---
-        if (fs::exists(incr_bin)) {
+        // --- Layer 3: incremental cache — incr.<hash>.bin entries + ir/*.ll sidecars ---
+        for (const auto& incr_bin : incr_partitions) {
             tml::query::PrevSessionCache prev;
-            if (prev.load(incr_bin)) {
-                tml::query::IncrCacheWriter writer;
-                for (const auto& [key, entry] : prev.entries()) {
-                    if (normalize_path(query_key_file_path(key)) == target) {
-                        // Drop this entry: delete its IR sidecars.
-                        auto base = tml::query::get_ir_cache_filename(key);
-                        for (const char* suffix : {".ll", ".libs", ".search_paths"}) {
-                            fs::path irf = incr_dir / "ir" / (base + suffix);
-                            std::error_code ec;
-                            if (fs::exists(irf, ec) && fs::remove(irf, ec)) {
-                                ++removed_ir;
-                            }
-                        }
-                        ++removed_incr;
-                    } else {
-                        // Keep: re-record verbatim into the rewritten cache.
-                        writer.record(key, entry.input_fingerprint, entry.output_fingerprint,
-                                      entry.dependencies);
+            if (!prev.load(incr_bin)) {
+                if (prev.build_hash() != 0 &&
+                    prev.build_hash() != tml::query::compiler_build_hash()) {
+                    // Written by another compiler build: the compiler ignores it too.
+                    std::cout << "  [incr] " << incr_bin.filename().string()
+                              << ": written by another compiler build, skipped\n";
+                } else {
+                    std::cerr << "  [incr] cannot read " << incr_bin.string()
+                              << " (corrupt or unreadable); not touched\n";
+                    incr_load_failed = true;
+                }
+                continue;
+            }
+            int dropped = 0;
+            std::vector<fs::path> ir_files; // sidecars of the dropped entries
+            tml::query::IncrCacheWriter writer;
+            for (const auto& [key, entry] : prev.entries()) {
+                if (normalize_path(query_key_file_path(key)) == target) {
+                    // Drop this entry; its IR sidecars go after the rewrite succeeded.
+                    auto base = tml::query::get_ir_cache_filename(key);
+                    for (const char* suffix : {".ll", ".libs", ".search_paths"}) {
+                        ir_files.push_back(incr_dir / "ir" / (base + suffix));
+                    }
+                    ++dropped;
+                } else {
+                    // Keep: re-record verbatim into the rewritten cache.
+                    writer.record(key, entry.input_fingerprint, entry.output_fingerprint,
+                                  entry.dependencies);
+                }
+            }
+            if (dropped > 0) {
+                if (!writer.write(incr_bin, prev.options_hash())) {
+                    std::cerr << "  [incr] cannot rewrite " << incr_bin.string()
+                              << "; nothing removed from it\n";
+                    incr_load_failed = true;
+                    continue;
+                }
+                for (const auto& irf : ir_files) {
+                    std::error_code ec;
+                    if (fs::exists(irf, ec) && fs::remove(irf, ec)) {
+                        ++removed_ir;
                     }
                 }
-                if (removed_incr > 0) {
-                    writer.write(incr_bin, prev.options_hash());
-                    std::cout << "  [incr] dropped " << removed_incr << " entr"
-                              << (removed_incr == 1 ? "y" : "ies") << ", " << removed_ir
-                              << " ir file(s)\n";
-                }
+                removed_incr += dropped;
+                std::cout << "  [incr] " << incr_bin.filename().string() << ": dropped " << dropped
+                          << " entr" << (dropped == 1 ? "y" : "ies") << "\n";
             }
         }
 
@@ -765,7 +814,7 @@ int run_cache_invalidate(const std::vector<std::string>& files, bool /*verbose*/
               << " file(s).\n";
     std::cout << "Note: run/ and obj_cache/ are content-addressed and self-healing; "
                  "use 'cache clean --all' to reclaim their space.\n";
-    return 0;
+    return incr_load_failed ? 1 : 0;
 }
 
 int run_cache_clear_meta() {
@@ -854,6 +903,13 @@ int run_cache(int argc, char* argv[]) {
         } else if (!arg.starts_with("-")) {
             // Collect file arguments for invalidate command
             files.push_back(arg);
+        } else if (!is_global_option(arg)) {
+            // Not handled above and not read before the command started.
+            std::cerr << "error: "
+                      << unexpected_argument_message(
+                             "cache", arg, "Run 'tml cache' without arguments to see the options.")
+                      << "\n";
+            return 1;
         }
     }
 

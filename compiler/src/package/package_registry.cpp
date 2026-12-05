@@ -27,27 +27,51 @@ PackageRegistry& PackageRegistry::instance() {
     return reg;
 }
 
-void PackageRegistry::reload() {
-    std::lock_guard<std::mutex> lock(load_mutex_);
+void PackageRegistry::reload_locked() {
     packages_.clear();
     workspace_root_.clear();
-    loaded_ = false;
+    load_error_.clear();
     load_impl();
     loaded_ = true;
 }
 
-void PackageRegistry::ensure_loaded() const {
+void PackageRegistry::reload() {
     std::lock_guard<std::mutex> lock(load_mutex_);
-    if (loaded_) {
-        return;
+    reload_locked();
+}
+
+std::string PackageRegistry::manifest_error() {
+    std::lock_guard<std::mutex> lock(load_mutex_);
+    if (!loaded_ || !load_error_.empty()) {
+        reload_locked();
     }
-    const_cast<PackageRegistry*>(this)->load_impl();
-    loaded_ = true;
+    // The caller reports it; the lazy path must not print it a second time.
+    reported_error_ = load_error_;
+    return load_error_;
+}
+
+std::unique_lock<std::mutex> PackageRegistry::lock_loaded() const {
+    std::unique_lock<std::mutex> lock(load_mutex_);
+    // While an error is recorded the manifests are read again on every use, so a
+    // repaired file is picked up by a long-lived process and a broken one is never
+    // silent: the error is printed whenever it is new (callers that do not ask for
+    // manifest_error() would otherwise see an empty registry without a word).
+    if (!loaded_ || !load_error_.empty()) {
+        auto* self = const_cast<PackageRegistry*>(this);
+        self->reload_locked();
+        if (!load_error_.empty() && load_error_ != reported_error_) {
+            std::cerr << load_error_ << "\n";
+            self->reported_error_ = load_error_;
+        }
+    }
+    return lock;
 }
 
 // Find the nearest ancestor of `start` that contains a `tml.toml` with a
-// `[workspace]` section. Returns empty path on failure.
-static fs::path find_workspace_root(const fs::path& start) {
+// `[workspace]` section. Returns empty path when there is none. A manifest
+// that exists but cannot be opened is reported in `error` (formatted) and
+// ends the search.
+static fs::path find_workspace_root(const fs::path& start, std::string& error) {
     std::error_code ec;
     fs::path cur = fs::absolute(start, ec);
     if (ec) {
@@ -58,14 +82,16 @@ static fs::path find_workspace_root(const fs::path& start) {
         fs::path candidate = cur / "tml.toml";
         if (fs::exists(candidate, ec) && !ec) {
             std::ifstream in(candidate);
-            if (in) {
-                std::stringstream ss;
-                ss << in.rdbuf();
-                std::string content = ss.str();
-                // Cheap textual check before parsing: must contain [workspace]
-                if (content.find("[workspace]") != std::string::npos) {
-                    return cur;
-                }
+            if (!in) {
+                error = cli::ManifestError{candidate, 0, 0, "cannot open file"}.format();
+                return {};
+            }
+            std::stringstream ss;
+            ss << in.rdbuf();
+            std::string content = ss.str();
+            // Cheap textual check before parsing: must contain [workspace]
+            if (content.find("[workspace]") != std::string::npos) {
+                return cur;
             }
         }
 
@@ -79,13 +105,24 @@ static fs::path find_workspace_root(const fs::path& start) {
 }
 
 void PackageRegistry::load_impl() {
-    fs::path ws_root = find_workspace_root(fs::current_path());
+    std::error_code cwd_ec;
+    fs::path cwd = fs::current_path(cwd_ec);
+    if (cwd_ec) {
+        return; // no usable working directory: no workspace
+    }
+    fs::path ws_root = find_workspace_root(cwd, load_error_);
     if (ws_root.empty()) {
-        return; // no workspace — registry stays empty
+        return; // no workspace (or an unopenable manifest, see load_error_)
     }
     workspace_root_ = ws_root;
 
-    auto root_manifest = cli::Manifest::load(ws_root / "tml.toml");
+    auto root_result = cli::Manifest::read(ws_root / "tml.toml");
+    if (root_result.error) {
+        load_error_ = root_result.error->format();
+        workspace_root_.clear();
+        return;
+    }
+    auto& root_manifest = root_result.manifest;
     if (!root_manifest || !root_manifest->workspace.is_workspace()) {
         return;
     }
@@ -106,10 +143,16 @@ void PackageRegistry::load_impl() {
             continue;
         }
 
-        auto mem = cli::Manifest::load(member_manifest);
+        auto mem_result = cli::Manifest::read(member_manifest);
+        if (mem_result.error) {
+            load_error_ = mem_result.error->format();
+            packages_.clear();
+            workspace_root_.clear();
+            return;
+        }
+        auto& mem = mem_result.manifest;
         if (!mem) {
-            std::cerr << "[package] warning: failed to parse " << member_manifest.string() << "\n";
-            continue;
+            continue; // the file vanished between the exists() check and the read
         }
 
         if (mem->package.name.empty()) {
@@ -136,7 +179,7 @@ void PackageRegistry::load_impl() {
 
 std::optional<PackageLookup>
 PackageRegistry::lookup_for_module(const std::string& module_path) const {
-    ensure_loaded();
+    auto lock = lock_loaded(); // held while packages_ is read
     if (packages_.empty()) {
         return std::nullopt;
     }
@@ -161,7 +204,7 @@ bool PackageRegistry::is_package_module(const std::string& module_path) const {
 }
 
 const PackageInfo* PackageRegistry::get(const std::string& name) const {
-    ensure_loaded();
+    auto lock = lock_loaded(); // held while packages_ is read
     auto it = packages_.find(name);
     return (it == packages_.end()) ? nullptr : &it->second;
 }

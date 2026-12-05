@@ -140,11 +140,15 @@ static std::string to_forward_slashes(const fs::path& path) {
 }
 
 /// Quotes a command path if it contains spaces.
+///
+/// A command without a directory part that has a space (`zig cc`) is a program
+/// followed by its sub-command, not a path: it stays unquoted, otherwise the shell
+/// hands the whole text to the program as one argument.
 static std::string quote_command(const std::string& cmd) {
-    if (cmd.find(' ') != std::string::npos) {
-        return "\"" + cmd + "\"";
+    if (cmd.find(' ') == std::string::npos || cmd.find_first_of("/\\:") == std::string::npos) {
+        return cmd;
     }
-    return cmd;
+    return "\"" + cmd + "\"";
 }
 
 /// Check if LLVM backend is available for self-contained compilation

@@ -100,7 +100,12 @@ std::optional<fs::path> build_dependency(const fs::path& source_dir, const fs::p
     }
 
     // Load manifest
-    auto manifest = Manifest::load(manifest_path);
+    auto manifest_result = Manifest::read(manifest_path);
+    if (manifest_result.error) {
+        std::cerr << manifest_result.error->format() << "\n";
+        return std::nullopt;
+    }
+    auto& manifest = manifest_result.manifest;
     if (!manifest) {
         return std::nullopt;
     }
@@ -206,9 +211,14 @@ DependencyResolver::resolve_path_dependency(const Dependency& dep, const fs::pat
     }
 
     // Load manifest
-    auto manifest = Manifest::load(manifest_path);
+    auto manifest_result = Manifest::read(manifest_path);
+    if (manifest_result.error) {
+        set_error(manifest_result.error->format());
+        return std::nullopt;
+    }
+    auto& manifest = manifest_result.manifest;
     if (!manifest) {
-        set_error("Failed to parse tml.toml in: " + dep_path.string());
+        set_error("No tml.toml found in: " + dep_path.string());
         return std::nullopt;
     }
 
@@ -566,7 +576,12 @@ DependencyResolutionResult DependencyResolver::resolve(const Manifest& manifest,
 
         // Queue transitive dependencies
         if (resolved->is_path_dependency && fs::exists(resolved->source_path / "tml.toml")) {
-            auto dep_manifest = Manifest::load(resolved->source_path / "tml.toml");
+            auto dep_result = Manifest::read(resolved->source_path / "tml.toml");
+            if (dep_result.error) {
+                result.error_message = dep_result.error->format();
+                return result;
+            }
+            auto& dep_manifest = dep_result.manifest;
             if (dep_manifest) {
                 for (const auto& [name, trans_dep] : dep_manifest->dependencies) {
                     if (!visited_.count(name)) {

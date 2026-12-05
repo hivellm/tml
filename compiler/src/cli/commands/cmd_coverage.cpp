@@ -328,9 +328,14 @@ int run_coverage(int argc, char* argv[], bool verbose) {
         return 1;
     }
 
-    auto manifest = Manifest::load(manifest_path);
+    auto manifest_result = Manifest::read(manifest_path);
+    if (manifest_result.error) {
+        std::cerr << manifest_result.error->format() << "\n";
+        return 1;
+    }
+    auto& manifest = manifest_result.manifest;
     if (!manifest) {
-        std::cerr << cv::red << "Error: " << cv::reset << "Failed to parse " << manifest_path
+        std::cerr << cv::red << "Error: " << cv::reset << "No tml.toml found at " << manifest_path
                   << "\n";
         return 1;
     }
