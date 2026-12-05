@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-05T19-14-10-no-test-goes-through-tml-build-its-default-path-broke-for-eight-months-unseen",
+  "title": "No test goes through `tml build`: its default path broke for eight months unseen",
+  "content": "Test files are compiled by `tml test`, never by `tml build`. Three things exist only on the `tml build` path: the split of a module with two or more functions into code-generation units (taken unless `--no-cache` is given), the link of library output, and the header writer. From 2026-04-17 to v0.3.94 every default `tml build` of a program with two or more functions failed with K001 `use of undefined metadata '!1'` (G-182), and library builds were linked as executables (G-162); no test noticed. The shell test that would have, `compiler/tests/cli/test_out_dir.sh`, pointed at a folder that no longer existed, and nothing runs the shell tests. Triage for a failure of `tml build`: run it again with `--no-cache` (one module, no units) and with `tml run` (never splits); if both pass, the defect is in the per-unit generator or in the link step, not in the program. After a change to the MIR generator or to `compiler/src/cli/builder/build.cpp`, run `bash compiler/tests/cli/default_parser.sh` and `bash compiler/tests/cli/test_out_dir.sh` by hand from the repository root.",
+  "source": "manual",
+  "relatedTask": "phase0x_build-and-run-use-the-compiler-parser",
+  "tags": [
+    "cli",
+    "tml-build",
+    "codegen-units",
+    "test-coverage",
+    "triage"
+  ],
+  "createdAt": "2026-12-05T19:14:10.035Z",
+  "occurrences": 1,
+  "lastSeenAt": "2026-12-05T19:14:10.035Z"
+}
