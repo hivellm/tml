@@ -572,3 +572,7 @@ land the minimal `heap_decl_var_repro.test.tml` fixture and confirm it
 crashes on a clean checkout. Item 2.1 (`emit-ir` on the fixture) is
 where the actual codegen bug becomes visible.
 
+### Files modified this session (uncommitted)
+- `compiler-tml/src/cc/parser.tml` — dangling-Str fix (~25 sites).
+- `.rulebook/tasks/phase0x_heap-decl-codegen-crash/` — new follow-up.
+

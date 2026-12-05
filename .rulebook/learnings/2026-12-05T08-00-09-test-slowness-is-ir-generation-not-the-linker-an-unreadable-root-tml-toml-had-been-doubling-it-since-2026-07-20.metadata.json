@@ -1,0 +1,18 @@
+{
+  "id": "2026-12-05T08-00-09-test-slowness-is-ir-generation-not-the-linker-an-unreadable-root-tml-toml-had-been-doubling-it-since-2026-07-20",
+  "title": "Test slowness is IR generation, not the linker; an unreadable root tml.toml had been doubling it since 2026-07-20",
+  "content": "Measured 2026-12-05 (debug build, v0.3.90). Full record: docs/analysis/general-review-2026-12/ (files 01, 02, 05, 06) and llm-council/bench/2026-12-05-e1-results.md.\n\nWHERE THE TIME GOES: one link 0.10-0.42 s; LLVM IR->object 0.09-0.21 s per file; running a test executable 0.014 s. 70-95% of a cold run is the compiler generating LLVM IR text, and it regenerates library code for every test file (98% of a tiny test's IR is library code). Fixed cost per call about 2.3 s (1.45 s is a CRC of the 71 MB compiler DLL plus tests.json). Unchanged reruns take 2-3.5 s; any change to the compiler makes every test cold; editing one assertion costs the cold price of that file.\n\nMANIFEST DEFECT: SimpleTomlParser::skip_comment() in compiler/src/cli/builder/build_config.cpp gave up on two comment lines in a row between settings (three right after a section title), silently. A five-line comment added to the root tml.toml on 2026-07-20 therefore disabled workspace discovery: the library was re-read dozens of times per test file and runs of 32+ files failed (core/str 2 of 33). Moving the comment (experiment E1, no rebuild) gave: tiny test 12.6 -> 8.0 s, std/json suite 108 -> 59 s, core/str 33 of 33. A repair of the reader plus 15 unit tests (compiler/tests/cli/manifest_parser_test.cpp) sat UNCOMMITTED in the working tree on 2026-12-05, waiting for the owner; check git before assuming either state. A manifest that cannot be read is still silent.\n\nTRAPS: (1) `tml test` ignores options it does not know: `tml test --help` starts the FULL run and wipes obj_cache. Check parse_args in compiler/src/cli/commands/cmd_test.cpp before using any flag. (2) The batch mode (\"stdlib fast-path\", on from 32 files) was SLOWER than off on a 33-file suite once it worked (81 s vs 53 s); every model had predicted the opposite. Do not tune its threshold from one suite. (3) The compiler's C++ unit tests (86 files) do not configure or compile since March 2026, and the pre-push hook skips them while reporting success. (4) All timings taken between 2026-07-20 and the repair are 1.4-1.8x inflated by the manifest defect.\n\nDECISION OF THE COUNCIL (cycle 1, llm-council/active_judge/docs/02-test-loop-decision.md): repair the native test loop first; a VM or interpreter is rejected as a test-speed measure for now (second implementation of the language, and tests would stop exercising the generator that builds user executables). Next gains in order: measure the optimised compiler incl. build time; profile the remaining ~8 s per tiny file; persist library artifacts across files/processes.",
+  "source": "manual",
+  "tags": [
+    "analysis:general-review-2026-12",
+    "testing",
+    "performance",
+    "manifest",
+    "tml-toml",
+    "linker",
+    "era0"
+  ],
+  "createdAt": "2026-12-05T08:00:09.023Z",
+  "occurrences": 1,
+  "lastSeenAt": "2026-12-05T08:00:09.023Z"
+}

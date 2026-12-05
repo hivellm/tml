@@ -163,6 +163,19 @@ Next active task: phase24b_cc-typedef-name-resolution Phase 3
 ## Session History
 
 <!-- PLANS:HISTORY:START -->
+### 2026-12-05
+2026-12-05 — General review + first LLM council cycle (branch fix/era0-stabilization, HEAD 95994ff3, v0.3.90). NOTHING COMMITTED.
+
+Done:
+- General review written in docs/analysis/general-review-2026-12/ (7 files, findings G-001..G-115): where test time goes, linker-free options, premise then and now, habits of earlier AI-driven work, the tml.toml reader defect, the C++ unit tests that do not build, the active code generator and struct layout.
+- LLM council structure adopted by the owner's order as the method for long decisions: llm-council/ (manual README.md, owner-facing STATUS.md). Cycle 1 ran 40 judge steps and was closed by the judge.
+- Finding: since 2026-07-20 the compiler could not read the root tml.toml (comment lines stopped its reader, silently), so the library was re-read per test file and runs of 32+ files failed. Reader repaired in the WORKING TREE, uncommitted: compiler/src/cli/builder/build_config.cpp, compiler/CMakeLists.txt, compiler/tests/cli/manifest_parser_test.cpp (15 tests). The debug compiler was rebuilt; rollback archives are in .sandbox/ (r007_prefix_bin.tar, r007_prefix_cache.tar).
+- Council decision on tests (llm-council/active_judge/docs/02-test-loop-decision.md): repair the native test loop first; a VM or interpreter is rejected as a test-speed measure for now.
+
+Waiting for the owner (never treat as approved): the 18 rows in the table of llm-council/STATUS.md, among them committing the reader repair (needs the CHANGELOG version step), correcting the README's "everything is implemented" claim, and opening Cycle 2.
+
+Next step when the owner says so: Cycle 2, a one-hour check of whether the duplicated struct-layout logic gives a wrong result (llm-council/active_judge/docs/03-next-cycle-plan.md). The uncommitted phase0f decorator work that was already in the tree was not touched.
+
 ### 2026-07-19
 phase26g_collection-mutator-mut-this COMPLETED + ARCHIVED (v0.3.82, commits f055e9b1 + 7e55d160). User decision #13: Rust-style mut this. Delivered: List/HashMap/Buffer mutators flipped (36 signatures; BTreeMap/Deque/HashSet-family already mut this). KEY MEASUREMENT: no call-site cascade — owned `let` bindings may call `mut this` methods in this compiler (binding-level `var` enforcement is NOT in the type checker; recorded as future decision in v0.3.82 notes). Borrow-checker completion: recv_is_mut_this was computed-and-discarded in the phase26e wiring — now a mut this call takes a transient unique borrow conflicting with live interior refs (B009); phantom-borrow false positive fixed (inline-consumed refs); Maybe[ref V] propagates through when Just(r) arms AND let-else (LetElseStmt was entirely unvisited by the borrow checker before — now checked). get_ref-then-mutate is a B009 compile error on ALL FOUR collections. borrow_interior_ref.sh 6/6, zero new borrow errors in sweep, determinism 28/28. known-failures.txt: added std/text/text_search_transform K001 (proven pre-existing phase27a Class 2, path-sensitive — emit-ir valid, test-compile codegen_unit trips), removed 3 stale std/collections lines (fixed at d39333dd). ERA-0 arc this session: phase26c (v0.3.80) + phase26e (v0.3.81) + phase26g (v0.3.82) all complete. NEXT pending: phase27a (formally open; Class 2 partially landed at HEAD; Classes 1/3/4/5/6 remain per its spec), phase27b/c, phase44a (dispatcher false-pass), phase28a UzDB soak.
 
@@ -377,9 +390,5 @@ regression tests pass because their synthetic types differ from the
 Filed as `phase0x_heap-decl-codegen-crash` with bisect plan and
 Rust-as-Reference IR methodology. This is the actual blocker for
 phase24 Phase 4.
-
-### Files modified this session (uncommitted)
-- `compiler-tml/src/cc/parser.tml` — dangling-Str fix (~25 sites).
-- `.rulebook/tasks/phase0x_heap-decl-codegen-crash/` — new follow-up.
 
 <!-- PLANS:HISTORY:END -->
