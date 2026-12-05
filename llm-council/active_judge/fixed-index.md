@@ -10,6 +10,10 @@ Facts gathered for this cycle (start here):
 - docs/analysis/general-review-2026-12/06-cpp-unit-tests-do-not-build.md — the compiler's C++ unit tests cannot be configured or compiled, and the hook skips them silently (G-100..G-102)
 - docs/analysis/general-review-2026-12/07-active-generator-and-layout-authority.md — the read-only inspection for Question B: the per-file choice of code generator, one struct's layout followed through five places, contracts partly implemented, two specified features that exist only as reserved words, what `lowlevel` restricts, where classes are used (G-110..G-115); files 03 and 04 carry corrections dated 2026-12-05
 - docs/analysis/general-review-2026-12/08-stable-core-compiled-once.md — written after cycle 1, by voice B alone: the owner's purpose behind the VM idea (a stable core that is not recompiled at every run), what is already shared and what is not, four forms of such a core, the boundary problems common to all of them, and an order of work for after the repairs (G-120..G-125); no new measurement
+- docs/analysis/general-review-2026-12/09-full-run-baseline-2026-12-05.md — written after cycle 1, by voice B alone: the first full test run recorded file by file, on v0.3.92 (2086 files, 374 do not pass), the signatures of the failures, the integer-literal width regression of v0.3.90, the run-to-run variation of run-time results, the check of the `@repr` change on `std/db`, and the default path of `tml build` and `tml run` that no test takes (G-130..G-142)
+- docs/analysis/general-review-2026-12/10-full-run-file-list-2026-12-05.md — the 374 files of that run, one by one, grouped by signature
+- docs/specs/25-DECORATORS.md — the decorator specification; section 8.2 says what `@repr`, `@packed` and `@flags` do since v0.3.92 and lists the known gaps (8.2.6)
+- .rulebook/tasks/phase0v_enum-and-struct-layout-leftovers/tasks.md — layout defects recorded while v0.3.92 was written and not fixed (explicit discriminants, `@flags` of an imported module, `align_of`, `size_of` on the MIR path, and others)
 - llm-council/bench/2026-12-05-e1-results.md — complete record of experiment E1 (16 cold runs, commands, hashes, gates, scored predictions, restoration)
 - llm-council/bench/2026-12-05-voice-b-predictions.md — voice B's predictions, recorded before each measurement, with outcomes (E1 and the parser repair)
 - llm-council/active_judge/queue/007-reply.md — the parser repair: gates, changed files, build identity, measurements, deviations
@@ -39,11 +43,11 @@ Code entry points (large files; a read shows only the first 24,000 characters, s
 - compiler/src/query/query_core.cpp — the AST/MIR gate
 - compiler/runtime/core/essential.c — panic, watchdog, crash capture
 
-Cycle 1 (closed 2026-12-05; the owner has not answered its recommendations):
+Cycle 1 (closed 2026-12-05; the owner's answers are in 00-compiled.md):
 - llm-council/active_judge/docs/02-test-loop-decision.md — the decision on the test loop
-- llm-council/active_judge/docs/03-next-cycle-plan.md — the plan for Cycle 2, the layout check
-- llm-council/active_judge/docs/owner-pending-*.md — eleven recommendations waiting for the owner (listed in 00-compiled.md)
-- llm-council/STATUS.md — the whole cycle in plain language, with the table of pending decisions
+- llm-council/active_judge/docs/03-next-cycle-plan.md — the plan for Cycle 2, the layout check (the open cycle)
+- llm-council/active_judge/docs/owner-pending-*.md — eleven recommendations; the "keep" and "defer" ones stand as written
+- llm-council/STATUS.md — both cycles in plain language, with the table of decisions
 
 Method:
 - llm-council/README.md — how this structure works, with the lessons of Cycle 1

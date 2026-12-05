@@ -285,17 +285,97 @@ State when the cycle closed, before the owner's answer:
 
 ### Limits of the measurements
 
-- The speed figures come from E1, which moved the comment lines. No timing was
-  taken with the repaired reader itself.
+- The speed figures come from E1, which moved the comment lines. With the
+  repaired reader itself one timing was taken afterwards: `core/str` (33
+  files, batch mode, every cache cold) in 72 s, 35 s of it the one-time
+  capture of the library state.
 - The two suite rows and the JSON row are single pairs of runs. Nothing here
   supports a figure for the full run.
 - Every figure in file 01 was measured before E1, in the degraded state: those
   times are 1.4 to 1.8 times what the same runs take with the manifest
   readable.
 
-## Proposed Cycle 2 — does the duplicated layout logic give a wrong result?
+## After Cycle 1 — the follow-up branch (2026-12-05)
 
-Not opened. Plan: `llm-council/active_judge/docs/03-next-cycle-plan.md`.
+Branch `fix/review-2026-12-followups`. Not pushed.
+
+**Done.**
+
+- The decorator task that was open in the tree is finished and committed as
+  v0.3.92, on this branch and not on `main`. `@inline(never)` now prevents
+  inlining instead of forcing it; `@repr(U8)` and `@repr(U16)` now make the
+  tag of an enum smaller; `@packed` works on generic structs and on structs
+  of another module.
+- The README and the specification pages now say what is implemented, partial
+  or planned (row 7).
+- The full test suite was run once and recorded file by file: files 09 and 10
+  of the review.
+
+**What the full run showed** (75 minutes, 2086 test files).
+
+- 1711 pass, 374 do not.
+- 95 of the 374 are not the compiler or its libraries. 68 belong to the
+  self-hosted compiler, which was set aside in July and is still picked up by
+  the test run. The rest are side packages and one tool that nothing keeps
+  working.
+- In the compiler and its libraries, 279 of 1985 files do not pass: 126 do
+  not compile, 153 compile and then crash, run out of time or fail a check.
+- The largest single cause among the files that do not compile came with
+  v0.3.90 in July: a number written without a type is taken as 64 bits where
+  32 are expected. 37 files. It is a regression, and its repair is the first
+  of the three changes below.
+- Two thirds of the files that fail while running crash, most of them with
+  memory errors. They cluster in a dozen areas of the library, among them the
+  tensor modules, protobuf, HTTP and the database layer.
+- The same tests do not give the same result twice. One suite of 33 files,
+  run four times with nothing changed, gave 10, 12, 7 and 7 failing files. A
+  single run is a sample: a file that newly fails while running is run again
+  before it is called a regression.
+- The list of known failures kept in the repository describes 24 of the 374
+  files, and nothing reads it.
+
+**A defect found on the way.** `tml build` and `tml run` do not read a
+program the way the tests do. By default they hand the reading to a separate
+program that belongs to the self-hosted compiler set aside in July; the copy
+on this machine dates from May and nothing rebuilds it. With it, a program
+whose import is written in the most common form does not build (14 tries of
+14). The tests never take this path, which is why nothing showed it. Filed as
+task `phase0x`.
+
+**Being repaired now.** Three changes are written and are being compiled
+together for the first time. Nothing of them is committed yet.
+
+- The 64-bit against 32-bit number defect (task `phase0w`).
+- `tml test` and the other commands refuse an option they do not know (row 3,
+  task `phase0p`).
+- A `tml.toml` that cannot be read is an error with a message (row 2, task
+  `phase0o`).
+
+**New decisions for the owner.** Voice B's recommendations only: no other
+voice has seen them, and none of them is a task unless the row says so.
+
+| # | Decision | Voice B recommends | Where |
+|---|---|---|---|
+| 19 | `tml build` and `tml run` read programs with the compiler's own reader by default, as the tests do | Yes. A change of three lines in its own commit, easy to undo; the other reader stays available by option. Voice B applies it after the three repairs unless the owner says no | file 09, G-138; task `phase0x` |
+| 20 | Whole numbers of different sizes mixed without a conversion (a 64-bit value where a 32-bit one is expected) | Today the compiler accepts it without a word. Whether to refuse it changes which programs are accepted, so it goes to the council first. Not urgent | file 09, G-133 |
+| 21 | Enum values written by hand (`A = 5`) have no effect outside `@flags` | Implement them or refuse them with an error. Today they are accepted and ignored | task `phase0v`, item 1.2 |
+| 22 | The list of known failures | Retire it and use the per-file record of the full run, or rebuild it from that record | file 09, G-135 |
+| 23 | What the default test run covers | Leave out the self-hosted compiler's tests and the tests that need the network or libraries that are not installed. Decide what to do with the side packages: 95 of their 101 test files fail | file 09, G-131, G-132, G-140 |
+
+**What voice B got wrong after the cycle.**
+
+- Told the owner that, of the 279 files, 112 do not compile and 167 fail
+  while running. Those figures mixed two counts. The split is 126 and 153.
+- Told the owner that the `@repr` change of v0.3.92 was not the cause of the
+  failures in the database tests, from one comparison. Three more runs showed
+  that the results move more between two identical runs than between the two
+  cases compared. What holds: the failures are there without the change.
+  What does not: that the change adds none.
+
+## Cycle 2 — does the duplicated layout logic give a wrong result?
+
+**Opened on 2026-12-05 at 08:55.** Plan:
+`llm-council/active_judge/docs/03-next-cycle-plan.md`.
 
 - The voices propose the smallest check that can tell the two answers apart
   and record their predictions first.
@@ -305,6 +385,11 @@ Not opened. Plan: `llm-council/active_judge/docs/03-next-cycle-plan.md`.
   fix), agreement within what was tested, or the exact reason the check could
   not run.
 - It decides nothing about architecture. Row 10 stays with the owner.
+- What the full run adds to the plan: each case is run three times; the
+  checks avoid the number defect and the `tml build` path described above, so
+  that a check does not fail for a reason that has nothing to do with layout.
+- The compiler is shared with the repairs above. The check itself runs when
+  the compiler is free, and its report says exactly which build it used.
 
 ## Log
 
@@ -329,3 +414,14 @@ Not opened. Plan: `llm-council/active_judge/docs/03-next-cycle-plan.md`.
 | 2026-12-05 | outage | 04:43: the local model gateway stopped and the loop crashed. Gateway started again from this session at 04:45; the loop resumed where it was. |
 | 2026-12-05 | rename | 04:46: this folder got its present name by the owner's order; every path and title rewritten. |
 | 2026-12-05 | judge steps 32-40 | Five more documents for the owner and the plan for Cycle 2. Judge closed the cycle at 04:51. |
+| 2026-12-05 | owner | The owner answered the report: commit, merge into `main` by pull request, then a new branch with one task per recommendation. Items marked "keep or postpone" get no task. |
+| 2026-12-05 | commits | Review and council records committed (`cd5a6eca`, `7e0f92ba`, `22dfdd4c`). Repair committed as v0.3.91 (`8e0cef95`) after a build and one cold run of `core/str` in batch mode with the repaired reader: 33 of 33 in 72 s. |
+| 2026-12-05 | owner | The owner explained the purpose behind the VM idea: a stable core that is compiled once. Written up as file 08 (G-120 to G-125), committed as `eba48d9c`. |
+| 2026-12-05 | push | The pre-push check refused the push twice: once because an agent was rebuilding the compiler, once because of an intermittent compiler defect known since July (task `phase27c_module-path-flaky-corruption`). One compile in ten of a probe failed with emptied segments in the path of an imported module; thirty runs without a compile all passed. The third push passed. |
+| 2026-12-05 | merge | Pull request 4 merged into `main` at 09:02 UTC (`9b3ddfa9`). The full test run was not done before the merge; it is the first step on the follow-up branch. |
+| 2026-12-05 | tasks | Branch `fix/review-2026-12-followups`. Seven tasks filed (`phase0o` to `phase0u`, commit `13905c4f`): manifest errors, strict options of `tml test`, C++ tests run automatically, README and specification claims, measure the optimised compiler, profile IR generation, and the stable core as a candidate that waits for the owner. |
+| 2026-12-05 | v0.3.92 | The decorator task finished and committed on the follow-up branch (`8177baee`). README and specification claims corrected (`8601c97d`). |
+| 2026-12-05 | full run | 06:58 to 08:13: the whole suite on v0.3.92, recorded file by file (files 09 and 10 of the review, commit `879e62d7`). 2086 files, 1711 pass, 374 do not. One suite repeated three times to see how much the results move. |
+| 2026-12-05 | findings | From the run: a July regression in the size given to untyped numbers (37 files, task `phase0w`); results that change between identical runs; `tml build` and `tml run` reading programs through a stale side program (task `phase0x`). Two statements voice B had made to the owner corrected. |
+| 2026-12-05 | repairs | Three changes written by agents and read by independent reviewers, compiled together for the first time from 08:50. |
+| 2026-12-05 | cycle 2 | Opened by voice B at 08:55, on the owner's approval of row 18. |

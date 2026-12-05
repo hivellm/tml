@@ -92,8 +92,8 @@ After every pause, Claude updates `llm-council/STATUS.md`, the plain-language do
 
 1. Write the facts first. The dossier for a question lives under `docs/analysis/<slug>/` (numbered files, findings with evidence), following the repository's analysis convention.
 2. Point the judge to it in `active_judge/fixed-index.md`.
-3. Put the question, the expected product and the completion criterion in the "Current cycle" section of `active_judge/docs/00-compiled.md`.
-4. Launch the loop.
+3. Put the question, the expected product and the completion criterion in the "Current cycle" section of `active_judge/docs/00-compiled.md`, and bring the rest of that document up to date: it is the only thing the judge reads at every step.
+4. Launch the loop with `--new-cycle` the first time. The option resets the brake counter, which the closed cycle may have left at its limit, and tells the judge that a new cycle is open. Later runs of the same cycle do not take it.
 
 When a cycle closes, its decisions go where the project already keeps decisions: an ADR in `docs/adr/` or a rulebook decision, and tasks in the rulebook when work follows.
 

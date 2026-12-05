@@ -316,12 +316,26 @@ def main():
     ap.add_argument("--model", default="cx/gpt-6-astra")
     ap.add_argument("--max-steps", type=int, default=40)
     ap.add_argument("--max-calls", type=int, default=80)
+    ap.add_argument("--new-cycle", action="store_true",
+                    help="first run of a new cycle: reset the brake and compilation counters (Claude has just "
+                         "rewritten the 'Current cycle' section of docs/00-compiled.md)")
     a = ap.parse_args()
     for d in (QUEUE, OUTPUTS, DOCS):
         d.mkdir(exist_ok=True)
     rules = (HERE / "rules.md").read_text(encoding="utf-8")
     state = json.loads(STATE.read_text(encoding="utf-8"))
     state.update({"run_steps": 0, "run_calls": 0, "max_steps": a.max_steps, "max_calls": a.max_calls})
+    if a.new_cycle:
+        # The brake counts steps without an experiment inside one cycle. Left at its limit by the cycle that
+        # closed, it would refuse the first consultation of the next one.
+        if state.get("waiting"):
+            print("refused: --new-cycle while a request waits for", state["waiting"]["reply"])
+            sys.exit(1)
+        state.update({"steps_without_experiment": 0, "steps_since_compilation": 0,
+                      "last_result": "A new cycle was opened by voice B. Its question, expected product and completion "
+                                     "criterion are in the 'Current cycle' section of docs/00-compiled.md, compiled "
+                                     "again for this opening. Start at step 1 of the standard cycle."})
+        journal(f"## {now()}: new cycle opened (brake and compilation counters reset)")
     if state.get("waiting"):
         reply = ROOT / state["waiting"]["reply"]
         if not reply.exists():

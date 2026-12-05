@@ -6,8 +6,9 @@ TML is a programming language and its compiler. The compiler is written in C++,
 emits LLVM IR as text and uses a vendored LLVM 23 to produce objects; the
 standard library is written in TML. Primary platform: Windows 11 x64. The
 project was designed and written almost entirely by AI models, in 2,116 commits
-between December 2025 and July 2026. It has been idle since 2026-07-23, at
-v0.3.90, in the middle of a stabilisation effort ("ERA 0").
+between December 2025 and July 2026. It was idle from 2026-07-23, at v0.3.90,
+in the middle of a stabilisation effort ("ERA 0"), until work resumed on
+2026-12-05. The current version is v0.3.92, on a follow-up branch.
 
 ## This council
 
