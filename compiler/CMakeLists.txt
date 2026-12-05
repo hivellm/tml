@@ -1998,6 +1998,17 @@ if(TML_BUILD_TESTS)
         GIT_REPOSITORY https://github.com/google/googletest.git
         GIT_TAG v1.14.0
     )
+    # GoogleTest v1.14.0 asks for the cxx_std_14 compile feature. The Zig CC
+    # toolchain file (cmake/toolchains/zig.cmake) presets CMAKE_CXX_COMPILE_FEATURES
+    # by hand with C++17 and newer only, which makes CMake reject that request at
+    # configure time. This variable is set at directory scope, so it holds for all
+    # of compiler/, not only the test targets. Under other toolchains the list
+    # already contains these features and the lines do nothing.
+    foreach(_tml_std_feature cxx_std_11 cxx_std_14)
+        if(NOT _tml_std_feature IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+            list(APPEND CMAKE_CXX_COMPILE_FEATURES ${_tml_std_feature})
+        endif()
+    endforeach()
     FetchContent_MakeAvailable(googletest)
 
     # Disable -Werror for GoogleTest (it has warnings we can't control)
@@ -2114,6 +2125,26 @@ if(TML_BUILD_TESTS)
     set_target_properties(serial_reader_test PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${TML_OUTPUT_DIR}/tests"
     )
+
+    # Manifest parser regression tests (tml.toml comment handling) as a small
+    # standalone GoogleTest binary: it builds in seconds and does not depend on
+    # the rest of tml_tests compiling.
+    add_executable(tml_manifest_tests
+        tests/cli/manifest_parser_test.cpp
+    )
+    # oldnames: GoogleTest uses seven POSIX-named C functions (read, write, close,
+    # dup, dup2, creat, fdopen). The Zig CC toolchain targets the MSVC ABI and links
+    # only libcmt, which exports them under underscore names (_read, ...); the
+    # oldnames library supplies the unprefixed names, otherwise the link fails.
+    target_link_libraries(tml_manifest_tests PRIVATE
+        tml_cli
+        GTest::gtest_main
+        $<$<BOOL:${TML_USE_ZIG_CC}>:oldnames>
+    )
+    set_target_properties(tml_manifest_tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${TML_OUTPUT_DIR}/tests"
+    )
+    gtest_discover_tests(tml_manifest_tests)
 endif()
 
 # =============================================================================

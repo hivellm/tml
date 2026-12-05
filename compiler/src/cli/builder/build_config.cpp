@@ -244,10 +244,15 @@ void SimpleTomlParser::skip_whitespace() {
 }
 
 void SimpleTomlParser::skip_comment() {
-    if (peek() == '#') {
+    // A comment runs to the end of its line. Consume every consecutive comment
+    // line and the whitespace between them: callers pair skip_whitespace() with
+    // skip_comment() and expect to land on the next token, however many comment
+    // lines precede it.
+    while (peek() == '#') {
         while (!is_eof() && peek() != '\n') {
             advance();
         }
+        skip_whitespace();
     }
 }
 
