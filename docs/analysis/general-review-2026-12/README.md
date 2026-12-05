@@ -5,7 +5,8 @@ whether a VM, interpreter or JIT "hybrid" is the answer; and what to watch for
 regarding the project's premise and the way earlier AI models built it.
 
 State reviewed: branch `fix/era0-stabilization` at `95994ff3`, v0.3.90, last
-commit 2026-07-23, with the uncommitted `phase0f` work in the tree.
+commit 2026-07-23, with the uncommitted `phase0f` work in the tree. Files 09
+and 10 describe a later state: v0.3.92, the tree at `92affeeb`.
 
 ## How to read this folder
 
@@ -24,6 +25,8 @@ re-verified) and INFERRED (a conclusion).
 | [06-cpp-unit-tests-do-not-build.md](06-cpp-unit-tests-do-not-build.md) | Do the compiler's own C++ unit tests still build and run? | G-100 to G-102 |
 | [07-active-generator-and-layout-authority.md](07-active-generator-and-layout-authority.md) | Which code generator is in use, who decides struct layout, and what exists of the features the premise refers to? | G-110 to G-115 |
 | [08-stable-core-compiled-once.md](08-stable-core-compiled-once.md) | The owner's purpose behind the VM idea: a stable core that is not recompiled all the time. What exists towards it, what stands in the way, and in which order to build it after the repairs? | G-120 to G-125 |
+| [09-full-run-baseline-2026-12-05.md](09-full-run-baseline-2026-12-05.md) | What does the whole test suite look like on v0.3.92, which files do not pass and with which signature, and what can one run tell? | G-130 to G-142 |
+| [10-full-run-file-list-2026-12-05.md](10-full-run-file-list-2026-12-05.md) | The 374 files that did not pass in that run, one by one, grouped by signature. | list for file 09 |
 
 The LLM council that weighs these facts is in `llm-council/` (method in
 `llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
@@ -94,6 +97,28 @@ summarised in `llm-council/STATUS.md`.
   boundary: generic code, linkage, layout, and knowing when the core is out of
   date. Recorded for after the repairs, with an order of work (file 08, G-120
   to G-125).
+
+**The whole suite, measured on v0.3.92 (files 09 and 10).**
+- One full run took 75 minutes: 2086 test files, 1711 pass, 374 do not
+  (G-130).
+- 95 of the 374 are outside the product: 68 in `compiler-tml`, taken out of
+  the workspace in July and still scanned, the rest in side packages and one
+  tool. In the compiler's own tests and the `core`, `std` and `test`
+  libraries, 279 of 1985 files do not pass: 126 do not compile, 153 compile
+  and then crash, time out or fail an assertion (G-131, G-132).
+- The largest single family among the files that do not compile is the
+  integer-literal width defect of v0.3.90: 37 files (G-133).
+- Two thirds of the run-time failures are crashes, most of them memory
+  errors, concentrated in a dozen suite groups (G-134).
+- Run-time results are not stable. The same 33-file suite, on the same
+  binary and sources, gave 10, 12, 7 and 7 failing files in four runs
+  (G-136).
+- The list of known failures kept in the repository covers 24 of the 374
+  files, and nothing reads it (G-135).
+- `tml build` and `tml run` use by default a parser the tests never use,
+  through an executable of the frozen `compiler-tml` that nothing rebuilds.
+  On this machine it fails on an import written without braces (G-138).
+- The build script reports success while its last step fails (G-141).
 
 **Premise.**
 - Three of the five founding pillars (stable IDs, effects and capabilities,
