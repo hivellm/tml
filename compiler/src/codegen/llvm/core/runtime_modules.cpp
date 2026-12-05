@@ -890,7 +890,8 @@ void LLVMIRGen::emit_module_pure_tml_functions(
                 type_defs_buffer_ << def << "\n";
                 simd_types_[struct_name] = {elem_type, lane_count};
             } else {
-                std::string def = type_name + " = type { ";
+                // @packed structs keep the <{ ... }> layout of their declaration.
+                std::string def = type_name + (struct_def.is_packed ? " = type <{ " : " = type { ");
                 bool first = true;
                 for (const auto& ft : field_types) {
                     if (!first)
@@ -898,7 +899,7 @@ void LLVMIRGen::emit_module_pure_tml_functions(
                     first = false;
                     def += ft;
                 }
-                def += " }";
+                def += struct_def.is_packed ? " }>" : " }";
                 type_defs_buffer_ << def << "\n";
             }
             struct_types_[struct_name] = type_name;
@@ -934,7 +935,8 @@ void LLVMIRGen::emit_module_pure_tml_functions(
                 type_defs_buffer_ << def << "\n";
                 simd_types_[struct_name] = {elem_type, lane_count};
             } else {
-                std::string def = type_name + " = type { ";
+                // @packed structs keep the <{ ... }> layout of their declaration.
+                std::string def = type_name + (struct_def.is_packed ? " = type <{ " : " = type { ");
                 bool first = true;
                 for (const auto& ft : field_types) {
                     if (!first)
@@ -942,7 +944,7 @@ void LLVMIRGen::emit_module_pure_tml_functions(
                     first = false;
                     def += ft;
                 }
-                def += " }";
+                def += struct_def.is_packed ? " }>" : " }";
                 type_defs_buffer_ << def << "\n";
             }
             struct_types_[struct_name] = type_name;

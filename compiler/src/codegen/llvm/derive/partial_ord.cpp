@@ -549,12 +549,16 @@ void LLVMIRGen::gen_derive_ord_enum(const parser::EnumDecl& e) {
                       << ", ptr %this, i32 0, i32 0\n";
     type_defs_buffer_ << "  %tag_other_ptr = getelementptr inbounds " << llvm_type
                       << ", ptr %other, i32 0, i32 0\n";
-    type_defs_buffer_ << "  %tag_this = load i32, ptr %tag_this_ptr\n";
-    type_defs_buffer_ << "  %tag_other = load i32, ptr %tag_other_ptr\n";
+    std::string tag_ty = enum_tag_llvm_type(type_name);
+    type_defs_buffer_ << "  %tag_this = load " << tag_ty << ", ptr %tag_this_ptr\n";
+    type_defs_buffer_ << "  %tag_other = load " << tag_ty << ", ptr %tag_other_ptr\n";
 
-    // Compare tags
-    type_defs_buffer_ << "  %is_less = icmp slt i32 %tag_this, %tag_other\n";
-    type_defs_buffer_ << "  %is_greater = icmp sgt i32 %tag_this, %tag_other\n";
+    // Compare tags (unsigned for @repr(U8/U16) tags)
+    const char* lt = enum_tag_is_unsigned(tag_ty) ? "ult" : "slt";
+    const char* gt = enum_tag_is_unsigned(tag_ty) ? "ugt" : "sgt";
+    type_defs_buffer_ << "  %is_less = icmp " << lt << " " << tag_ty << " %tag_this, %tag_other\n";
+    type_defs_buffer_ << "  %is_greater = icmp " << gt << " " << tag_ty
+                      << " %tag_this, %tag_other\n";
 
     type_defs_buffer_ << "  br i1 %is_less, label %ret_less, label %check_greater\n";
     type_defs_buffer_ << "ret_less:\n";
@@ -608,12 +612,16 @@ void LLVMIRGen::gen_derive_partial_ord_enum(const parser::EnumDecl& e) {
                       << ", ptr %this, i32 0, i32 0\n";
     type_defs_buffer_ << "  %tag_other_ptr = getelementptr inbounds " << llvm_type
                       << ", ptr %other, i32 0, i32 0\n";
-    type_defs_buffer_ << "  %tag_this = load i32, ptr %tag_this_ptr\n";
-    type_defs_buffer_ << "  %tag_other = load i32, ptr %tag_other_ptr\n";
+    std::string tag_ty = enum_tag_llvm_type(type_name);
+    type_defs_buffer_ << "  %tag_this = load " << tag_ty << ", ptr %tag_this_ptr\n";
+    type_defs_buffer_ << "  %tag_other = load " << tag_ty << ", ptr %tag_other_ptr\n";
 
-    // Compare tags
-    type_defs_buffer_ << "  %is_less = icmp slt i32 %tag_this, %tag_other\n";
-    type_defs_buffer_ << "  %is_greater = icmp sgt i32 %tag_this, %tag_other\n";
+    // Compare tags (unsigned for @repr(U8/U16) tags)
+    const char* lt = enum_tag_is_unsigned(tag_ty) ? "ult" : "slt";
+    const char* gt = enum_tag_is_unsigned(tag_ty) ? "ugt" : "sgt";
+    type_defs_buffer_ << "  %is_less = icmp " << lt << " " << tag_ty << " %tag_this, %tag_other\n";
+    type_defs_buffer_ << "  %is_greater = icmp " << gt << " " << tag_ty
+                      << " %tag_this, %tag_other\n";
 
     // Determine ordering value: 0=Less, 1=Equal, 2=Greater
     type_defs_buffer_ << "  %ord1 = select i1 %is_less, i32 0, i32 1\n";

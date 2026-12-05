@@ -284,12 +284,14 @@ void LLVMIRGen::gen_derive_display_enum(const parser::EnumDecl& e) {
     // Load tag
     type_defs_buffer_ << "  %tag_ptr = getelementptr inbounds " << llvm_type
                       << ", ptr %this, i32 0, i32 0\n";
-    type_defs_buffer_ << "  %tag = load i32, ptr %tag_ptr\n";
+    std::string tag_ty = enum_tag_llvm_type(type_name);
+    type_defs_buffer_ << "  %tag = load " << tag_ty << ", ptr %tag_ptr\n";
 
     // Switch on tag to get variant name
-    type_defs_buffer_ << "  switch i32 %tag, label %default [\n";
+    type_defs_buffer_ << "  switch " << tag_ty << " %tag, label %default [\n";
     for (size_t tag_value = 0; tag_value < e.variants.size(); ++tag_value) {
-        type_defs_buffer_ << "    i32 " << tag_value << ", label %variant_" << tag_value << "\n";
+        type_defs_buffer_ << "    " << tag_ty << " " << tag_value << ", label %variant_"
+                          << tag_value << "\n";
     }
     type_defs_buffer_ << "  ]\n\n";
 

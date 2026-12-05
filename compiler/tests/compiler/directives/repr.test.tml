@@ -7,6 +7,102 @@ enum Color {
     Blue,
 }
 
+@repr(U16)
+enum Opcode {
+    Nop,
+    Load,
+    Store,
+}
+
+// @repr(U8) enum carrying a payload — tag narrows, payload is unaffected.
+@repr(U8)
+enum Shape {
+    Circle(I64),
+    Square(I64),
+}
+
+// No @repr — must keep the default i32 discriminant.
+enum Plain {
+    A,
+    B,
+}
+
+// @repr(I64) widens the tag to 8 bytes.
+@repr(I64)
+enum Wide {
+    First,
+    Second,
+    Third,
+}
+
+// A payload whose drop is counted, carried by a @repr(U8) enum and, as a
+// control, by the same enum without @repr.
+type Counted {
+    counter_ptr: *Unit,
+}
+
+impl Drop for Counted {
+    func drop(mut this) {
+        let old: I32 = atomic_add(this.counter_ptr, 1)
+    }
+}
+
+@repr(U8)
+enum NarrowHolder {
+    Empty,
+    One(Counted),
+}
+
+enum PlainHolder {
+    Empty,
+    One(Counted),
+}
+
+// Derived behaviors read the narrowed tag.
+@repr(U8)
+@derive(PartialEq, PartialOrd, Hash, Debug)
+enum Level {
+    Low,
+    Mid,
+    High,
+}
+
+// Generic @repr enum — every instantiation keeps the narrowed tag.
+@repr(U8)
+enum Slot[T] {
+    Empty,
+    Full(T),
+}
+
+// @repr enum stored as a struct field next to a wider field.
+type Pixel {
+    color: Color,
+    x: I64,
+}
+
+func pair_code(a: Color, b: Color) -> I64 {
+    when (a, b) {
+        (Color::Red, Color::Blue) => 1,
+        (Color::Green, Color::Green) => 2,
+        (Color::Blue, _) => 3,
+        _ => 0,
+    }
+}
+
+func slot_value(s: Slot[I64]) -> I64 {
+    when s {
+        Slot::Empty => -1,
+        Slot::Full(v) => v,
+    }
+}
+
+func shape_val(s: Shape) -> I64 {
+    when s {
+        Shape::Circle(r) => r,
+        Shape::Square(w) => w * 2,
+    }
+}
+
 @test
 func test_repr_discriminant() -> I32 {
     let r = Color::Red
@@ -15,5 +111,186 @@ func test_repr_discriminant() -> I32 {
     assert_eq(r as I32, 0, "Red = 0")
     assert_eq(g as I32, 1, "Green = 1")
     assert_eq(b as I32, 2, "Blue = 2")
+    return 0
+}
+
+@test
+func test_repr_narrows_size() -> I32 {
+    // @repr(U8) shrinks a data-less enum from 4 bytes to 1; @repr(U16) to 2.
+    // A plain enum keeps the i32 default (4 bytes).
+    assert_eq(size_of[Color](), 1, "Color tag is i8")
+    assert_eq(size_of[Opcode](), 2, "Opcode tag is i16")
+    assert_eq(size_of[Plain](), 4, "Plain keeps i32 tag")
+    return 0
+}
+
+@test
+func test_repr_roundtrip_match() -> I32 {
+    // Construction + when-match round-trip at the narrowed tag width.
+    let c = Color::Blue
+    let code = when c {
+        Color::Red => 10,
+        Color::Green => 20,
+        Color::Blue => 30,
+    }
+    assert_eq(code, 30, "Blue matches after narrowing")
+    return 0
+}
+
+@test
+func test_repr_payload_unaffected() -> I32 {
+    // The narrowed tag must not corrupt an i64 payload.
+    assert_eq(shape_val(Shape::Circle(9)), 9, "circle payload")
+    assert_eq(shape_val(Shape::Square(7)), 14, "square payload")
+    return 0
+}
+
+@test
+func test_repr_tuple_pattern_unit_variants() -> I32 {
+    // Unit variants inside a tuple pattern compare the narrowed tag.
+    assert_eq(pair_code(Color::Red, Color::Blue), 1, "(Red, Blue)")
+    assert_eq(pair_code(Color::Green, Color::Green), 2, "(Green, Green)")
+    assert_eq(pair_code(Color::Blue, Color::Red), 3, "(Blue, _)")
+    assert_eq(pair_code(Color::Red, Color::Red), 0, "no arm matches")
+    return 0
+}
+
+@test
+func test_repr_generic_enum() -> I32 {
+    let empty: Slot[I64] = Slot::Empty
+    let full: Slot[I64] = Slot::Full(41)
+    assert_eq(slot_value(empty), -1, "Empty")
+    assert_eq(slot_value(full), 41, "Full payload")
+    return 0
+}
+
+@test
+func test_repr_in_maybe_and_struct_field() -> I32 {
+    let m: Maybe[Color] = Just(Color::Green)
+    let n: Maybe[Color] = Nothing
+    let from_m = when m {
+        Just(c) => c as I32,
+        Nothing => -1,
+    }
+    let from_n = when n {
+        Just(c) => c as I32,
+        Nothing => -1,
+    }
+    assert_eq(from_m, 1, "Just(Green)")
+    assert_eq(from_n, -1, "Nothing")
+
+    let p = Pixel { color: Color::Blue, x: 77 }
+    assert_eq(p.color as I32, 2, "field tag")
+    assert_eq(p.x, 77, "neighbour field intact")
+    let code = when p.color {
+        Color::Red => 10,
+        Color::Green => 20,
+        Color::Blue => 30,
+    }
+    assert_eq(code, 30, "match on field")
+    return 0
+}
+
+@test
+func test_repr_derive_eq_and_ord() -> I32 {
+    let low = Level::Low
+    let high = Level::High
+    let other_high = Level::High
+    assert(high.eq(ref other_high), "High == High")
+    assert(not low.eq(ref high), "Low != High")
+    assert(high == other_high, "== operator")
+    assert(low != high, "!= operator")
+
+    let Just(lt) = low.partial_cmp(ref high) else { return 1 }
+    assert(lt == Ordering::Less, "Low < High")
+    let Just(gt) = high.partial_cmp(ref low) else { return 1 }
+    assert(gt == Ordering::Greater, "High > Low")
+    let Just(eq) = high.partial_cmp(ref other_high) else { return 1 }
+    assert(eq == Ordering::Equal, "High == High")
+    return 0
+}
+
+@test
+func test_repr_derive_hash_and_debug() -> I32 {
+    let a = Level::Mid
+    let b = Level::Mid
+    let c = Level::High
+    assert_eq(a.hash(), b.hash(), "equal values hash equal")
+    assert(a.hash() != c.hash(), "different variants hash differently")
+    assert(a.debug_string().contains("Mid"), "debug names the variant")
+    assert(c.debug_string().contains("High"), "debug names the variant")
+    return 0
+}
+
+func circle_radius(s: Shape) -> I64 {
+    let Shape::Circle(r) = s else { return -1 }
+    return r
+}
+
+@test
+func test_repr_if_let_and_let_else() -> I32 {
+    // if-let compares the narrowed tag of a payload enum. The payload is matched
+    // with `_`: binding it goes through gen_if_let's payload path, which loads
+    // every payload as i64 and truncates it to i32 for any enum (not @repr
+    // specific; reported separately).
+    let s = Shape::Square(6)
+    var seen: I64 = 0
+    if let Shape::Square(_) = s {
+        seen = 6
+    }
+    assert_eq(seen, 6, "if-let matches the variant")
+    if let Shape::Circle(_) = s {
+        seen = 1000
+    }
+    assert_eq(seen, 6, "if-let skips another variant")
+
+    let c = Color::Green
+    var unit_hit: I64 = 0
+    if let Color::Green = c {
+        unit_hit = 1
+    }
+    if let Color::Blue = c {
+        unit_hit = 2
+    }
+    assert_eq(unit_hit, 1, "if-let on unit variants")
+
+    assert_eq(circle_radius(Shape::Circle(4)), 4, "let-else binds")
+    assert_eq(circle_radius(Shape::Square(4)), -1, "let-else takes the else branch")
+    return 0
+}
+
+@test
+func test_repr_i64_tag() -> I32 {
+    assert_eq(size_of[Wide](), 8, "Wide tag is i64")
+    assert_eq(Wide::Third as I64, 2, "Third = 2")
+    let code = when Wide::Second {
+        Wide::First => 10,
+        Wide::Second => 20,
+        Wide::Third => 30,
+    }
+    assert_eq(code, 20, "match at i64 width")
+    return 0
+}
+
+@test
+func test_repr_payload_enum_drop() -> I32 {
+    let counter: *Unit = alloc(4)
+    atomic_store(counter, 0)
+    {
+        let plain = PlainHolder::One(Counted { counter_ptr: counter })
+    }
+    let plain_drops: I32 = atomic_load(counter)
+    {
+        let narrow = NarrowHolder::One(Counted { counter_ptr: counter })
+    }
+    let total_drops: I32 = atomic_load(counter)
+    {
+        let empty = NarrowHolder::Empty
+    }
+    let after_empty: I32 = atomic_load(counter)
+    dealloc(counter)
+    assert_eq(plain_drops, 1, "plain enum drops its payload once")
+    assert_eq(total_drops - plain_drops, 1, "@repr(U8) enum drops its payload once")
+    assert_eq(after_empty, total_drops, "Empty variant drops nothing")
     return 0
 }

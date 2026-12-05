@@ -58,6 +58,20 @@ TML_MODULE("compiler")
 
 namespace tml::hir {
 
+// The attribute a decorator contributes to HirFunction::attributes. It is the
+// decorator name, except that @inline dispatches on its argument:
+// @inline(never) becomes "noinline" (the attribute every inliner and the MIR
+// codegen treat as "never inline"), while @inline / @inline(always) stay
+// "inline". The AST codegen applies the same rule (LLVMIRGen::is_inline_never).
+static std::string function_attribute_name(const parser::Decorator& decorator) {
+    if (decorator.name == "inline" && !decorator.args.empty() &&
+        decorator.args[0]->is<parser::IdentExpr>() &&
+        decorator.args[0]->as<parser::IdentExpr>().name == "never") {
+        return "noinline";
+    }
+    return decorator.name;
+}
+
 // ============================================================================
 // Parameter Extraction Helper
 // ============================================================================
@@ -300,7 +314,7 @@ auto HirBuilder::lower_function(const parser::FuncDecl& func) -> HirFunction {
 
     // Extract attributes and route decorators
     for (const auto& decorator : func.decorators) {
-        hir_func.attributes.push_back(decorator.name);
+        hir_func.attributes.push_back(function_attribute_name(decorator));
         // Extract HTTP route decorator metadata
         auto route_method = extract_route_method(decorator.name);
         if (route_method.has_value() && !decorator.args.empty()) {
@@ -720,7 +734,7 @@ auto HirBuilder::lower_class_to_impl(const parser::ClassDecl& class_decl) -> Hir
             hir_func.span = method.span;
 
             for (const auto& decorator : method.decorators) {
-                hir_func.attributes.push_back(decorator.name);
+                hir_func.attributes.push_back(function_attribute_name(decorator));
                 auto route_method = extract_route_method(decorator.name);
                 if (route_method.has_value() && !decorator.args.empty()) {
                     if (decorator.args[0]->is<parser::LiteralExpr>()) {

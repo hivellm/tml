@@ -543,6 +543,7 @@ void ModuleBinaryWriter::write_struct_def(const StructDef& def) {
     write_bool(def.is_interior_mutable);
     write_bool(def.is_union);
     write_bool(def.is_simd);
+    write_bool(def.is_packed);
 }
 
 void ModuleBinaryWriter::write_enum_def(const EnumDef& def) {
@@ -562,6 +563,8 @@ void ModuleBinaryWriter::write_enum_def(const EnumDef& def) {
             write_type(t);
         }
     }
+
+    write_string(def.repr_type);
 }
 
 void ModuleBinaryWriter::write_behavior_def(const BehaviorDef& def) {

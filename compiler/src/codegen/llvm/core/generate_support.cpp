@@ -619,8 +619,9 @@ auto LLVMIRGen::capture_library_state(const std::string& full_ir,
     state->struct_types = struct_types_;
     state->union_types = union_types_;
 
-    // Capture enum variants
+    // Capture enum variants and @repr tag widths
     state->enum_variants = enum_variants_;
+    state->enum_tag_types = enum_tag_type_;
 
     // Capture global constants
     for (const auto& [k, v] : global_constants_) {

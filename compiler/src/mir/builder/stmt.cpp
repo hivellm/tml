@@ -62,9 +62,13 @@ void MirBuilder::build_func_decl(const parser::FuncDecl& func) {
     mir_func.is_public = (func.vis == parser::Visibility::Public);
     mir_func.is_async = func.is_async;
 
-    // Extract decorator attributes (@inline, @noinline, etc.)
+    // Extract decorator attributes (@inline, @noinline, etc.). @inline(never)
+    // becomes "noinline", as in HirBuilder::lower_function.
     for (const auto& decorator : func.decorators) {
-        mir_func.attributes.push_back(decorator.name);
+        bool inline_never = decorator.name == "inline" && !decorator.args.empty() &&
+                            decorator.args[0]->is<parser::IdentExpr>() &&
+                            decorator.args[0]->as<parser::IdentExpr>().name == "never";
+        mir_func.attributes.push_back(inline_never ? "noinline" : decorator.name);
     }
 
     // Convert return type

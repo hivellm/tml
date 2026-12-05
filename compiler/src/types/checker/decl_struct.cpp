@@ -736,6 +736,19 @@ void TypeChecker::register_enum_decl(const parser::EnumDecl& decl) {
         }
     }
 
+    // The tag of a @repr enum is the variant index stored in the repr type, so
+    // @repr(U8) holds at most 256 variants and @repr(U16) at most 65536.
+    if (repr_underlying == "U8" || repr_underlying == "U16") {
+        size_t max_variants = repr_underlying == "U8" ? 256 : 65536;
+        if (decl.variants.size() > max_variants) {
+            error("@repr(" + repr_underlying + ") enum '" + decl.name + "' has " +
+                      std::to_string(decl.variants.size()) + " variants but " + repr_underlying +
+                      " holds at most " + std::to_string(max_variants),
+                  decl.span, "T088");
+            return;
+        }
+    }
+
     // Check for @flags decorator
     bool is_flags = false;
     std::string flags_underlying = "U32";

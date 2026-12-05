@@ -29,8 +29,19 @@ void LLVMIRGen::gen_enum_decl(const parser::EnumDecl& e) {
         return;
     }
 
-    // Check if already emitted (can happen with re-exports across modules)
+    // Check if already emitted (can happen with re-exports across modules, or when a
+    // field/annotation reference emitted the type first)
     if (struct_types_.find(e.name) != struct_types_.end()) {
+        // Every emission site honors @repr, so the existing definition has this
+        // tag width: record it in case the earlier site was a path that does not
+        // register enum_tag_type_ itself. (@flags enums use flags_enums_ instead.)
+        bool is_flags_decl = false;
+        for (const auto& deco : e.decorators) {
+            is_flags_decl = is_flags_decl || deco.name == "flags";
+        }
+        if (!is_flags_decl) {
+            register_enum_repr(e.name, repr_from_decorators(e.decorators));
+        }
         // Type already emitted, but still need to register variants if not done
         // This handles re-exports across modules
         std::string first_variant_key = e.name + "::" + e.variants[0].name;
@@ -109,6 +120,13 @@ void LLVMIRGen::gen_enum_decl(const parser::EnumDecl& e) {
         return;
     }
 
+    // Honor @repr(U8/U16/I32/I64) on the discriminant tag width. Without @repr the
+    // tag stays i32 (the historical default). The checker validates the argument
+    // (decl_struct.cpp), so here we only map it to an LLVM integer type. The tag
+    // width is recorded in enum_tag_type_ so every read/write site (construction,
+    // when-matching, @derive tag readers) can agree on the physical layout.
+    std::string tag_llvm = register_enum_repr(e.name, repr_from_decorators(e.decorators));
+
     // TML enums are represented as tagged unions
     // For now, simple enums are just integers (tag only)
     // Complex enums with data would need { i32, union_data }
@@ -122,11 +140,19 @@ void LLVMIRGen::gen_enum_decl(const parser::EnumDecl& e) {
     }
 
     if (!has_data) {
-        // Simple enum - represented as struct with single i32 tag field
+        // Simple enum - represented as struct with single tag field (@repr width)
         // Emit to type_defs_buffer_ (ensures types before functions)
         std::string type_name = "%struct." + e.name;
-        type_defs_buffer_ << type_name << " = type { i32 }\n";
+        type_defs_buffer_ << type_name << " = type { " << tag_llvm << " }\n";
         struct_types_[e.name] = type_name;
+
+        // For @repr enums, register the single tag field so downstream layout/cast
+        // logic (e.g. `enum as Int`, `Int as enum`) reads the narrowed discriminant
+        // width instead of assuming i32. Non-@repr enums keep their historical
+        // behavior (absent from struct_fields_; cast strategy 3 defaults to i32).
+        if (tag_llvm != "i32" && struct_fields_.find(e.name) == struct_fields_.end()) {
+            struct_fields_[e.name] = {{"tag", 0, tag_llvm, nullptr}};
+        }
 
         // Register variant values
         int tag = 0;
@@ -247,24 +273,26 @@ void LLVMIRGen::gen_enum_decl(const parser::EnumDecl& e) {
         // Emit the enum type to type_defs_buffer_ (ensures types before functions)
         std::string type_name = "%struct." + e.name;
 
-        // Compact layout optimization: use smallest payload type that fits
+        // Compact layout optimization: use smallest payload type that fits.
+        // The tag uses the @repr width (tag_llvm); LLVM re-aligns the payload after
+        // a narrow tag, so field indices (GEP i32 0, i32 1) stay valid.
         if (max_size == 0) {
             // No payload variants — tag only (e.g. Ordering)
-            type_defs_buffer_ << type_name << " = type { i32 }\n";
+            type_defs_buffer_ << type_name << " = type { " << tag_llvm << " }\n";
             enum_payload_type_[type_name] = "";
         } else if (max_size <= 4) {
             // Fits in i32 (e.g., Maybe[I32], Maybe[Bool])
-            type_defs_buffer_ << type_name << " = type { i32, i32 }\n";
+            type_defs_buffer_ << type_name << " = type { " << tag_llvm << ", i32 }\n";
             enum_payload_type_[type_name] = "i32";
         } else if (max_size <= 8) {
             // Fits in i64 (e.g., Maybe[I64], Maybe[F64], enums with ptr payload)
-            type_defs_buffer_ << type_name << " = type { i32, i64 }\n";
+            type_defs_buffer_ << type_name << " = type { " << tag_llvm << ", i64 }\n";
             enum_payload_type_[type_name] = "i64";
         } else {
             // Large payloads — use [N x i64] for 8-byte-aligned data storage.
             size_t num_i64 = (max_size + 7) / 8;
-            type_defs_buffer_ << type_name << " = type { i32, [" << std::to_string(num_i64)
-                              << " x i64] }\n";
+            type_defs_buffer_ << type_name << " = type { " << tag_llvm << ", ["
+                              << std::to_string(num_i64) << " x i64] }\n";
             enum_payload_type_[type_name] = "";
         }
         struct_types_[e.name] = type_name;
@@ -274,14 +302,15 @@ void LLVMIRGen::gen_enum_decl(const parser::EnumDecl& e) {
         // byte size of this enum when it appears as a payload in another generic enum
         // (e.g., Maybe[Type]).  Only the discriminant was previously registered here,
         // causing calc_type_size to return 4 (i32 tag only) instead of the real size.
-        // The layout must match the emitted LLVM type above:
-        //   max_size==0  → { i32 }            (4 bytes, tag only)
-        //   max_size<=4  → { i32, i32 }       (8 bytes)
-        //   max_size<=8  → { i32, i64 }       (16 bytes)
-        //   max_size>8   → { i32, [N x i64] } (8 + N*8 bytes)
+        // The layout must match the emitted LLVM type above (tag = tag_llvm,
+        // i32 unless @repr says otherwise):
+        //   max_size==0  → { tag }            (tag only)
+        //   max_size<=4  → { tag, i32 }       (8 bytes for i8/i16/i32 tags)
+        //   max_size<=8  → { tag, i64 }       (16 bytes)
+        //   max_size>8   → { tag, [N x i64] } (8 + N*8 bytes)
         if (struct_fields_.find(e.name) == struct_fields_.end()) {
             std::vector<FieldInfo> fields;
-            fields.push_back({"tag", 0, "i32", nullptr});
+            fields.push_back({"tag", 0, tag_llvm, nullptr});
             if (max_size > 8) {
                 size_t num_i64 = (max_size + 7) / 8;
                 fields.push_back(
@@ -336,6 +365,11 @@ void LLVMIRGen::gen_enum_instantiation(const parser::EnumDecl& decl,
         return;
     }
 
+    // Honor @repr(U8/U16/I32/I64) on the discriminant tag width for this
+    // instantiation (mirrors gen_enum_decl). Recorded under the mangled name so
+    // the tag helper resolves it for construction/matching on this concrete type.
+    std::string tag_llvm = register_enum_repr(mangled, repr_from_decorators(decl.decorators));
+
     // Check if any variant has data
     bool has_data = false;
     for (const auto& variant : decl.variants) {
@@ -348,7 +382,7 @@ void LLVMIRGen::gen_enum_instantiation(const parser::EnumDecl& decl,
     if (!has_data) {
         // Simple enum - just a tag
         // Emit to type_defs_buffer_ instead of output_ to ensure type is defined before use
-        type_defs_buffer_ << type_name << " = type { i32 }\n";
+        type_defs_buffer_ << type_name << " = type { " << tag_llvm << " }\n";
         struct_types_[mangled] = type_name;
 
         int tag = 0;
@@ -549,20 +583,20 @@ void LLVMIRGen::gen_enum_instantiation(const parser::EnumDecl& decl,
         // This halves the size of Maybe[I32] from 16 to 8 bytes, matching Rust's layout.
         if (max_size == 0) {
             // No payload variants — tag only
-            type_defs_buffer_ << type_name << " = type { i32 }\n";
+            type_defs_buffer_ << type_name << " = type { " << tag_llvm << " }\n";
             enum_payload_type_[type_name] = "";
         } else if (max_size <= 4) {
             // Fits in i32 (e.g., Maybe[I32], Maybe[Bool], Maybe[U8])
-            type_defs_buffer_ << type_name << " = type { i32, i32 }\n";
+            type_defs_buffer_ << type_name << " = type { " << tag_llvm << ", i32 }\n";
             enum_payload_type_[type_name] = "i32";
         } else if (max_size <= 8) {
             // Fits in i64 (e.g., Maybe[I64], Maybe[F64], Maybe[Str/ptr])
-            type_defs_buffer_ << type_name << " = type { i32, i64 }\n";
+            type_defs_buffer_ << type_name << " = type { " << tag_llvm << ", i64 }\n";
             enum_payload_type_[type_name] = "i64";
         } else {
             size_t num_i64 = (max_size + 7) / 8;
-            type_defs_buffer_ << type_name << " = type { i32, [" << std::to_string(num_i64)
-                              << " x i64] }\n";
+            type_defs_buffer_ << type_name << " = type { " << tag_llvm << ", ["
+                              << std::to_string(num_i64) << " x i64] }\n";
             enum_payload_type_[type_name] = "";
         }
         struct_types_[mangled] = type_name;
@@ -572,7 +606,7 @@ void LLVMIRGen::gen_enum_instantiation(const parser::EnumDecl& decl,
         // correct sizes for nested generic enums (e.g. Maybe[Maybe[I32]]).
         if (struct_fields_.find(mangled) == struct_fields_.end()) {
             std::vector<FieldInfo> fields;
-            fields.push_back({"tag", 0, "i32", nullptr});
+            fields.push_back({"tag", 0, tag_llvm, nullptr});
             if (max_size > 8) {
                 size_t num_i64 = (max_size + 7) / 8;
                 fields.push_back({"payload", 1, "[" + std::to_string(num_i64) + " x i64]", nullptr});

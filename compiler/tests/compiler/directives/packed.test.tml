@@ -7,11 +7,44 @@ type PackedData {
     c: I32,
 }
 
+// Mixed-width fields exercise padding removal: unpacked this is 24 bytes
+// (i8 + 7 pad + i64 + i8 + 7 pad); packed it is exactly 10.
+@packed
+type PackedMixed {
+    a: I8,
+    b: I64,
+    c: I8,
+}
+
+// Generic packed struct — a monomorphized instantiation must be packed too.
+@packed
+type PackedGeneric[T] {
+    tag: I8,
+    value: T,
+    flag: I8,
+}
+
 @test
 func test_packed_compiles() -> I32 {
     let p = PackedData { a: 10, b: 20, c: 30 }
     assert_eq(p.a, 10, "packed a")
     assert_eq(p.b, 20, "packed b")
     assert_eq(p.c, 30, "packed c")
+    return 0
+}
+
+@test
+func test_packed_removes_padding() -> I32 {
+    assert_eq(size_of[PackedMixed](), 10, "packed mixed = 10 bytes")
+    return 0
+}
+
+@test
+func test_packed_generic_instantiation() -> I32 {
+    let g = PackedGeneric[I64] { tag: 1, value: 42, flag: 2 }
+    assert_eq(g.value, 42, "generic packed value")
+    assert_eq(g.tag as I64, 1, "generic packed tag")
+    // i8 + i64 + i8, no padding.
+    assert_eq(size_of[PackedGeneric[I64]](), 10, "generic packed = 10 bytes")
     return 0
 }

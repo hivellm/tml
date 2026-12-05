@@ -260,8 +260,16 @@ void LLVMIRGen::gen_derive_hash_enum(const parser::EnumDecl& e) {
     // Load tag
     type_defs_buffer_ << "  %tag_ptr = getelementptr inbounds " << llvm_type
                       << ", ptr %this, i32 0, i32 0\n";
-    type_defs_buffer_ << "  %tag = load i32, ptr %tag_ptr\n";
-    type_defs_buffer_ << "  %tag_ext = sext i32 %tag to i64\n";
+    std::string tag_ty = enum_tag_llvm_type(type_name);
+    type_defs_buffer_ << "  %tag = load " << tag_ty << ", ptr %tag_ptr\n";
+    if (tag_ty == "i64") {
+        // Already i64 — LLVM forbids sext to the same width; take an identity add.
+        type_defs_buffer_ << "  %tag_ext = add i64 %tag, 0\n";
+    } else {
+        // @repr(U8/U16) tags are unsigned: zero-extend so tag 128+ hashes as itself.
+        type_defs_buffer_ << "  %tag_ext = " << (enum_tag_is_unsigned(tag_ty) ? "zext " : "sext ")
+                          << tag_ty << " %tag to i64\n";
+    }
 
     // Simple hash: offset_basis ^ tag * prime
     type_defs_buffer_ << "  %hash1 = xor i64 " << FNV64_OFFSET_BASIS << ", %tag_ext\n";

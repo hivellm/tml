@@ -901,6 +901,25 @@ std::any provide_codegen_unit(QueryContext& ctx, const QueryKey& key) {
         return false;
     };
 
+    // @packed, a non-default @repr and @flags change a type's layout or tag
+    // values. Only the AST generator honours them (the MIR generator emits every
+    // struct unpacked, every enum tag as an i32 variant index, and has no bitflag
+    // operations), so any file that declares or imports such a type takes the
+    // AST path.
+    auto is_narrowed_repr = [](const std::string& repr) -> bool {
+        return repr == "U8" || repr == "U16" || repr == "I64";
+    };
+    auto has_layout_decorator = [&](const std::vector<parser::Decorator>& decorators) -> bool {
+        for (const auto& dec : decorators) {
+            if (dec.name == "packed" || dec.name == "flags")
+                return true;
+            if (dec.name == "repr" && !dec.args.empty() && dec.args[0]->is<parser::IdentExpr>() &&
+                is_narrowed_repr(dec.args[0]->as<parser::IdentExpr>().name))
+                return true;
+        }
+        return false;
+    };
+
     for (const auto& decl : parsed.module->decls) {
         if (decl->is<parser::UnionDecl>()) {
             // Unions are only supported in the AST codegen path (gen_union_decl).
@@ -915,7 +934,7 @@ std::any provide_codegen_unit(QueryContext& ctx, const QueryKey& key) {
             }
             // @derive(Reflect/Default/FromJson/ToJson) requires the AST derive
             // emitters — MIR codegen does not run them.
-            if (has_ast_only_derive(sd.decorators)) {
+            if (has_ast_only_derive(sd.decorators) || has_layout_decorator(sd.decorators)) {
                 has_local_generics = true;
                 break;
             }
@@ -934,7 +953,7 @@ std::any provide_codegen_unit(QueryContext& ctx, const QueryKey& key) {
                 has_local_generics = true;
                 break;
             }
-            if (has_ast_only_derive(ed.decorators)) {
+            if (has_ast_only_derive(ed.decorators) || has_layout_decorator(ed.decorators)) {
                 has_local_generics = true;
                 break;
             }
@@ -999,6 +1018,24 @@ std::any provide_codegen_unit(QueryContext& ctx, const QueryKey& key) {
             }
             if (has_local_generics)
                 break;
+        }
+    }
+
+    // The same layout rule for imported types: a module that declares only types
+    // has no pure TML functions, so its importer would otherwise stay on MIR.
+    // (Module loading records is_packed and repr_type; it does not record @flags.)
+    if (!has_local_generics && tc.env->module_registry()) {
+        for (const auto& [mod_name, mod] : tc.env->module_registry()->get_all_modules()) {
+            for (const auto* structs : {&mod.structs, &mod.internal_structs}) {
+                for (const auto& [struct_name, struct_def] : *structs) {
+                    has_local_generics = has_local_generics || struct_def.is_packed;
+                }
+            }
+            for (const auto* enums : {&mod.enums, &mod.internal_enums}) {
+                for (const auto& [enum_name, enum_def] : *enums) {
+                    has_local_generics = has_local_generics || is_narrowed_repr(enum_def.repr_type);
+                }
+            }
         }
     }
 

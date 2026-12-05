@@ -53,7 +53,9 @@ constexpr uint32_t MODULE_META_MAGIC = 0x544D4D54;
 /// v7: Add internal_enums section for private enum codegen (e.g., BorrowState)
 /// v8: Fix has_pure_tml_functions to include non-pub behavior impl methods
 /// v9: Add is_simd flag to StructDef for @simd annotated LLVM vector types
-constexpr uint16_t MODULE_META_VERSION_MAJOR = 9;
+/// v10: Add repr_type to EnumDef (@repr discriminant width)
+/// v11: Add is_packed to StructDef (@packed layout)
+constexpr uint16_t MODULE_META_VERSION_MAJOR = 11;
 constexpr uint16_t MODULE_META_VERSION_MINOR = 0;
 
 // ============================================================================

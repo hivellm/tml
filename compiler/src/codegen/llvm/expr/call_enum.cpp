@@ -173,7 +173,8 @@ auto LLVMIRGen::gen_call_enum_constructor(const parser::CallExpr& call, const st
                         std::string tag_ptr = fresh_reg();
                         emit_line("  " + tag_ptr + " = getelementptr inbounds " + enum_type +
                                   ", ptr " + enum_val + ", i32 0, i32 0");
-                        emit_line("  store i32 " + std::to_string(variant_idx) + ", ptr " +
+                        emit_line("  store " + enum_tag_llvm_type(enum_type) + " " +
+                                  std::to_string(variant_idx) + ", ptr " +
                                   tag_ptr);
 
                         // Set payload if present
@@ -317,7 +318,8 @@ auto LLVMIRGen::gen_call_enum_constructor(const parser::CallExpr& call, const st
                         std::string tag_ptr = fresh_reg();
                         emit_line("  " + tag_ptr + " = getelementptr inbounds " + enum_type +
                                   ", ptr " + enum_val + ", i32 0, i32 0");
-                        emit_line("  store i32 " + std::to_string(variant_idx) + ", ptr " +
+                        emit_line("  store " + enum_tag_llvm_type(enum_type) + " " +
+                                  std::to_string(variant_idx) + ", ptr " +
                                   tag_ptr);
 
                         if (!payload_types.empty() && !call.args.empty()) {
@@ -587,7 +589,8 @@ auto LLVMIRGen::gen_call_enum_constructor(const parser::CallExpr& call, const st
                     std::string tag_ptr = fresh_reg();
                     emit_line("  " + tag_ptr + " = getelementptr inbounds " + enum_type + ", ptr " +
                               enum_val + ", i32 0, i32 0");
-                    emit_line("  store i32 " + std::to_string(variant_idx) + ", ptr " + tag_ptr);
+                    emit_line("  store " + enum_tag_llvm_type(enum_type) + " " +
+                                  std::to_string(variant_idx) + ", ptr " + tag_ptr);
 
                     // Set payload if present (stored in field 1, the [N x i8] array)
                     if (has_payload && !call.args.empty()) {
@@ -778,7 +781,8 @@ auto LLVMIRGen::gen_call_enum_constructor(const parser::CallExpr& call, const st
                     std::string tag_ptr = fresh_reg();
                     emit_line("  " + tag_ptr + " = getelementptr inbounds " + enum_type + ", ptr " +
                               enum_val + ", i32 0, i32 0");
-                    emit_line("  store i32 " + std::to_string(variant_idx) + ", ptr " + tag_ptr);
+                    emit_line("  store " + enum_tag_llvm_type(enum_type) + " " +
+                                  std::to_string(variant_idx) + ", ptr " + tag_ptr);
 
                     // Set payload if present (stored in field 1, the [N x i8] array)
                     if (!payload_types.empty() && !call.args.empty()) {

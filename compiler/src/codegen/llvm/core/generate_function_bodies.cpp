@@ -258,10 +258,30 @@ void LLVMIRGen::generate_function_bodies(const parser::Module& module) {
                         functions_[unprefixed_key] = finfo;
                     }
 
+                    // @inline / @inline(always) -> alwaysinline; @inline(never) -> noinline
+                    // (same rule as gen_func_decl).
+                    bool method_inline = false;
+                    bool method_noinline = false;
+                    for (const auto& decorator : method.decorators) {
+                        if (is_inline_never(decorator) || decorator.name == "noinline" ||
+                            decorator.name == "never_inline") {
+                            method_noinline = true;
+                        } else if (decorator.name == "inline" ||
+                                   decorator.name == "always_inline") {
+                            method_inline = true;
+                        }
+                    }
+                    std::string method_inline_attr;
+                    if (method_noinline) {
+                        method_inline_attr = " noinline";
+                    } else if (method_inline) {
+                        method_inline_attr = " alwaysinline";
+                    }
+
                     // Generate function
                     emit_line("");
                     emit_line("define internal " + ret_type + " @" + func_llvm_name + "(" + params +
-                              ") #0 {");
+                              ") #0" + method_inline_attr + " {");
                     TML_LOG_TRACE("codegen", "[INLINE_CODEGEN] " << func_llvm_name
                                                                  << " type_name=" << type_name);
                     emit_line("entry:");

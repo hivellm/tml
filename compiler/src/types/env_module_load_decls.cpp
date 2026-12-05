@@ -270,14 +270,17 @@ void TypeEnv::extract_module_declarations(const std::string& module_path,
                     type_params.push_back(param.name);
                 }
 
-                // Check for @simd and @interior_mutable decorators
+                // Check for @simd, @interior_mutable and @packed decorators
                 bool is_simd = false;
                 bool is_interior_mutable = false;
+                bool is_packed = false;
                 for (const auto& deco : struct_decl.decorators) {
                     if (deco.name == "simd")
                         is_simd = true;
                     if (deco.name == "interior_mutable")
                         is_interior_mutable = true;
+                    if (deco.name == "packed")
+                        is_packed = true;
                 }
 
                 // Create struct definition
@@ -287,7 +290,8 @@ void TypeEnv::extract_module_declarations(const std::string& module_path,
                                      .fields = std::move(fields),
                                      .span = struct_decl.span,
                                      .is_interior_mutable = is_interior_mutable,
-                                     .is_simd = is_simd};
+                                     .is_simd = is_simd,
+                                     .is_packed = is_packed};
 
                 // Store in appropriate map based on visibility
                 if (struct_decl.vis == parser::Visibility::Public) {
@@ -336,6 +340,18 @@ void TypeEnv::extract_module_declarations(const std::string& module_path,
                                  .const_params = {},
                                  .variants = std::move(variants),
                                  .span = enum_decl.span};
+
+                // @repr discriminant width: codegen sizes the tag from this field
+                // when it emits the enum type through a field or annotation
+                // reference, so it must match the declaration (see the checker,
+                // decl_struct.cpp, which validates the argument for local enums).
+                for (const auto& deco : enum_decl.decorators) {
+                    if (deco.name == "repr" && !deco.args.empty() &&
+                        deco.args[0]->is<parser::IdentExpr>()) {
+                        enum_def.repr_type = deco.args[0]->as<parser::IdentExpr>().name;
+                        break;
+                    }
+                }
 
                 // Store in appropriate map based on visibility
                 if (enum_decl.vis == parser::Visibility::Public) {

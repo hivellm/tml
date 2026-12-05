@@ -231,6 +231,7 @@ auto ModuleMetadata::serialize(const Module& module) -> std::string {
             json << "\"" << json_escape(struct_def.type_params[i]) << "\"";
         }
         json << "],\n";
+        json << "      \"is_packed\": " << (struct_def.is_packed ? "true" : "false") << ",\n";
         json << "      \"fields\": [\n";
         for (size_t i = 0; i < struct_def.fields.size(); ++i) {
             if (i > 0)
@@ -260,6 +261,7 @@ auto ModuleMetadata::serialize(const Module& module) -> std::string {
             json << "\"" << json_escape(enum_def.type_params[i]) << "\"";
         }
         json << "],\n";
+        json << "      \"repr_type\": \"" << json_escape(enum_def.repr_type) << "\",\n";
         json << "      \"variants\": [\n";
         for (size_t i = 0; i < enum_def.variants.size(); ++i) {
             if (i > 0)
@@ -549,6 +551,8 @@ auto ModuleMetadata::deserialize(const std::string& json_content) -> std::option
                         def.name = parser.parse_string();
                     } else if (struct_key == "type_params") {
                         def.type_params = parser.parse_string_array();
+                    } else if (struct_key == "is_packed") {
+                        def.is_packed = parser.parse_bool();
                     } else if (struct_key == "fields") {
                         // Parse fields array
                         if (parser.expect('[')) {
@@ -614,6 +618,8 @@ auto ModuleMetadata::deserialize(const std::string& json_content) -> std::option
                         def.name = parser.parse_string();
                     } else if (enum_key == "type_params") {
                         def.type_params = parser.parse_string_array();
+                    } else if (enum_key == "repr_type") {
+                        def.repr_type = parser.parse_string();
                     } else if (enum_key == "variants") {
                         // Parse variants array
                         if (parser.expect('[')) {

@@ -147,10 +147,11 @@ void LLVMIRGen::gen_impl_method(const std::string& type_name, const parser::Func
     for (const auto& decorator : method.decorators) {
         if (decorator.name == "allocates") {
             allocating_functions_.insert(method.name);
+        } else if (is_inline_never(decorator) || decorator.name == "noinline" ||
+                   decorator.name == "never_inline") {
+            has_noinline_decorator = true;
         } else if (decorator.name == "inline" || decorator.name == "always_inline") {
             has_inline_decorator = true;
-        } else if (decorator.name == "noinline" || decorator.name == "never_inline") {
-            has_noinline_decorator = true;
         }
     }
     std::string method_inline_attr;
@@ -1159,10 +1160,11 @@ void LLVMIRGen::gen_impl_method_instantiation(
         bool inline_decorator = false;
         bool noinline_decorator = false;
         for (const auto& decorator : method.decorators) {
-            if (decorator.name == "inline" || decorator.name == "always_inline") {
-                inline_decorator = true;
-            } else if (decorator.name == "noinline" || decorator.name == "never_inline") {
+            if (is_inline_never(decorator) || decorator.name == "noinline" ||
+                decorator.name == "never_inline") {
                 noinline_decorator = true;
+            } else if (decorator.name == "inline" || decorator.name == "always_inline") {
+                inline_decorator = true;
             }
         }
         if (inline_decorator && !noinline_decorator) {

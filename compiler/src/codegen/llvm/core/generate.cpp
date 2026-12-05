@@ -744,6 +744,15 @@ auto LLVMIRGen::generate(const parser::Module& module)
                 enum_variants_[k] = v;
             }
         }
+        for (const auto& [k, v] : state.enum_tag_types) {
+            // Locally-defined enum shadows the library one (see above).
+            if (local_type_decl_names.count(k) > 0) {
+                continue;
+            }
+            if (enum_tag_type_.find(k) == enum_tag_type_.end()) {
+                enum_tag_type_[k] = v;
+            }
+        }
         for (const auto& [k, v] : state.global_constants) {
             if (global_constants_.find(k) == global_constants_.end()) {
                 global_constants_[k] = ConstInfo{v.first, v.second};

@@ -1,0 +1,69 @@
+use test
+
+// @inline argument dispatch (phase0f). Codegen emits:
+//   @inline / @inline(always) -> LLVM `alwaysinline`
+//   @inline(never)            -> LLVM `noinline`
+// Previously @inline(never) wrongly emitted `alwaysinline` (inverted).
+// The attribute itself is asserted on both generators by the GoogleTest target
+// tml_decorator_ir_tests (compiler/tests/codegen/decorator_ir_test.cpp); this
+// fixture proves every form compiles and produces correct results regardless
+// of the inline decision.
+
+@inline(never)
+func add_never(x: I64, y: I64) -> I64 {
+    return x + y
+}
+
+@inline(always)
+func add_always(x: I64, y: I64) -> I64 {
+    return x + y
+}
+
+@inline
+func add_hint(x: I64, y: I64) -> I64 {
+    return x + y
+}
+
+func add_plain(x: I64, y: I64) -> I64 {
+    return x + y
+}
+
+// The same forms on methods (the attribute is asserted by tml_decorator_ir_tests).
+type Acc {
+    base: I64,
+}
+
+impl Acc {
+    @inline(never)
+    func plus_never(this, n: I64) -> I64 {
+        return this.base + n
+    }
+
+    @inline(always)
+    func plus_always(this, n: I64) -> I64 {
+        return this.base + n
+    }
+
+    @inline
+    func plus_hint(this, n: I64) -> I64 {
+        return this.base + n
+    }
+}
+
+@test
+func test_inline_forms_compile_and_run() -> I32 {
+    assert_eq(add_never(1, 2), 3, "noinline result")
+    assert_eq(add_always(3, 4), 7, "alwaysinline result")
+    assert_eq(add_hint(5, 6), 11, "inline-hint result")
+    assert_eq(add_plain(7, 8), 15, "plain result")
+    return 0
+}
+
+@test
+func test_inline_forms_on_methods() -> I32 {
+    let a = Acc { base: 100 }
+    assert_eq(a.plus_never(1), 101, "noinline method result")
+    assert_eq(a.plus_always(2), 102, "alwaysinline method result")
+    assert_eq(a.plus_hint(3), 103, "inline-hint method result")
+    return 0
+}

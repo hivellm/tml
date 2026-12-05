@@ -470,7 +470,8 @@ auto LLVMIRGen::gen_ident(const parser::IdentExpr& ident) -> std::string {
                 std::string tag_ptr = fresh_reg();
                 emit_line("  " + tag_ptr + " = getelementptr inbounds " + enum_type + ", ptr " +
                           enum_val + ", i32 0, i32 0");
-                emit_line("  store i32 " + std::to_string(variant_idx) + ", ptr " + tag_ptr);
+                emit_line("  store " + enum_tag_llvm_type(enum_type) + " " +
+                          std::to_string(variant_idx) + ", ptr " + tag_ptr);
 
                 // No payload to set
 
@@ -571,7 +572,8 @@ auto LLVMIRGen::gen_ident(const parser::IdentExpr& ident) -> std::string {
                 std::string tag_ptr = fresh_reg();
                 emit_line("  " + tag_ptr + " = getelementptr inbounds " + enum_type + ", ptr " +
                           enum_val + ", i32 0, i32 0");
-                emit_line("  store i32 " + std::to_string(variant_idx) + ", ptr " + tag_ptr);
+                emit_line("  store " + enum_tag_llvm_type(enum_type) + " " +
+                          std::to_string(variant_idx) + ", ptr " + tag_ptr);
 
                 // No payload to set
 
@@ -656,7 +658,8 @@ auto LLVMIRGen::gen_ident(const parser::IdentExpr& ident) -> std::string {
                     std::string tag_ptr = fresh_reg();
                     emit_line("  " + tag_ptr + " = getelementptr inbounds " + enum_type + ", ptr " +
                               enum_val + ", i32 0, i32 0");
-                    emit_line("  store i32 " + std::to_string(variant_idx) + ", ptr " + tag_ptr);
+                    emit_line("  store " + enum_tag_llvm_type(enum_type) + " " +
+                          std::to_string(variant_idx) + ", ptr " + tag_ptr);
 
                     // No payload to set
 

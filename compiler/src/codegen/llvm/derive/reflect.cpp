@@ -215,6 +215,8 @@ void LLVMIRGen::gen_derive_reflect_enum(const parser::EnumDecl& e) {
 void LLVMIRGen::gen_derive_reflect_enum_methods(const parser::EnumDecl& e,
                                                 const std::string& type_name) {
     std::string llvm_type = "%struct." + type_name;
+    // Discriminant tag width follows @repr (default i32).
+    std::string tag_ty = enum_tag_llvm_type(type_name);
 
     // Generate: func EnumName::variant_name(this) -> Str
     // Use the canonical mangler so the symbol matches the call-site mangling
@@ -236,12 +238,12 @@ void LLVMIRGen::gen_derive_reflect_enum_methods(const parser::EnumDecl& e,
         // Load the discriminant tag (first field of enum struct)
         type_defs_buffer_ << "  %tag_ptr = getelementptr inbounds " << llvm_type
                           << ", ptr %this, i32 0, i32 0\n";
-        type_defs_buffer_ << "  %tag = load i32, ptr %tag_ptr\n";
+        type_defs_buffer_ << "  %tag = load " << tag_ty << ", ptr %tag_ptr\n";
 
         // Generate switch statement to return the variant name
-        type_defs_buffer_ << "  switch i32 %tag, label %default [\n";
+        type_defs_buffer_ << "  switch " << tag_ty << " %tag, label %default [\n";
         for (size_t i = 0; i < e.variants.size(); ++i) {
-            type_defs_buffer_ << "    i32 " << i << ", label %variant_" << i << "\n";
+            type_defs_buffer_ << "    " << tag_ty << " " << i << ", label %variant_" << i << "\n";
         }
         type_defs_buffer_ << "  ]\n";
 
@@ -269,8 +271,15 @@ void LLVMIRGen::gen_derive_reflect_enum_methods(const parser::EnumDecl& e,
         // Load the discriminant tag and sign-extend to i64
         type_defs_buffer_ << "  %tag_ptr = getelementptr inbounds " << llvm_type
                           << ", ptr %this, i32 0, i32 0\n";
-        type_defs_buffer_ << "  %tag = load i32, ptr %tag_ptr\n";
-        type_defs_buffer_ << "  %tag64 = sext i32 %tag to i64\n";
+        type_defs_buffer_ << "  %tag = load " << tag_ty << ", ptr %tag_ptr\n";
+        if (tag_ty == "i64") {
+            // Already i64 — LLVM forbids sext to the same width; take an identity add.
+            type_defs_buffer_ << "  %tag64 = add i64 %tag, 0\n";
+        } else {
+            // @repr(U8/U16) tags are unsigned: zero-extend so tag 128+ stays positive.
+            type_defs_buffer_ << "  %tag64 = " << (enum_tag_is_unsigned(tag_ty) ? "zext " : "sext ")
+                              << tag_ty << " %tag to i64\n";
+        }
         type_defs_buffer_ << "  ret i64 %tag64\n";
         type_defs_buffer_ << "}\n\n";
     }

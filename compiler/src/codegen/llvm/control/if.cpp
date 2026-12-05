@@ -422,8 +422,9 @@ auto LLVMIRGen::gen_if_let(const parser::IfLetExpr& if_let) -> std::string {
         std::string tag_ptr = fresh_reg();
         emit_line("  " + tag_ptr + " = getelementptr inbounds " + scrutinee_type + ", ptr " +
                   scrutinee_ptr + ", i32 0, i32 0");
+        std::string tag_ty = enum_tag_llvm_type(scrutinee_type);
         std::string tag = fresh_reg();
-        emit_line("  " + tag + " = load i32, ptr " + tag_ptr);
+        emit_line("  " + tag + " = load " + tag_ty + ", ptr " + tag_ptr);
 
         // Find variant index
         // First, try using scrutinee type for generic enum lookup
@@ -459,7 +460,8 @@ auto LLVMIRGen::gen_if_let(const parser::IfLetExpr& if_let) -> std::string {
         // Compare tag
         if (variant_tag >= 0) {
             std::string cmp = fresh_reg();
-            emit_line("  " + cmp + " = icmp eq i32 " + tag + ", " + std::to_string(variant_tag));
+            emit_line("  " + cmp + " = icmp eq " + tag_ty + " " + tag + ", " +
+                      std::to_string(variant_tag));
             emit_line("  br i1 " + cmp + ", label %" + label_then + ", label %" + label_else);
         } else {
             // Unknown variant, go to else
@@ -552,6 +554,11 @@ auto LLVMIRGen::gen_if_let(const parser::IfLetExpr& if_let) -> std::string {
                                   temp_drops_.end());
             }
         }
+    } else {
+        // No else branch: the tag compare above still branches to label_else,
+        // so the label must exist and fall through to the end.
+        emit_line(label_else + ":");
+        emit_line("  br label %" + label_end);
     }
 
     // End block

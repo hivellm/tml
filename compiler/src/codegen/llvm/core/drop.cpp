@@ -1138,23 +1138,24 @@ void LLVMIRGen::ensure_enum_drop_function(const std::string& enum_type_name) {
     }
 
     std::string enum_llvm_type = "%struct." + enum_type_name;
+    std::string tag_ty = enum_tag_llvm_type(enum_type_name);
 
-    // Load discriminant
+    // Load discriminant (width follows @repr, default i32)
     std::string tag_ptr = fr();
     e("  " + tag_ptr + " = getelementptr inbounds " + enum_llvm_type + ", ptr %this, i32 0, i32 0");
     std::string tag_val = fr();
-    e("  " + tag_val + " = load i32, ptr " + tag_ptr);
+    e("  " + tag_val + " = load " + tag_ty + ", ptr " + tag_ptr);
 
     // Switch
     std::string end_label = "edf_end" + std::to_string(lc++);
     std::string default_label = "edf_default" + std::to_string(lc++);
 
-    std::string switch_str = "  switch i32 " + tag_val + ", label %" + default_label + " [";
+    std::string switch_str = "  switch " + tag_ty + " " + tag_val + ", label %" + default_label + " [";
     int switch_counter = lc;
     for (const auto& dv : droppable_variants) {
         std::string case_label =
             "edf_v" + std::to_string(dv.tag) + "_" + std::to_string(switch_counter);
-        switch_str += "\n    i32 " + std::to_string(dv.tag) + ", label %" + case_label;
+        switch_str += "\n    " + tag_ty + " " + std::to_string(dv.tag) + ", label %" + case_label;
     }
     switch_str += "\n  ]";
     e(switch_str);

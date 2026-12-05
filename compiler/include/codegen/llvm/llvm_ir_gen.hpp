@@ -238,6 +238,9 @@ struct CodegenLibraryState {
     std::unordered_map<std::string, std::string> struct_types;
     std::unordered_set<std::string> union_types;
     std::unordered_map<std::string, int> enum_variants;
+    /// @repr discriminant tag widths (LLVMIRGen::enum_tag_type_). Without them a
+    /// restored worker reads/writes an i32 tag on a library `{ i8 }` enum.
+    std::unordered_map<std::string, std::string> enum_tag_types;
     std::unordered_map<std::string, std::pair<std::string, std::string>>
         global_constants; // name -> {value, llvm_type}
 
@@ -771,6 +774,100 @@ private:
     // Maps enum LLVM type name (e.g. "%struct.Maybe__I32") to payload field type
     // "i32" = compact 4-byte, "i64" = compact 8-byte, "" = uses [N x i64] union
     std::unordered_map<std::string, std::string> enum_payload_type_;
+
+    // @repr(U8/U16/I32/I64) discriminant tag width per enum.
+    // Keyed by bare enum name (e.g. "Opcode") AND by each generic instantiation
+    // (e.g. "Tagged__I64"). Recorded by every site that emits an enum type
+    // definition (register_enum_repr), so it always matches that definition;
+    // enums absent from the map (runtime Ordering, built-in Maybe/Outcome) use
+    // i32. Value is the LLVM integer type of the tag field: "i8", "i16", "i32"
+    // or "i64". Captured into CodegenLibraryState so restored workers agree with
+    // the library type definitions.
+    std::unordered_map<std::string, std::string> enum_tag_type_;
+
+    // Map a checker-validated @repr argument (U8, U16, I32, I64 — see
+    // types/checker/decl_struct.cpp) to the LLVM integer type of the tag.
+    static std::string repr_tag_llvm_type(const std::string& repr) {
+        if (repr == "U8") {
+            return "i8";
+        }
+        if (repr == "U16") {
+            return "i16";
+        }
+        if (repr == "I64") {
+            return "i64";
+        }
+        return "i32";
+    }
+
+    // i8/i16 tags come only from @repr(U8)/@repr(U16): they are unsigned, so tag
+    // ordering uses ult/ugt and widening uses zext (a U8 tag of 128+ is not
+    // negative). i32/i64 tags keep the signed instructions they always used.
+    static bool enum_tag_is_unsigned(const std::string& tag_ty) {
+        return tag_ty == "i8" || tag_ty == "i16";
+    }
+
+    // @inline dispatches on its argument: @inline(never) requests noinline;
+    // @inline and @inline(always) request alwaysinline.
+    static bool is_inline_never(const parser::Decorator& deco) {
+        return deco.name == "inline" && !deco.args.empty() &&
+               deco.args[0]->is<parser::IdentExpr>() &&
+               deco.args[0]->as<parser::IdentExpr>().name == "never";
+    }
+
+    // The @repr argument of a parsed enum declaration ("" when absent).
+    static std::string repr_from_decorators(const std::vector<parser::Decorator>& decorators) {
+        for (const auto& deco : decorators) {
+            if (deco.name == "repr" && !deco.args.empty() &&
+                deco.args[0]->is<parser::IdentExpr>()) {
+                return deco.args[0]->as<parser::IdentExpr>().name;
+            }
+        }
+        return "";
+    }
+
+    // Decide the tag width of enum `name` (bare or mangled) from its @repr and
+    // return the LLVM tag type every emission site must use for it. The first
+    // decision wins: the type definition is emitted once, so a later call (for
+    // example from a declaration whose type was already emitted through a field
+    // reference) returns the recorded width instead of contradicting it.
+    // `Ordering` keeps i32: it is runtime-declared as { i32 } (see
+    // gen_enum_decl), although std::sync::Ordering carries @repr(U8).
+    std::string register_enum_repr(const std::string& name, const std::string& repr) {
+        if (name == "Ordering") {
+            return "i32";
+        }
+        auto it = enum_tag_type_.find(name);
+        if (it != enum_tag_type_.end()) {
+            return it->second;
+        }
+        std::string tag = repr_tag_llvm_type(repr);
+        enum_tag_type_[name] = tag;
+        return tag;
+    }
+
+    // Resolve the LLVM tag/discriminant type for an enum from its @repr, given
+    // either a bare name ("Opcode") or an LLVM struct type ("%struct.Opcode").
+    // Falls back to the generic base name (strips a "__T" instantiation suffix)
+    // and finally to "i32" (the default tag width for enums without @repr).
+    std::string enum_tag_llvm_type(const std::string& enum_name_or_type) const {
+        std::string name = enum_name_or_type;
+        if (name.rfind("%struct.", 0) == 0) {
+            name = name.substr(8);
+        }
+        auto it = enum_tag_type_.find(name);
+        if (it != enum_tag_type_.end()) {
+            return it->second;
+        }
+        auto sep = name.find("__");
+        if (sep != std::string::npos) {
+            it = enum_tag_type_.find(name.substr(0, sep));
+            if (it != enum_tag_type_.end()) {
+                return it->second;
+            }
+        }
+        return "i32";
+    }
 
     // Nullable Maybe optimization: set of mangled type names (e.g. "Maybe__ref_I32")
     // where Maybe[ptr-type] is represented as bare ptr (null = Nothing)

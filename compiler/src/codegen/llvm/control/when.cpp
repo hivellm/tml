@@ -167,9 +167,9 @@ auto LLVMIRGen::gen_pattern_cmp(const parser::Pattern& pattern, const std::strin
             // For unit-only enums (represented as just i32), scrutinee IS the tag
             // If tag is empty, use scrutinee directly
             std::string tag_value = tag.empty() ? scrutinee : tag;
-            // Use appropriate type: i32 for normal enums, scrutinee_type for primitive
-            // representations
-            std::string cmp_type = tag.empty() ? scrutinee_type : "i32";
+            // Use the @repr tag width for the loaded discriminant (default i32);
+            // for primitive representations the scrutinee's own type applies.
+            std::string cmp_type = tag.empty() ? scrutinee_type : enum_tag_llvm_type(scrutinee_type);
 
             // For @flags enums, use bitwise AND (check if flag IS SET)
             // instead of equality (which only matches exact value)
@@ -221,9 +221,9 @@ auto LLVMIRGen::gen_pattern_cmp(const parser::Pattern& pattern, const std::strin
             // For unit-only enums (represented as just i32), scrutinee IS the tag
             // If tag is empty, use scrutinee directly
             std::string tag_value = tag.empty() ? scrutinee : tag;
-            // Use appropriate type: i32 for normal enums, scrutinee_type for primitive
-            // representations
-            std::string cmp_type = tag.empty() ? scrutinee_type : "i32";
+            // Use the @repr tag width for the loaded discriminant (default i32);
+            // for primitive representations the scrutinee's own type applies.
+            std::string cmp_type = tag.empty() ? scrutinee_type : enum_tag_llvm_type(scrutinee_type);
 
             // For @flags enums, use bitwise AND (check if flag IS SET)
             if (!scrutinee_enum_name.empty() && flags_enums_.count(scrutinee_enum_name) > 0) {
@@ -400,12 +400,13 @@ auto LLVMIRGen::gen_when(const parser::WhenExpr& when) -> std::string {
             tag = fresh_reg();
             emit_line("  " + tag + " = zext i1 " + is_null + " to i32");
         } else {
-            // Extract tag (assumes enum is { i32, i64 })
+            // Extract tag (field 0). Width follows @repr (default i32).
             std::string tag_ptr = fresh_reg();
             emit_line("  " + tag_ptr + " = getelementptr inbounds " + scrutinee_type + ", ptr " +
                       scrutinee_ptr + ", i32 0, i32 0");
             tag = fresh_reg();
-            emit_line("  " + tag + " = load i32, ptr " + tag_ptr);
+            emit_line("  " + tag + " = load " + enum_tag_llvm_type(scrutinee_type) + ", ptr " +
+                      tag_ptr);
         }
     }
 
@@ -615,11 +616,13 @@ auto LLVMIRGen::gen_when(const parser::WhenExpr& when) -> std::string {
                             std::string tag_ptr = fresh_reg();
                             emit_line("  " + tag_ptr + " = getelementptr inbounds " + et +
                                       ", ptr " + elem_ptr + ", i32 0, i32 0");
+                            std::string elem_tag_ty = enum_tag_llvm_type(et);
                             std::string elem_tag = fresh_reg();
-                            emit_line("  " + elem_tag + " = load i32, ptr " + tag_ptr);
+                            emit_line("  " + elem_tag + " = load " + elem_tag_ty + ", ptr " +
+                                      tag_ptr);
                             cmp = fresh_reg();
-                            emit_line("  " + cmp + " = icmp eq i32 " + elem_tag + ", " +
-                                      std::to_string(variant_tag));
+                            emit_line("  " + cmp + " = icmp eq " + elem_tag_ty + " " + elem_tag +
+                                      ", " + std::to_string(variant_tag));
                         }
                         cmp_results.push_back(cmp);
                     }
@@ -663,11 +666,13 @@ auto LLVMIRGen::gen_when(const parser::WhenExpr& when) -> std::string {
                                 std::string tag_ptr = fresh_reg();
                                 emit_line("  " + tag_ptr + " = getelementptr inbounds " + et +
                                           ", ptr " + elem_ptr + ", i32 0, i32 0");
+                                std::string elem_tag_ty = enum_tag_llvm_type(et);
                                 std::string elem_tag = fresh_reg();
-                                emit_line("  " + elem_tag + " = load i32, ptr " + tag_ptr);
+                                emit_line("  " + elem_tag + " = load " + elem_tag_ty + ", ptr " +
+                                          tag_ptr);
                                 cmp = fresh_reg();
-                                emit_line("  " + cmp + " = icmp eq i32 " + elem_tag + ", " +
-                                          std::to_string(it->second));
+                                emit_line("  " + cmp + " = icmp eq " + elem_tag_ty + " " +
+                                          elem_tag + ", " + std::to_string(it->second));
                             }
                             cmp_results.push_back(cmp);
                         }

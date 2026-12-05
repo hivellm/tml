@@ -789,6 +789,30 @@ Notes:
 - `@flags` enums have combinable values and always require a catch-all.
 )EX"},
 
+        {"T088", R"EX(
+Too many variants for the @repr type [T088]
+
+The tag of a `@repr` enum is the variant index (0, 1, 2, ...) stored in
+the repr type. `@repr(U8)` holds at most 256 variants and `@repr(U16)`
+at most 65536; past that, two variants would share a tag.
+
+Example of erroneous code:
+
+    @repr(U8)
+    enum Opcode {
+        Op0, Op1, ..., Op299     // ERROR: 300 variants, U8 holds 256
+    }
+
+How to fix: choose a wider repr type, or drop `@repr`:
+
+    @repr(U16)
+    enum Opcode {
+        Op0, Op1, ..., Op299     // OK
+    }
+
+Related: T086 (invalid @repr argument)
+)EX"},
+
     };
     return db;
 }

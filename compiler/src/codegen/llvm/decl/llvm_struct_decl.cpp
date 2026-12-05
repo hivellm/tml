@@ -204,17 +204,26 @@ void LLVMIRGen::gen_struct_instantiation(const parser::StructDecl& decl,
                             }
                         }
                         std::string dep_type_name = "%struct." + dep_name;
+                        // Tag width follows @repr (default i32), as in gen_enum_decl.
+                        std::string tag_ty = edef.is_flags
+                                                 ? std::string("i32")
+                                                 : register_enum_repr(dep_name, edef.repr_type);
                         std::string enum_def;
                         if (max_payload_bytes == 0) {
-                            enum_def = dep_type_name + " = type { i32 }";
+                            enum_def = dep_type_name + " = type { " + tag_ty + " }";
                         } else if (max_payload_bytes <= 4) {
-                            enum_def = dep_type_name + " = type { i32, i32 }";
+                            enum_def = dep_type_name + " = type { " + tag_ty + ", i32 }";
                         } else if (max_payload_bytes <= 8) {
-                            enum_def = dep_type_name + " = type { i32, i64 }";
+                            enum_def = dep_type_name + " = type { " + tag_ty + ", i64 }";
                         } else {
                             size_t num_i64 = (max_payload_bytes + 7) / 8;
-                            enum_def = dep_type_name + " = type { i32, [" +
+                            enum_def = dep_type_name + " = type { " + tag_ty + ", [" +
                                        std::to_string(num_i64) + " x i64] }";
+                        }
+                        if (tag_ty != "i32" && max_payload_bytes == 0 &&
+                            struct_fields_.find(dep_name) == struct_fields_.end()) {
+                            // As in gen_enum_decl: register the narrowed tag field.
+                            struct_fields_[dep_name] = {{"tag", 0, tag_ty, nullptr}};
                         }
                         type_defs_buffer_ << enum_def << "\n";
                         struct_types_[dep_name] = dep_type_name;
@@ -231,14 +240,24 @@ void LLVMIRGen::gen_struct_instantiation(const parser::StructDecl& decl,
         }
     }
 
-    // 5. Emit struct type definition to type_defs_buffer_ (ensures types before functions)
-    std::string def = type_name + " = type { ";
+    // 5. Emit struct type definition to type_defs_buffer_ (ensures types before functions).
+    // Honor @packed on the generic template so instantiations get the same packed
+    // layout (<{ ... }>) as the non-generic path — otherwise field offsets/size_of
+    // diverge between a monomorphized struct and its non-generic equivalent.
+    bool is_packed = false;
+    for (const auto& deco : decl.decorators) {
+        if (deco.name == "packed") {
+            is_packed = true;
+            break;
+        }
+    }
+    std::string def = type_name + (is_packed ? " = type <{ " : " = type { ");
     for (size_t i = 0; i < field_types.size(); ++i) {
         if (i > 0)
             def += ", ";
         def += field_types[i];
     }
-    def += " }";
+    def += is_packed ? " }>" : " }";
     type_defs_buffer_ << def << "\n";
 
     // 6. Register for later use
@@ -393,13 +412,16 @@ auto LLVMIRGen::require_struct_instantiation(const std::string& raw_name,
         // Build field list from the base type's registered fields
         auto base_fields_it = struct_fields_.find(base_name);
         if (base_fields_it != struct_fields_.end()) {
-            std::string def = mangled_type + " = type { ";
+            // The alias keeps the base declaration's @packed layout.
+            auto base_def = env_.lookup_struct(base_name);
+            bool base_packed = base_def.has_value() && base_def->is_packed;
+            std::string def = mangled_type + (base_packed ? " = type <{ " : " = type { ");
             for (size_t i = 0; i < base_fields_it->second.size(); ++i) {
                 if (i > 0)
                     def += ", ";
                 def += base_fields_it->second[i].llvm_type;
             }
-            def += " }";
+            def += base_packed ? " }>" : " }";
             type_defs_buffer_ << def << "\n";
         } else {
             // Fallback: single ptr field (common for handle-based types)
@@ -604,15 +626,16 @@ auto LLVMIRGen::require_struct_instantiation(const std::string& raw_name,
                     }
                     struct_fields_[mangled] = fields;
 
-                    // Emit struct type definition
+                    // Emit struct type definition (@packed keeps the <{ ... }> layout)
                     std::string type_name = "%struct." + mangled;
-                    std::string def = type_name + " = type { ";
+                    std::string def =
+                        type_name + (struct_def.is_packed ? " = type <{ " : " = type { ");
                     for (size_t i = 0; i < field_types_vec.size(); ++i) {
                         if (i > 0)
                             def += ", ";
                         def += field_types_vec[i];
                     }
-                    def += " }";
+                    def += struct_def.is_packed ? " }>" : " }";
                     type_defs_buffer_ << def << "\n";
                     struct_types_[mangled] = type_name;
 

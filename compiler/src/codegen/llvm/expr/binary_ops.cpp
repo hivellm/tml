@@ -52,6 +52,9 @@ auto LLVMIRGen::gen_binary_ops(const parser::BinaryExpr& bin) -> std::string {
 
     // Check if either operand is a struct (enum)
     bool is_enum_struct = left_type.starts_with("%struct.") && right_type.starts_with("%struct.");
+    // Set when an enum comparison falls back to its tags and the tag is a
+    // @repr(U8/U16) unsigned discriminant (ordering must then be unsigned).
+    bool enum_tag_unsigned = false;
 
     // =========================================================================
     // Operator Overloading for User-Defined Struct Types
@@ -348,8 +351,9 @@ auto LLVMIRGen::gen_binary_ops(const parser::BinaryExpr& bin) -> std::string {
         auto flags_it = flags_enums_.find(enum_name);
         bool is_flags = (flags_it != flags_enums_.end());
 
-        // Determine underlying integer type for tag field
-        std::string tag_type = "i32";
+        // Determine underlying integer type for tag field (@flags underlying type,
+        // else the @repr tag width, default i32)
+        std::string tag_type = enum_tag_llvm_type(enum_name);
         if (is_flags) {
             tag_type = flags_it->second.underlying_llvm_type;
         }
@@ -478,6 +482,7 @@ auto LLVMIRGen::gen_binary_ops(const parser::BinaryExpr& bin) -> std::string {
         right = right_tag;
         left_type = tag_type;
         right_type = tag_type;
+        enum_tag_unsigned = !is_flags && enum_tag_is_unsigned(tag_type);
     }
 
     // Get semantic types for signedness detection
@@ -497,8 +502,8 @@ auto LLVMIRGen::gen_binary_ops(const parser::BinaryExpr& bin) -> std::string {
         return false;
     };
 
-    bool left_unsigned = check_unsigned(left_semantic);
-    bool right_unsigned = check_unsigned(right_semantic);
+    bool left_unsigned = enum_tag_unsigned || check_unsigned(left_semantic);
+    bool right_unsigned = enum_tag_unsigned || check_unsigned(right_semantic);
 
     // Check if either operand is a float
     bool is_float = (left_type == "double" || left_type == "float" || right_type == "double" ||

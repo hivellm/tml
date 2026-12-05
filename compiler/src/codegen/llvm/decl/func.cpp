@@ -604,10 +604,11 @@ void LLVMIRGen::gen_func_decl(const parser::FuncDecl& func) {
             has_should_panic = true;
         } else if (decorator.name == "allocates") {
             allocating_functions_.insert(func.name);
+        } else if (is_inline_never(decorator) || decorator.name == "noinline" ||
+                   decorator.name == "never_inline") {
+            has_noinline_decorator = true;
         } else if (decorator.name == "inline" || decorator.name == "always_inline") {
             has_inline_decorator = true;
-        } else if (decorator.name == "noinline" || decorator.name == "never_inline") {
-            has_noinline_decorator = true;
         }
     }
     // In suite mode (force_internal_linkage), all functions including main get internal linkage
@@ -1171,10 +1172,11 @@ void LLVMIRGen::gen_func_instantiation(const parser::FuncDecl& func,
         bool inline_decorator = false;
         bool noinline_decorator = false;
         for (const auto& decorator : func.decorators) {
-            if (decorator.name == "inline" || decorator.name == "always_inline") {
-                inline_decorator = true;
-            } else if (decorator.name == "noinline" || decorator.name == "never_inline") {
+            if (is_inline_never(decorator) || decorator.name == "noinline" ||
+                decorator.name == "never_inline") {
                 noinline_decorator = true;
+            } else if (decorator.name == "inline" || decorator.name == "always_inline") {
+                inline_decorator = true;
             }
         }
         if (inline_decorator && !noinline_decorator) {

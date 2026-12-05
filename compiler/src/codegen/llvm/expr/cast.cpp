@@ -407,14 +407,15 @@ auto LLVMIRGen::gen_cast(const parser::CastExpr& cast) -> std::string {
                 }
 
                 // Strategy 3: Check if enum_variants_ has any key starting with
-                // "TypeName::" — if so, this is a simple enum with i32 discriminant.
-                // This covers cross-module enums not in struct_fields_.
+                // "TypeName::" — if so, this is a simple enum. The discriminant width
+                // follows @repr (default i32); data-less enums don't populate
+                // struct_fields_, so this covers them and cross-module enums.
                 if (field0_type.empty()) {
                     std::string prefix = type_name + "::";
                     for (const auto& [key, _val] : enum_variants_) {
                         if (key.size() > prefix.size() &&
                             key.compare(0, prefix.size(), prefix) == 0) {
-                            field0_type = "i32"; // Simple enum: discriminant is always i32
+                            field0_type = enum_tag_llvm_type(type_name);
                             break;
                         }
                     }

@@ -630,12 +630,12 @@ auto LLVMIRGen::gen_path(const parser::PathExpr& path) -> std::string {
                         std::string alloca_reg = fresh_reg();
                         emit_line("  " + alloca_reg + " = alloca " + struct_type + ", align 8");
 
-                        // Set the tag
+                        // Set the tag (width follows @repr, default i32)
                         std::string tag_ptr = fresh_reg();
                         emit_line("  " + tag_ptr + " = getelementptr inbounds " + struct_type +
                                   ", ptr " + alloca_reg + ", i32 0, i32 0");
-                        emit_line("  store i32 " + std::to_string(variant_idx) + ", ptr " +
-                                  tag_ptr);
+                        emit_line("  store " + enum_tag_llvm_type(mangled_name) + " " +
+                                  std::to_string(variant_idx) + ", ptr " + tag_ptr);
 
                         // Load the value
                         std::string result = fresh_reg();
@@ -688,6 +688,12 @@ auto LLVMIRGen::gen_path(const parser::PathExpr& path) -> std::string {
                         enum_variants_[key] = tag++;
                     }
                 }
+                // Honor @repr(U8/U16/I32/I64) on the discriminant width (mirrors
+                // gen_enum_decl) so a variant referenced only via gen_path (before
+                // its declaration was codegen'd) still gets the declared tag.
+                if (!enum_def->is_flags) {
+                    register_enum_repr(type_name, enum_def->repr_type);
+                }
                 // Also register the struct type if not done
                 if (struct_types_.find(type_name) == struct_types_.end()) {
                     std::string struct_type_name = "%struct." + type_name;
@@ -701,7 +707,8 @@ auto LLVMIRGen::gen_path(const parser::PathExpr& path) -> std::string {
                             iN = "i64";
                         type_defs_buffer_ << struct_type_name << " = type { " << iN << " }\n";
                     } else {
-                        type_defs_buffer_ << struct_type_name << " = type { i32 }\n";
+                        type_defs_buffer_ << struct_type_name << " = type { "
+                                          << enum_tag_llvm_type(type_name) << " }\n";
                     }
                     struct_types_[type_name] = struct_type_name;
                 }
@@ -717,9 +724,10 @@ auto LLVMIRGen::gen_path(const parser::PathExpr& path) -> std::string {
         std::string enum_name = path.path.segments[0];
         std::string struct_type = "%struct." + enum_name;
 
-        // Determine the underlying integer type for the tag field
-        // @flags enums may use i8/i16/i32/i64, regular enums always use i32
-        std::string tag_llvm_type = "i32";
+        // Determine the underlying integer type for the tag field.
+        // @flags enums use their underlying type; @repr enums use the repr width
+        // (via enum_tag_type_); regular enums default to i32.
+        std::string tag_llvm_type = enum_tag_llvm_type(enum_name);
         auto flags_it = flags_enums_.find(enum_name);
         if (flags_it != flags_enums_.end()) {
             tag_llvm_type = flags_it->second.underlying_llvm_type;

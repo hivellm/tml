@@ -202,7 +202,7 @@ auto LLVMIRGen::llvm_type_name(const std::string& name) -> std::string {
                     // recursion if fields reference each other (A→B→A).
                     std::string tn = "%struct." + name;
                     struct_types_[name] = tn;
-                    std::string def = tn + " = type { ";
+                    std::string def = tn + (sdef.is_packed ? " = type <{ " : " = type { ");
                     bool first = true;
                     for (const auto& field : sdef.fields) {
                         if (!first)
@@ -213,7 +213,7 @@ auto LLVMIRGen::llvm_type_name(const std::string& name) -> std::string {
                             ft = "{ ptr, ptr }";
                         def += ft;
                     }
-                    def += " }";
+                    def += sdef.is_packed ? " }>" : " }";
                     type_defs_buffer_ << def << "\n";
                     // Register fields
                     std::vector<FieldInfo> fields;
@@ -699,7 +699,8 @@ auto LLVMIRGen::llvm_type_from_semantic(const types::TypePtr& type, bool for_dat
                         }
                         // Now emit the struct type definition
                         std::string type_name = "%struct." + named.name;
-                        std::string def = type_name + " = type { ";
+                        std::string def =
+                            type_name + (struct_def.is_packed ? " = type <{ " : " = type { ");
                         bool first = true;
                         for (const auto& field : struct_def.fields) {
                             if (!first)
@@ -712,7 +713,7 @@ auto LLVMIRGen::llvm_type_from_semantic(const types::TypePtr& type, bool for_dat
                             }
                             def += ft;
                         }
-                        def += " }";
+                        def += struct_def.is_packed ? " }>" : " }";
                         type_defs_buffer_ << def << "\n";
                         struct_types_[named.name] = type_name;
 
@@ -750,7 +751,8 @@ auto LLVMIRGen::llvm_type_from_semantic(const types::TypePtr& type, bool for_dat
                             const auto& struct_def = internal_it->second;
                             // Emit the struct type definition
                             std::string type_name = "%struct." + named.name;
-                            std::string def = type_name + " = type { ";
+                            std::string def =
+                                type_name + (struct_def.is_packed ? " = type <{ " : " = type { ");
                             bool first = true;
                             for (const auto& field : struct_def.fields) {
                                 if (!first)
@@ -763,7 +765,7 @@ auto LLVMIRGen::llvm_type_from_semantic(const types::TypePtr& type, bool for_dat
                                 }
                                 def += ft;
                             }
-                            def += " }";
+                            def += struct_def.is_packed ? " }>" : " }";
                             type_defs_buffer_ << def << "\n";
                             struct_types_[named.name] = type_name;
 
@@ -822,8 +824,13 @@ auto LLVMIRGen::llvm_type_from_semantic(const types::TypePtr& type, bool for_dat
                                 continue;
 
                             // Found the struct - emit its type definition
+                            bool decl_packed = false;
+                            for (const auto& deco : struct_decl.decorators) {
+                                decl_packed = decl_packed || deco.name == "packed";
+                            }
                             std::string type_name = "%struct." + named.name;
-                            std::string def = type_name + " = type { ";
+                            std::string def =
+                                type_name + (decl_packed ? " = type <{ " : " = type { ");
                             bool first = true;
                             std::vector<FieldInfo> fields;
                             int field_idx = 0;
@@ -842,7 +849,7 @@ auto LLVMIRGen::llvm_type_from_semantic(const types::TypePtr& type, bool for_dat
                                 def += ft;
                                 fields.push_back({field.name, field_idx++, ft, field_type});
                             }
-                            def += " }";
+                            def += decl_packed ? " }>" : " }";
                             type_defs_buffer_ << def << "\n";
                             struct_types_[named.name] = type_name;
                             struct_fields_[named.name] = fields;
@@ -882,17 +889,21 @@ auto LLVMIRGen::llvm_type_from_semantic(const types::TypePtr& type, bool for_dat
                                     }
                                 }
                                 std::string tn = "%struct." + named.name;
+                                // Tag width follows @repr (default i32), as in gen_enum_decl.
+                                std::string tag_ty =
+                                    edef.is_flags ? std::string("i32")
+                                                  : register_enum_repr(named.name, edef.repr_type);
                                 std::string ed;
                                 if (max_payload == 0) {
-                                    ed = tn + " = type { i32 }";
+                                    ed = tn + " = type { " + tag_ty + " }";
                                 } else if (max_payload <= 4) {
-                                    ed = tn + " = type { i32, i32 }";
+                                    ed = tn + " = type { " + tag_ty + ", i32 }";
                                 } else if (max_payload <= 8) {
-                                    ed = tn + " = type { i32, i64 }";
+                                    ed = tn + " = type { " + tag_ty + ", i64 }";
                                 } else {
                                     size_t num_i64 = (max_payload + 7) / 8;
-                                    ed = tn + " = type { i32, [" + std::to_string(num_i64) +
-                                         " x i64] }";
+                                    ed = tn + " = type { " + tag_ty + ", [" +
+                                         std::to_string(num_i64) + " x i64] }";
                                 }
                                 type_defs_buffer_ << ed << "\n";
                                 struct_types_[named.name] = tn;
@@ -901,13 +912,13 @@ auto LLVMIRGen::llvm_type_from_semantic(const types::TypePtr& type, bool for_dat
                                 // correct byte size when this enum appears as a payload in
                                 // another generic enum (e.g., Maybe[Type]).
                                 // The layout mirrors the emitted LLVM type above:
-                                //   max_payload==0  → { i32 }                  (4 bytes)
-                                //   max_payload<=4  → { i32, i32 }             (8 bytes)
-                                //   max_payload<=8  → { i32, i64 }             (16 bytes)
-                                //   max_payload>8   → { i32, [N x i64] }       (8 + N*8 bytes)
+                                //   max_payload==0  → { tag }                  (tag only)
+                                //   max_payload<=4  → { tag, i32 }
+                                //   max_payload<=8  → { tag, i64 }
+                                //   max_payload>8   → { tag, [N x i64] }
                                 if (struct_fields_.find(named.name) == struct_fields_.end()) {
                                     std::vector<FieldInfo> layout;
-                                    layout.push_back({"tag", 0, "i32", nullptr});
+                                    layout.push_back({"tag", 0, tag_ty, nullptr});
                                     if (max_payload > 8) {
                                         size_t num_i64 = (max_payload + 7) / 8;
                                         layout.push_back({"payload", 1,
@@ -1219,8 +1230,10 @@ void LLVMIRGen::ensure_type_defined(const parser::TypePtr& type) {
                     }
 
                     // Emit non-generic struct type
+                    bool struct_packed = struct_it->second.is_packed;
                     std::string type_name = "%struct." + base_name;
-                    std::string def = type_name + " = type { ";
+                    std::string def =
+                        type_name + (struct_packed ? " = type <{ " : " = type { ");
                     bool first = true;
                     for (const auto& fld : struct_it->second.fields) {
                         if (!first)
@@ -1233,7 +1246,7 @@ void LLVMIRGen::ensure_type_defined(const parser::TypePtr& type) {
                         }
                         def += ft;
                     }
-                    def += " }";
+                    def += struct_packed ? " }>" : " }";
                     type_defs_buffer_ << def << "\n";
                     struct_types_[base_name] = type_name;
 
@@ -1261,10 +1274,20 @@ void LLVMIRGen::ensure_type_defined(const parser::TypePtr& type) {
                     if (!enum_it->second.type_params.empty()) {
                         return;
                     }
-                    // Emit non-generic enum type (simple enum = struct { i32 })
+                    // Emit non-generic enum type (simple enum = struct { tag }); the tag
+                    // width follows @repr (default i32), as in gen_enum_decl.
                     std::string type_name = "%struct." + base_name;
-                    type_defs_buffer_ << type_name << " = type { i32 }\n";
+                    std::string tag_ty =
+                        enum_it->second.is_flags
+                            ? std::string("i32")
+                            : register_enum_repr(base_name, enum_it->second.repr_type);
+                    type_defs_buffer_ << type_name << " = type { " << tag_ty << " }\n";
                     struct_types_[base_name] = type_name;
+                    // As in gen_enum_decl: a @repr enum registers its tag field so
+                    // `enum as Int` / `Int as enum` use the declared width.
+                    if (tag_ty != "i32" && struct_fields_.find(base_name) == struct_fields_.end()) {
+                        struct_fields_[base_name] = {{"tag", 0, tag_ty, nullptr}};
+                    }
 
                     // Register variant values
                     int tag = 0;

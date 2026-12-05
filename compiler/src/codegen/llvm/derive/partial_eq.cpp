@@ -281,10 +281,13 @@ void LLVMIRGen::gen_derive_partial_eq_enum(const parser::EnumDecl& e) {
                       << ", ptr %this, i32 0, i32 0\n";
     type_defs_buffer_ << "  " << other_tag_ptr << " = getelementptr inbounds " << llvm_type
                       << ", ptr %other, i32 0, i32 0\n";
-    type_defs_buffer_ << "  " << this_tag << " = load i32, ptr " << this_tag_ptr << "\n";
-    type_defs_buffer_ << "  " << other_tag << " = load i32, ptr " << other_tag_ptr << "\n";
-    type_defs_buffer_ << "  " << tags_eq << " = icmp eq i32 " << this_tag << ", " << other_tag
+    std::string tag_ty = enum_tag_llvm_type(type_name);
+    type_defs_buffer_ << "  " << this_tag << " = load " << tag_ty << ", ptr " << this_tag_ptr
                       << "\n";
+    type_defs_buffer_ << "  " << other_tag << " = load " << tag_ty << ", ptr " << other_tag_ptr
+                      << "\n";
+    type_defs_buffer_ << "  " << tags_eq << " = icmp eq " << tag_ty << " " << this_tag << ", "
+                      << other_tag << "\n";
     type_defs_buffer_ << "  br i1 " << tags_eq << ", label %compare_payload, label %ret_false\n";
 
     // Compare payloads based on variant
@@ -305,7 +308,7 @@ void LLVMIRGen::gen_derive_partial_eq_enum(const parser::EnumDecl& e) {
         type_defs_buffer_ << "  br label %ret_true\n";
     } else {
         // Generate switch to handle each variant's payload comparison
-        type_defs_buffer_ << "  switch i32 " << this_tag << ", label %ret_true [\n";
+        type_defs_buffer_ << "  switch " << tag_ty << " " << this_tag << ", label %ret_true [\n";
 
         for (size_t i = 0; i < e.variants.size(); ++i) {
             const auto& variant = e.variants[i];
@@ -313,7 +316,8 @@ void LLVMIRGen::gen_derive_partial_eq_enum(const parser::EnumDecl& e) {
                 (variant.tuple_fields.has_value() && !variant.tuple_fields->empty()) ||
                 (variant.struct_fields.has_value() && !variant.struct_fields->empty());
             if (has_payload) {
-                type_defs_buffer_ << "    i32 " << i << ", label %variant_" << i << "\n";
+                type_defs_buffer_ << "    " << tag_ty << " " << i << ", label %variant_" << i
+                                  << "\n";
             }
         }
         type_defs_buffer_ << "  ]\n";

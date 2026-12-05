@@ -2145,6 +2145,21 @@ if(TML_BUILD_TESTS)
         RUNTIME_OUTPUT_DIRECTORY "${TML_OUTPUT_DIR}/tests"
     )
     gtest_discover_tests(tml_manifest_tests)
+
+    # IR assertions for the codegen decorators (@inline, @repr, @packed) on both
+    # generators, as a small standalone GoogleTest binary on the same pattern.
+    add_executable(tml_decorator_ir_tests
+        tests/codegen/decorator_ir_test.cpp
+    )
+    target_link_libraries(tml_decorator_ir_tests PRIVATE
+        tml_cli
+        GTest::gtest_main
+        $<$<BOOL:${TML_USE_ZIG_CC}>:oldnames>
+    )
+    set_target_properties(tml_decorator_ir_tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${TML_OUTPUT_DIR}/tests"
+    )
+    gtest_discover_tests(tml_decorator_ir_tests)
 endif()
 
 # =============================================================================

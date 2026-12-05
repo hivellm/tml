@@ -213,8 +213,9 @@ void LLVMIRGen::gen_derive_fromstr_enum(const parser::EnumDecl& e) {
         std::string ok_payload = fresh_temp();
         type_defs_buffer_ << "  " << ok_payload << " = getelementptr inbounds " << outcome_type
                           << ", ptr " << ok_result << ", i32 0, i32 1\n";
-        // Set enum tag
-        type_defs_buffer_ << "  store i32 " << tag << ", ptr " << ok_payload << "\n";
+        // Set enum tag (width follows @repr, default i32)
+        type_defs_buffer_ << "  store " << enum_tag_llvm_type(type_name) << " " << tag << ", ptr "
+                          << ok_payload << "\n";
         std::string ok_ret = fresh_temp();
         type_defs_buffer_ << "  " << ok_ret << " = load " << outcome_type << ", ptr " << ok_result
                           << "\n";

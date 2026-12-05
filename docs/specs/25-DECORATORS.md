@@ -1,6 +1,8 @@
 # TML v1.0 — Decorators
 
-TML provides native support for user-defined decorators as first-class language constructs.
+> **Status: partially implemented.** The built-in `@` decorators that the compiler acts on are `@derive` / `@auto`, `@packed`, `@repr`, `@flags`, `@inline` (with the aliases `@noinline`, `@never_inline`, `@always_inline`), `@test`, `@slow_test`, `@bench`, `@fuzz`, `@should_panic`, `@extern`, `@link`, `@no_mangle`, `@allocates`, and `@simd` / `@interior_mutable` on types. On classes the compiler also reads `@value`, `@pool` and `@pool_tls`, and `@hot` / `@cold` on class methods (vtable hot/cold split only). The MIR path reads the route decorators `@Get`, `@Post`, `@Put`, `@Delete`, `@Patch`, `@Head` and `@Options`. **User-defined `decorator` declarations (section 2 and everything that depends on them: 3, 4, 5, 7, 9.3, 10, 12, 13, 14) and `quote`/splice (section 6) are planned, not implemented.** `decorator` and `quote` are reserved words only: the lexer produces their tokens, and the parser has no rule for them (a declaration starting with `decorator` fails with `P001 Expected declaration`). Code written as the examples in those sections show does not compile. No code was found that acts on `@stable`, `@unstable`, `@deprecated`, `@must_use`, `@when`, `@allow`, `@deny`, `@doc`, `@pre`, `@post`, `@invariant` or `@timeout`; function-level `@simd` has no consumer. Contracts use the syntax `pre:` / `post(result):`, see 15-ERROR-HANDLING.md section 8.
+
+TML provides native support for user-defined decorators as first-class language constructs (planned; see the status block above).
 
 ## 1. Overview
 
@@ -11,7 +13,7 @@ Decorators are compile-time or runtime transformations applied to code elements.
 - **Domain-specific abstractions** - Custom attributes and behaviors
 - **Framework integration** - Testing, serialization, dependency injection
 
-## 2. Decorator Definition
+## 2. Decorator Definition (planned, not implemented)
 
 ### 2.1 Basic Syntax
 
@@ -56,7 +58,7 @@ decorator log_calls(level: LogLevel = LogLevel.Debug) {
 }
 
 // Usage
-@log_calls(level: LogLevel.Info)
+@log_calls(level = LogLevel.Info)
 func process_data(data: Data) -> Outcome[Result, Error] {
     // Function body
 }
@@ -180,7 +182,7 @@ decorator memoize {
 }
 ```
 
-## 6. Quote and Splice
+## 6. Quote and Splice (planned, not implemented)
 
 ### 6.1 Quote Syntax
 
@@ -279,45 +281,54 @@ func fetch(url: String) -> Outcome[Data, Error] {
 
 ## 8. Built-in Decorators
 
+Rows marked **not implemented** name decorators that the parser accepts (any
+`@name(...)` parses) but that no part of the compiler acts on: writing them has
+no effect.
+
 | Decorator | Target | Description |
 |-----------|--------|-------------|
 | `@test` | Func | Mark as test function |
-| `@test(name)` | Func | Named test |
+| `@test(name)` | Func | **Not implemented**: the argument is ignored; the test is named after the function |
 | `@bench` | Func | Mark as benchmark |
-| `@bench(iterations)` | Func | Benchmark with iteration count |
-| `@inline` | Func | Hint to inline function |
-| `@inline(always)` | Func | Force inline |
-| `@inline(never)` | Func | Never inline |
-| `@cold` | Func | Hint: rarely called |
-| `@hot` | Func | Hint: frequently called |
-| `@stable` | Any | Mark API as stable (stable guarantee) |
-| `@stable(since)` | Any | Stable with version info |
-| `@unstable` | Any | Mark API as unstable (may change) |
-| `@deprecated` | Any | Emit deprecation warning |
-| `@deprecated(msg)` | Any | Custom deprecation message |
-| `@deprecated(since, removal)` | Any | With version info |
-| `@must_use` | Func/Type | Warn if result unused |
-| `@must_use(msg)` | Func/Type | Custom unused warning |
+| `@bench(iterations)` | Func | Benchmark with iteration count (an integer literal) |
+| `@inline` | Func, method | Request inlining (emits LLVM `alwaysinline`) |
+| `@inline(always)` | Func, method | Force inline (emits LLVM `alwaysinline`) |
+| `@inline(never)` | Func, method | Never inline (emits LLVM `noinline`) |
+| `@repr(U8\|U16\|I32\|I64)` | Enum | Set the discriminant tag type (default `I32`); see 8.2 |
+| `@packed` | Type | Remove inter-field padding (LLVM `<{ ... }>` layout); see 8.2 |
+| `@cold` | Class method | Places the method in the cold part of the class vtable; no effect on free functions |
+| `@hot` | Class method | Places the method in the hot part of the class vtable; no effect on free functions |
+| `@stable` | Any | **Not implemented** |
+| `@stable(since)` | Any | **Not implemented** |
+| `@unstable` | Any | **Not implemented** |
+| `@deprecated` | Any | **Not implemented**: no warning is emitted |
+| `@deprecated(msg)` | Any | **Not implemented** |
+| `@deprecated(since, removal)` | Any | **Not implemented** |
+| `@must_use` | Func/Type | **Not implemented**: no warning is emitted |
+| `@must_use(msg)` | Func/Type | **Not implemented** |
 | `@derive(...)` | Type | Auto-implement behaviors (see Section 9) |
-| `@flags` | Enum | Transform enum into bitflag set (see 04-TYPES.md 3.2.1) |
+| `@flags` | Enum | Transform enum into bitflag set (see 04-TYPES.md 3.2.1 and 8.2) |
 | `@flags(U8\|U16\|U32\|U64)` | Enum | Bitflag set with explicit underlying type |
-| `@simd` | Func | Enable SIMD vector operations on arrays |
+| `@simd` | Type | SIMD vector layout for a struct of same-typed lanes; on functions it is **not implemented** |
 | `@should_panic` | Func | Expect test to panic |
-| `@should_panic(message)` | Func | Expect panic with specific message |
+| `@should_panic(message)` | Func | Expect panic with specific message (`"msg"` or `expected = "msg"`) |
 | `@extern("c")` | Func | FFI: bind to C function |
 | `@no_mangle` | Func | Emit with bare symbol name (no mangling, external linkage) |
 | `@link("lib")` | Module | FFI: link to native library |
-| `@when(...)` | Any | Conditional compilation |
-| `@doc(...)` | Any | Documentation |
-| `@allow(...)` | Any | Suppress specific warnings |
-| `@deny(...)` | Any | Error on specific warnings |
-| `@pre(...)` | Func | Precondition contract |
-| `@post(...)` | Func | Postcondition contract |
-| `@invariant(...)` | Type | Type invariant |
+| `@when(...)` | Any | **Not implemented** |
+| `@doc(...)` | Any | **Not implemented** (documentation comes from `///` comments) |
+| `@allow(...)` | Any | **Not implemented** |
+| `@deny(...)` | Any | **Not implemented** |
+| `@pre(...)` | Func | **Not implemented**; use `pre:` (15-ERROR-HANDLING.md section 8) |
+| `@post(...)` | Func | **Not implemented**; use `post(result):` (15-ERROR-HANDLING.md section 8) |
+| `@invariant(...)` | Type | **Not implemented** |
 
-### 8.1 Stability System
+### 8.1 Stability System (planned, not implemented)
 
-TML provides a comprehensive stability system inspired by Rust's API stability guarantees:
+No part of the compiler acts on `@stable`, `@unstable` or `@deprecated`, and the
+flags below do not exist. This section describes the intended design.
+
+TML is meant to provide a stability system inspired by Rust's API stability guarantees:
 
 **Stability Levels:**
 - **`@stable`** - API is guaranteed stable (breaking changes require major version bump)
@@ -328,12 +339,12 @@ TML provides a comprehensive stability system inspired by Rust's API stability g
 
 ```tml
 // Mark functions with stability annotations
-@stable(since: "v1.0")
+@stable(since = "v1.0")
 func print(msg: Str) -> () {
     // Stable API - guaranteed backwards compatible
 }
 
-@deprecated(since: "v1.2", use: "Instant::now()")
+@deprecated(since = "v1.2", use = "Instant::now()")
 func time_ms() -> I32 {
     // Deprecated - compiler emits warning
 }
@@ -354,6 +365,122 @@ func experimental_feature() -> () {
 - Breaking changes to `@stable` APIs require major version increment
 - `@deprecated` APIs have migration period (minimum 1 minor version)
 - Compiler warns about unstable/deprecated API usage by default
+
+### 8.2 Layout and Inlining Decorators
+
+These decorators change the emitted LLVM, not just metadata. The compiler has two
+code generators (the AST generator and the MIR generator); `@inline` is honoured
+by both, while `@repr`, `@packed` and `@flags` are honoured by the AST generator
+only. The routing rule in 8.2.5 makes sure every file that needs them is compiled
+by the AST generator.
+
+#### 8.2.1 `@inline`
+
+Dispatches on its argument:
+
+```tml
+@inline           // request inlining  -> LLVM `alwaysinline`
+func fast() { }
+
+@inline(always)   // force inlining    -> LLVM `alwaysinline`
+func hot() { }
+
+@inline(never)    // forbid inlining   -> LLVM `noinline`
+func cold_path() { }
+```
+
+`@inline(never)` emits `noinline`, the opposite of `@inline` / `@inline(always)`.
+The aliases `@always_inline` (same as `@inline(always)`) and `@noinline` /
+`@never_inline` (same as `@inline(never)`) are also accepted. The attribute is
+emitted on free functions and on methods in `impl` blocks, by both code
+generators.
+
+#### 8.2.2 `@repr(U8 | U16 | I32 | I64)`: enum tag type
+
+By default an enum's tag is an `I32`. `@repr` sets the type the tag is stored in:
+
+```tml
+@repr(U8)
+enum Color { Red, Green, Blue }   // tag is i8; size_of == 1 (4 without @repr)
+
+@repr(U16)
+enum Opcode { Nop, Load, Store }  // tag is i16; size_of == 2
+
+@repr(I64)
+enum Wide { First, Second, Third } // tag is i64; size_of == 8
+```
+
+- **Accepted types.** The checker accepts `U8`, `U16`, `I32` and `I64`; any other
+  argument, or a missing one, is error `T086`. `@repr(I32)` is the default
+  layout.
+- **Tag value.** The tag is the variant's index in declaration order (0, 1, 2, ...).
+  `Color::Blue as I64` is `2`.
+- **Unsigned tags.** `U8` and `U16` tags are unsigned: casts zero-extend, and
+  comparisons (`PartialOrd`, `<`, `>`) and `Hash` treat the tag as unsigned, so
+  variant 200 of a `@repr(U8)` enum orders after variant 1.
+- **Variant limit (`T088`).** A `@repr(U8)` enum can have at most 256 variants
+  and a `@repr(U16)` enum at most 65536. More variants is error `T088`
+  ("too many variants for the @repr type").
+- **Where the tag type is used.** Construction, `when`, `if let`, `let ... else`,
+  drop of the payload, casts, and every derived behavior that reads the tag
+  (`PartialEq`, `PartialOrd`, `Hash`, `Debug`, `Display`, `Serialize`,
+  `Deserialize`, `FromStr`, `Reflect::variant_tag`). This also holds when the
+  enum is declared in another module and when it is generic.
+- **Enums with a payload.** The tag still comes first and only the tag field
+  changes type. Alignment of the payload is unchanged, so a `@repr(U8)` enum
+  whose payload is an `I64` is `{ i8, i64 }`, 16 bytes, the same size as without
+  `@repr`.
+- **`std::sync::Ordering`** keeps an `I32` tag, which the atomics code relies on.
+
+#### 8.2.3 `@packed`: remove struct padding
+
+`@packed` emits the LLVM packed layout `<{ ... }>`, so fields sit back-to-back
+with no alignment padding (matching C `__attribute__((packed))`). This applies to
+plain structs, to generic structs (each instantiation, e.g. `Pair[U8, I32]`, is
+`<{ i8, i32 }>`), and to structs declared in another module (the module data
+records whether a struct is packed).
+
+```tml
+@packed
+type Fixed { a: I8, b: I64, c: I8 }   // size_of == 10, not 24
+```
+
+#### 8.2.4 `@flags`
+
+`@flags` turns an enum of unit variants into a bit set (see 04-TYPES.md 3.2.1).
+The underlying type is `U32` by default, or the argument: `U8`, `U16`, `U32`,
+`U64`. Variants get the values 1, 2, 4, ... in declaration order; a variant may
+give an explicit integer literal instead. The type gets the operators `|`, `&`,
+`^`, `~` and the methods `has`, `is_empty`, `bits`, `add`, `remove`, `toggle`,
+`none`, `all`, `from_bits`, `eq`, `to_string`, `debug_string` and `to_json`.
+Errors: `T081` generic parameters, `T082` a variant with data, `T083` more
+variants than bits in the underlying type, `T084` an explicit value that is not
+an integer literal.
+
+#### 8.2.5 Which code generator compiles a file
+
+A file is compiled by the AST generator when it declares a `@packed` struct, an
+enum with `@repr(U8)`, `@repr(U16)` or `@repr(I64)`, or a `@flags` enum, or when
+any module it loads (library or local, directly or through another module)
+declares a `@packed` struct or such a `@repr` enum. This is in addition to the
+existing reasons (library imports, generics, `Drop`). The MIR generator emits
+every struct unpacked, every enum tag as an `i32`, and has no bitflag
+operations, so these files must not reach it. The rule looks at every loaded
+module, not only at the types the file names: it can send to the AST generator
+a file that the MIR generator could have compiled, and never the opposite.
+
+#### 8.2.6 Known gaps
+
+- **Explicit discriminants are ignored outside `@flags`.** In
+  `@repr(U8) enum Code { A = 5, B, C = 20 }` the checker accepts the values, but
+  the tags stored are still 0, 1, 2 and `Code::A as I64` is `0`. A value that
+  does not fit the `@repr` type (for example `A = 300` under `@repr(U8)`) is not
+  reported.
+- **A `@flags` enum declared in another module** is not recognised as a bit set
+  by the importer: module data does not record `@flags` or the flag values, and
+  the routing rule above covers only `@flags` enums declared in the file itself.
+- **`align_of`** returns 8 for every struct, packed or not.
+- **The `--legacy` and Cranelift paths** do not apply the routing rule in 8.2.5.
 
 ## 9. @derive Decorator
 
@@ -454,14 +581,14 @@ func test_addition() {
     assert_eq(2 + 2, 4)
 }
 
-@test(name: "User creation with valid email")
+@test(name = "User creation with valid email")
 func test_user_creation() {
     let user: User = User.new("test@example.com")
     assert(user.is_ok())
 }
 
 @test
-@should_panic(expected: "division by zero")
+@should_panic(expected = "division by zero")
 func test_division_by_zero() {
     let _: I32 = 1 / 0
 }
@@ -473,7 +600,7 @@ async func test_slow_operation() {
     assert(result.is_ok())
 }
 
-@bench(iterations: 1000)
+@bench(iterations = 1000)
 func bench_sorting() {
     let data: List[I32] = generate_random_data(10000)
     data.sort()

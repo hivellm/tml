@@ -548,6 +548,7 @@ StructDef ModuleBinaryReader::read_struct_def() {
     def.is_interior_mutable = read_bool();
     def.is_union = read_bool();
     def.is_simd = read_bool();
+    def.is_packed = read_bool();
     return def;
 }
 
@@ -571,6 +572,8 @@ EnumDef ModuleBinaryReader::read_enum_def() {
         }
         def.variants.emplace_back(std::move(name), std::move(payload));
     }
+
+    def.repr_type = read_string();
     return def;
 }
 
