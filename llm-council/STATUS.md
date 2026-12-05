@@ -340,7 +340,7 @@ program that belongs to the self-hosted compiler set aside in July; the copy
 on this machine dates from May and nothing rebuilds it. With it, a program
 whose import is written in the most common form does not build (14 tries of
 14). The tests never take this path, which is why nothing showed it. Filed as
-task `phase0x`.
+task `phase0x`. Repaired in v0.3.95, see below.
 
 **Repaired and committed as v0.3.93** (`a026a6c2`, on this branch).
 
@@ -378,12 +378,43 @@ task `phase0x`.
   reading, written in the task itself with every exception listed. The owner
   can reopen it.
 
+**Repaired and committed as v0.3.95** (`55f1bd2c`, on this branch).
+
+- `tml build` and `tml run` now read a program with the compiler's own
+  reader, as the tests do (row 19, task `phase0x`). The program with the
+  common import form builds and runs. The one-line program builds 20 times
+  out of 20 (17 of 20 before). The other reader stays available by option.
+- Found while testing it and repaired with it: since April, `tml build` with
+  its usual options failed for every program with two or more functions.
+  The build cuts such a program into parts, and each part referred to an
+  entry that only the uncut form wrote. The compiler of July that is kept on
+  this machine fails the same way on a two-function program. Nothing showed
+  it because no test goes through `tml build`, and `tml run` does not cut
+  programs.
+- Also repaired: building a library produced no library, and the option that
+  writes a C header wrote none. The usual build path can only make
+  programs; these builds now go to the older path, which knows how. That
+  path cannot use the other reader, and now says so with an error where it
+  used to ignore the request.
+- The existing test of library builds pointed at a folder the repository
+  has not had since December 2025, so it could not have passed since then.
+  Rewritten (7 checks), and a new test covers the usual path of `tml build`
+  and `tml run` (17 checks). Both are started by hand: nothing runs them
+  automatically yet (task `phase0q`).
+- Checked on the rebuilt compiler: the two tests above, the two older
+  command-line tests (39 of 39 and 9 of 9) and `core/str` (33 of 33). The
+  full suite was not run for this version: nothing in the type checker or in
+  the test runner changed.
+- Not tried: the two other kinds of library output and a library build
+  started from inside a project folder.
+
 **Found during the repairs, not repaired.**
 
 - A one-line program fails to build with `tml build` about one time in five (8
   of 40 tries) and never when the compiler's own reader is asked for (0 of 40).
   It is the stale side program of row 19 again, this time losing the name of
-  the main function. One more reason for row 19.
+  the main function. Out of the usual path since v0.3.95; the side program
+  itself is unchanged.
 - The tool that builds the compiler from an assistant session cannot report
   its own result: the build script stops the tool's server as its first step.
   The build still runs to the end. Builds are started with the script directly
@@ -410,13 +441,17 @@ task `phase0x`.
   gets an error about a name they did not write. File 13, G-178.
 - The tests of the command-line library compile for the first time, and five
   of the six crash while running.
+- The option that asks for the other implementation of a compiler stage is
+  accepted for six stage names, and only two of them have another
+  implementation. For the other four it is accepted and does nothing. Read
+  in the code, not run. File 13, G-183.
 
 **New decisions for the owner.** Voice B's recommendations only: no other
 voice has seen them, and none of them is a task unless the row says so.
 
 | # | Decision | Voice B recommends | Where |
 |---|---|---|---|
-| 19 | `tml build` and `tml run` read programs with the compiler's own reader by default, as the tests do | Yes. A change of three lines in its own commit, easy to undo; the other reader stays available by option. Voice B applies it after the three repairs unless the owner says no | file 09, G-138; task `phase0x` |
+| 19 | `tml build` and `tml run` read programs with the compiler's own reader by default, as the tests do | Yes. A change of three lines in its own commit, easy to undo; the other reader stays available by option. **Applied in v0.3.95 (`55f1bd2c`).** The owner can undo it with one commit | file 09, G-138; task `phase0x` (archived) |
 | 20 | Whole numbers of different sizes mixed without a conversion (a 64-bit value where a 32-bit one is expected) | Today the compiler accepts it without a word. Whether to refuse it changes which programs are accepted, so it goes to the council first. Not urgent | file 09, G-133 |
 | 21 | Enum values written by hand (`A = 5`) have no effect outside `@flags` | Implement them or refuse them with an error. Today they are accepted and ignored | task `phase0v`, item 1.2 |
 | 22 | The list of known failures | Retire it and use the per-file record of the full run, or rebuild it from that record | file 09, G-135 |
@@ -552,3 +587,5 @@ uses other evidence.
 | 2026-12-05 | second full run | 12:55 to 14:13: the whole suite on the number repair, before its commit. 2105 files, 283 do not pass (374 on v0.3.92); 99 files now pass and 8 that passed now fail. The run showed that the repair for same-named library types also caught 26 groups it should not have (one declaration seen under two file names); the rule was corrected and checked on the 66 files concerned. |
 | 2026-12-05 | the eight files | 14:40 to 15:35: voice B ran the eight again, in groups, with and without the runtime option that holds freed memory back. Result: four pass every time, one depends on load, two free memory twice (database layer), one reads freed memory (HTTP router). A debugging agent found the router cause; voice B confirmed it with its own runs. The database folder was run four more times: the same 5 failing files each time. |
 | 2026-12-05 | v0.3.94 | 15:41: the number repair committed (`72ce5a5f`) after a rebuild with the new version number. On the rebuilt compiler: `core/str` 33 of 33, the regression folder 21 of 21, the option and result folders 40 of 48 with the same 8 files failing as before. Findings G-178 to G-181 written into file 13 of the review. |
+| 2026-12-05 | default reader | 15:43 to 16:07: task `phase0x`, written by an agent in four rounds and read by voice B after each. The change itself is three lines. The task's own check names an old test of library builds; that test pointed at a folder that no longer exists. Rewritten, it failed on every step, which led to two older defects of `tml build`: the usual build of any program with two or more functions has failed since April, and a library build produced no library. Both repaired in the same version. Voice B confirmed the first one on the compiler of July (two builds of two fail; with the cache option off it passes). |
+| 2026-12-05 | v0.3.95 | 16:13: committed (`55f1bd2c`) after the checks on the rebuilt compiler: the new test 17 of 17, the library test 7 of 7, the two older command-line tests 39 of 39 and 9 of 9, `core/str` 33 of 33. Task archived. Findings G-182 (repaired) and G-183 (recorded) written into file 13 of the review. |
