@@ -1487,3 +1487,341 @@ Result: written to llm-council/active_judge/docs/06-next-cycle-plan.md (3748 cha
 
 Result: cycle closed: Fact: tested AST path reproduces enum allocation/access mismatch and runtime corruption; supported controls pass. Source: llm-council/active_judge/docs/05-layout-experiment-decision.md, G-150 through G-152. Hypothesis only: connection to broader suite crashes or disagreement between generators. Recommendation: bounded local repair with regression checks, not architecture change. Next-cycle question and completion criterion recorded in llm-council/active_judge/docs/06-next-cycle-plan.md. Cycle 2 closed.
 
+## 2026-12-05 16:26:41: new cycle opened (brake and compilation counters reset)
+
+## 2026-12-05 16:26:41: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 16:26:55: step 55: read: Complete state, repair plan and measured dossier needed before independent proposals.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/docs/00-compiled.md",
+  "llm-council/active_judge/docs/06-next-cycle-plan.md",
+  "docs/analysis/general-review-2026-12/11-layout-experiment-2026-12-05.md",
+  "llm-council/bench/2026-12-05-cycle3-baseline.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/docs/00-compiled.md
+
+# Compiled state of the council
+
+Long-term memory, kept by voice B. Last compiled 2026-12-05, at the opening
+of Cycle 3 (after step 54). Sources: "file NN, G-NNN" means
+`docs/analysis/general-review-2026-12/`; other names are files of this folder.
+
+## Current cycle
+
+**Cycle 3 is open: a bounded repair of the enum layout defect.** Opened by
+voice B on 2026-12-05. Plan: `06-next-cycle-plan.md` (voices, sequence and
+validation contract). Task: `phase0y_enum-payload-reservation-matches-access`.
+
+- **Question.** Can local enum allocation, payload field access and
+  value-copy extent agree after a bounded repair, without breaking the
+  supported controls?
+- **Product.** A local patch plus a runnable regression that keeps the
+  failing enum case of Cycle 2 and the struct controls, with commands,
+  compiler identities and raw outcomes.
+- **Completion.** A measured repair outcome with regression artifacts, or the
+  exact reason it could not be done: verified local repair, rejected repair or
+  incomplete validation. No architecture decision.
+- **Baseline, already measured** (fact 24,
+  `llm-council/bench/2026-12-05-cycle3-baseline.md`). The pre-repair compiler
+  is a commit: v0.3.95, sources of `55f1bd2c`, nothing uncommitted under
+  `compiler/`. On it the probes of Cycle 2 give the results of Cycle 2.
+- **State of the tree.** No other repair is being built: the compiler is free
+  for this cycle. Voice B makes code changes through the re
+
+### 2026-12-05 16:27:19: step 56: consult: Baseline and scope established; independent repair proposals needed before B interpretation enters critique.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "enum-repair-proposals",
+ "instruction": "Cycle 3 question: can bounded repair make local enum allocation, payload access and value-copy extent agree without breaking supported controls? Give independent proposal, at most 10000 characters. Use attached dossier and approved plan; B's task item 1.4 intentionally withheld. Owner authorized task phase0y from Cycle 2 recommendation: repair reproduced defect locally, retain regression; no redesign or generator retirement. Compare smallest declaration-side repair with bounded shared AST layout calculation; propose another boundary only if evidence requires it. Identify exact code facts versus hypotheses, strongest risk, required code inspection, and evidence that would change your position. Propose minimal runnable regression and matched validation: unchanged Cycle 2 enum and struct controls mandatory; distinguish necessary added coverage from deferred generic/imported/reference/cache/MIR paths. Record conditional predictions for allocation/access/copy agreement, field and sentinel outcomes, exit status, controls; crash cause remains unlocated. Supply metrics and acceptance/rejection/incomplete thresholds before execution. Baseline already measured on same Windows machine, committed v0.3.95 compiler sources; commands and identities attached. Each experiment capped at one hour. Repository full gate remains mandatory; compiled state records prior full run at 78 minutes, so suggest feasible bounded scheduling rather than waiving gate. No external toolchain capabilities count as facts until B verifies actual toolchain. Do not infer broad suite crash recovery from local repair.",
+ "attachments": [
+  "llm-council/active_judge/docs/06-next-cycle-plan.md",
+  "docs/analysis/general-review-2026-12/11-layout-experiment-2026-12-05.md",
+  "docs/analysis/general-review-2026-12/12-layout-experiment-probes-2026-12-05.md",
+  "llm-council/bench/2026-12-05-cycle3-baseline.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/020-enum-repair-proposals-A.md
+
+**Position.** The smallest declaration-side repair is sufficient and should be attempted first: change only the payload reservation rule in `compiler/src/codegen/llvm/decl/enum.cpp:168-297` so it sizes each variant with the same per-field alignment the access side already assumes, rounding up to whole `i64` slots as it does today. A shared AST layout calculation is the better long-term shape but requires touching the access side, which is a larger boundary than the evidence demands. Repair direction: grow the reservation to match access, never shrink access to match reservation.
+
+## Code facts versus hypotheses
+
+**FACT (file 11, G-151; baseline file, section 4):** Declaration reserves 16 payload bytes (`[2 x i64]`, type size 24); every field access uses anonymous `{ i32, i64, i32 }` with fields at payload offsets 0, 8, 16, needing 24 payload bytes. Access and copy both go through the named `%struct.Three` for whole-value moves; field access goes through the anonymous aggregate.
+
+**FACT (file 11, G-153):** The registry-rebuild rule (`llvm_types.cpp:864-909`) already computes the aligned layout — 20 payload bytes, `[3 x i64]`, 32-byte type — for this shape. So an aligned-accumulation implementation already exists in-tree to mirror.
+
+**FACT (baseline, section 1):** On committed v0.3.95 the defect and the controls reproduce exactly as in Cycle 2; IR differs from Cycle 2 only in tw
+
+### 2026-12-05 16:29:14: step 57: consult: Independent proposals complete; single cross-critique must resolve repair boundary, regression scope and gate constraints before B review.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "enum-repair-cross-critique",
+ "instruction": "Cross-critique attached proposals. Answer within 10000 characters. Label facts with sources, hypotheses, recommendations. Give strongest objection to declaration-only repair and shared AST helper; identify factual errors and unmeasured dependencies. Resolve minimum added regression coverage versus F's unchanged-probes-only position. Check E's prediction that only enum type/version IR lines change against changed size/offset constants; distinguish falsified prediction from rejected repair. Resolve persistent crash with passing layout: local layout result versus complete runnable-repair classification. Do not infer crash cause from disappearance or persistence alone. Check LLVM DataLayout feasibility against text-emitting architecture; external API claims remain hypotheses until B verifies actual toolchain. Task item 1.4 now available as B's reading, not independent evidence. Repository gate cannot be waived; recorded full run took 78 minutes, experiment cap is one hour. Recommend feasible bounded scheduling only conditionally on B verifying runner support and gate equivalence; do not assume separate gate label exempts cap. State exact inspections B needs, retained dissent, final conditional predictions and acceptance thresholds. No new architecture topic, no execution authorization.",
+ "attachments": [
+  "llm-council/active_judge/outputs/020-enum-repair-proposals-A.md",
+  "llm-council/active_judge/outputs/020-enum-repair-proposals-C.md",
+  "llm-council/active_judge/outputs/020-enum-repair-proposals-D.md",
+  "llm-council/active_judge/outputs/020-enum-repair-proposals-E.md",
+  "llm-council/active_judge/outputs/020-enum-repair-proposals-F.md",
+  ".rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md",
+  "llm-council/active_judge/docs/06-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/021-enum-repair-cross-critique-A.md
+
+**Position.** All six proposals converge on the declaration-side arithmetic defect, and that convergence is correct; the real disputes are (a) whether the registry rule must share the helper, (b) how much regression coverage is minimum, and (c) how to classify a passing layout with a persisting crash. I side with declaration-only for the tested path, against F on coverage, and with D's split verdict on the crash question. Below I take the judge's items in order.
+
+**1. Strongest objection to declaration-only repair.** The objection is not technical insufficiency but drift: the defect exists precisely because two copies of one sizing rule diverged (file 11, G-151 vs G-153), and a private arithmetic fix in `enum.cpp` leaves two copies of one rule in place, free to diverge again at the next edit (E makes this point correctly). Declaration-only is also premised on an unverified hypothesis, shared by A, D, and F, that no consumer on the tested path reads a stored size or recomputes extent independently — A, D, and F all label this as inspection-dependent, and none of them has evidence, only the indirect signal that `size_of` printed 24 matching the type line (baseline §1, **FACT**; inference, **HYPOTHESIS**).
+
+**2. Strongest objection to the shared AST helper.** Sharing a possibly-wrong calculation spreads the defect rather than removing it (D, correct). The registry rule compu
+
+### 2026-12-05 16:31:34: step 58: ask_claude: Cross-critique complete; B must verify repair boundary and bounded gate feasibility against code before patch authorization.
+
+```json
+{
+ "type": "voice_b",
+ "request": "Perform bounded adversarial review only; no compiler edits, builds, or probe execution yet. Read Cycle 3 plan llm-council/active_judge/docs/06-next-cycle-plan.md, baseline llm-council/bench/2026-12-05-cycle3-baseline.md, task phase0y proposal/tasks, and independent proposals/cross-critiques in outputs/020-enum-repair-proposals-{A,C,D,E,F}.md and outputs/021-enum-repair-cross-critique-{A,C,D,E,F}.md under llm-council/active_judge/. Return source-backed facts, hypotheses, recommendations separately, with exact paths/functions and bounded cost estimates.\n\n1. Inspect gen_enum_decl and gen_enum_instantiation in compiler/src/codegen/llvm/decl/enum.cpp; construction in expr/call_enum.cpp; matching in control/when.cpp; registry/declaration rebuilding in core/llvm_types.cpp and decl/llvm_struct_decl.cpp. Trace active producers for original local probe. Identify field lowering, variant maximum selection, field alignment, tail padding, payload-base alignment, empty/special branches. Explain registry field-data end versus padded aggregate extent; do not assume differing intermediate sizes imply differing final reservation.\n2. Verify allocations, returns, parameters, assignments, matching temporaries and copies on retained path. Identify explicit copy lengths or independently cached extents. Inspect enum size_of and enclosing field_offset lowering and baseline IR; enumerate expected diff classes after repair, including dependent constants. Verify AST attribution markers.\n3. Check existing trustworthy layout support and supported payload alignments. Establish whether LLVM Module/DataLayout/type objects are available at declaration emission with current linkage and target configuration. External API knowledge remains hypothesis until verified. No new architecture dependency proposed merely to unify arithmetic.\n4. Recommend smallest sound repair boundary: declaration-side only, bounded shared helper, or blocked. Name exact changed functions and affected paths. Reconcile task item 1.4 generic/shared-rule wording with bounded cycle scope; distinguish your task interpretation from repository constraints. Leave unvalidated task portions open. Do not rewrite aggregate access offsets without evidence they are wrong.\n5. Specify compact regression driver design retaining original sources byte-identical. Consider task-required (I8,I64,I8) and four-field mixed-width shape, unaffected (I32,I64), and competing variants if cheap. Derive expected layouts from inspected lowering before runs. Record your predictions for baseline and repaired behavior, including predicates, containment, copies, sentinels and exit status. Passing baseline runtime alone does not disprove code-derived underallocation; inspect IR separately. Existing voices predict original Three size 32, HaBox size 48, trailing sentinel offset 40 after repair; verify derivation rather than treating these as measured.\n6. Inspect mandatory gate item 1.8 and runner scheduling 
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/022-reply.md
+
+### 2026-12-05 17:04:47: reply received for request 022
+
+## 2026-12-05 17:04:47: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 17:05:12: step 59: consult: New code facts change helper boundary and probe coverage; independent predictions needed before baseline runs.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "enum-repair-boundary-predictions",
+ "instruction": "Prediction phase, not another cross-critique. Reply independently, at most 10000 characters. Prior proposal and critique complete; B review now supplies new source facts. Label fact with source, hypothesis, recommendation. Choose bounded next action: declaration-only local arithmetic repair; B's shared recursive layout helper called only from A1/A2; or defer patch until targeted producer probes resolve boundary. Explain what evidence would change choice. No architecture expansion. Record predictions before execution for unchanged struct controls and original enum, added non-generic/generic mixed-width cases, tuple and small-width cases, and reference access proposed by B. Separate baseline predictions from post-repair predictions; separate allocation/access/copy agreement, runtime predicates, sentinel integrity and exit status. Do not equate layout fix with crash-cause proof. State minimal added baseline needed to discriminate choices and unsupported cases that must stay explicit. Assess B's max(old extent,padded extent) policy, unknown/named types and alignment above carrier capacity without assuming helper correct. Propose pass/reject/incomplete thresholds and predict matched gate regressions qualitatively; no invented performance numbers. Gate reference must precede replacement of sole compiler build. Each execution request bounded to one hour. Frozen compiler-tml/ cannot be built or used as validation anchor: B's suggested gate inclusion is not authorized; require explicit exclusion and report resulting coverage gap rather than claim full suite. Originals remain byte-identical, typed literals, stderr, tracker-warning-only normalization, same machine/inputs, three builds and three runs per case. No other voices' new answers supplied.",
+ "attachments": [
+  "llm-council/active_judge/queue/022-reply.md",
+  "docs/analysis/general-review-2026-12/14-enum-layout-sites-2026-12-05.md",
+  "llm-council/bench/2026-12-05-voice-b-predictions.md",
+  "llm-council/active_judge/docs/06-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/023-enum-repair-boundary-predictions-A.md
+
+Position: choose B shared recursive layout helper, called only from A1 `gen_enum_decl` and A2 `gen_enum_instantiation`, but only after minimal added baseline and pre-repair reference gate. Do not defer: measured local defect is A1/A2 unaligned sum, while access already follows literal field structs. Do not pick declaration-only duplicate arithmetic: two local copies keep tuple/named recursion split and repeat A1/A2 divergence risk.
+
+FACT file14 G-190: A1/A2/A4 add field sizes no alignment; A3 aligns then stops at field-data end; A5 writes `{ tag }`; first `struct_types_` site wins. FACT file14 G-192: construction uses argument value types, `when` uses declared field types, drop uses third table. FACT file14 G-194: measured probe carries enum size only in type line; `size_of`/`field_offset` symbolic GEP/null/`ptrtoint`. FACT reply022 A.6: reservation-only repair predicts one IR line change for original probe plus version lines. FACT reply022 C.4 and file14 G-197: one build tree; reference gate must precede replacement of sole compiler build.
+
+RECOMMENDATION boundary: new `LLVMIRGen` helper in `core/llvm_types.cpp`, input LLVM type text, output size/alignment, recursive literal struct/array layout by emitted datalayout. Call only A1/A2. Reservation = `max(old_extent, padded_extent)`. No shrink. No A3/A4/A5, no access, drop, `when` slot, MIR, no LLVM API, no architectu
+
+### 2026-12-05 17:07:28: step 60: jev: Discrete repair boundary includes D proposal; calibrated judgment needed before protocol and execution lock.
+
+```json
+{
+ "label": "enum-repair-boundary",
+ "state": {
+  "question": "Recommendation: which bounded repair boundary should proceed after added baseline and reference gates, before replacing sole compiler build?",
+  "facts": "Compiled state facts 24 and 26–30: original enum reproducibly under-reserves payload and loses copied fields; struct controls pass. A1/A2 sum fields without alignment. Tuple size helpers also omit padding. A3/A4/A5 remain competing producers. Original probe derives copy extent from named type. B read code but has not patched or run new probes.",
+  "review": {
+   "file": "llm-council/active_judge/queue/022-reply.md"
+  },
+  "evidence": {
+   "file": "docs/analysis/general-review-2026-12/14-enum-layout-sites-2026-12-05.md"
+  },
+  "positions": "A/C/D/E/F independently favor shared recursive helper used only A1/A2. Require explicit unsupported status, no guessed named layouts, no alignment-above-carrier claim, max(old,padded) without shrink. Scalar-only repair leaves tuple gap. Defer if baseline cannot attribute intended local/generic cases to A1/A2. Agreement spans two families; D same model as judge. E argues growth prevents regression; treat that as unsupported because producer disagreement and size-sensitive behavior remain possible.",
+  "constraints": "No architecture change. No compiler-tml execution or validation anchor. Each experiment at most one hour. Added baseline and matched reference gates precede compiler replacement. Original and added controls must pass; corrected layout with persistent crash cannot qualify as runnable repair. Unknown or unexercised scope remains incomplete."
+ },
+ "questions": {
+  "boundary": {
+   "type": "choice",
+   "instructions": "Choose next repair boundary, conditional on discriminating baseline and reference gate. Weigh boundedness, recursive-layout risk, measured defect coverage and producer uncertainty; do not count consensus as execution evidence.",
+   "criteria": {
+    "local_arithmetic": "Repair scalar field padding directly in A1/A2; explicitly leave tuple recursion unsupported. Smaller implementation, narrower coverage.",
+    "recursive_helper": "Shared recursive layout helper called only A1/A2; explicit unsupported status; max(old,padded); no access or other producer changes. Test mixed-width, generic, tuple, small-width and reference cases before claiming repair.",
+    "producer_first": "Defer patch; first measure competing producer paths beyond local A1/A2, then select repair boundary."
+   }
+  },
+  "bounded_support": {
+   "type": "noul",
+   "instructions": "Evidence supports testing A1/A2-only recursive reservation repair without first resolving every other enum producer, provided intended probes are attributed to A1/A2 and remaining scope is explicitly excluded."
+  },
+  "growth_not_proof": {
+   "type": "noul",
+   "instructions": "Nonshrinking reservation alone is insufficient to prove absence of regressions or consistency across enum producer paths."
+  }
+ }
+}
+```
+
+Result: {
+ "answers": {
+  "boundary": {
+   "type": "choice",
+   "choice": "recursive_helper",
+   "confidence": 0.88,
+   "probabilities": {
+    "local_arithmetic": 0.01,
+    "recursive_helper": 0.92,
+    "producer_first": 0.07
+   }
+  },
+  "bounded_support": {
+   "type": "noul",
+   "noul": 0.91
+  },
+  "growth_not_proof": {
+   "type": "noul",
+   "noul": 0.96
+  }
+ },
+ "usage": {
+  "input_tokens": 10486,
+  "output_tokens": 82
+ }
+}
+
+### 2026-12-05 17:07:43: step 61: read: Exact probe definitions and required gates needed before locking pre-repair measurements.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/queue/022-reply.md",
+  ".rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md",
+  "llm-council/bench/2026-12-05-voice-b-predictions.md",
+  "llm-council/active_judge/docs/06-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/queue/022-reply.md
+
+# Reply 022 (voice B): code review before the enum repair
+
+Reading only: no compiler edit, build or probe run. Evidence with line numbers: file 14, `docs/analysis/general-review-2026-12/14-enum-layout-sites-2026-12-05.md` (G-190 to G-197). Predictions written before any run: parts 5 and 6 of `llm-council/bench/2026-12-05-voice-b-predictions.md`. `00-compiled.md`: 11,552 characters. Paths are under `compiler/src/codegen/llvm/`.
+
+## A. Facts (CODE: v0.3.95 sources; IR: baseline IR of the enum probe)
+
+1. **Producers (CODE).** Five sites write an enum type line. Each registers the name in `struct_types_` and is skipped when it is there: the first to run in a unit wins.
+   - A1 `gen_enum_decl`, `decl/enum.cpp:163-332`: non-generic enum declared in the unit. Bytes of a variant = field sizes added, no alignment.
+   - A2 `gen_enum_instantiation`, `decl/enum.cpp:350-627`: generic instance. Same rule.
+   - A3 `try_emit_enum` in `llvm_type_from_semantic`, `core/llvm_types.cpp:866-943`: non-generic registry enum met while a type is lowered. Fields aligned first (4 for i32/float, 1 for i1, 8 for all else, i8 and i16 included); no tail padding.
+   - A4 `find_and_emit`, `decl/llvm_struct_decl.cpp:186-236`: registry enum a generic struct instance depends on. Unaligned sum.
+   - A5 `ensure_type_defined`, `core/llvm_types.cpp:1270-1299`, called for the fields of a struct or union being declared: writes `{ tag }`, never reads the variants.
+   A1 t
+
+*2026-12-05 17:08:21: invalid decision (attempt 1): ValueError: no JSON object in the answer*
+
+### 2026-12-05 17:08:57: step 62: ask_claude: Recorded predictions and code review suffice to collect missing pre-repair evidence before sole compiler replacement.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run added Cycle 3 baseline only, within one hour wall-clock. No compiler changes, compiler rebuild, regression-suite additions or commits. Sources: reply 022; file 14 G-190..197; bench/2026-12-05-cycle3-baseline.md; bench/2026-12-05-voice-b-predictions.md parts 5/6; independent outputs 023-enum-repair-boundary-predictions-{A,C,D,E,F}.md.\n\nProtocol locked before execution:\n1. Verify compiler identity against recorded v0.3.95 baseline: compiler sources equal 55f1bd2c; record current HEAD, full binary hashes and uncommitted compiler changes before/after. If identity differs, stop and report. Same Windows machine, sole compiler user. Scratch only .sandbox/. Never read .env; do not build or use compiler-tml/.\n2. Write/hash layout_hb and layout_hg as proposed in reply 022; retain layout_he. Preserve original Cycle 2 probes byte-identical. hb covers (I32,I64) control, (I8,I64,I8), (I8,I64,I16,I32), competing X(I64,I64)/Y(I8,I64,I8). hg covers generic V(I32,T) control and V(I32,T,I32), T=I64. he covers tuple (I32,I64,I32) and (I8,I16,I8). Use typed literals, stderr predicates, original construction/return/by-value/boxed sentinel stages. Add reference reads before and after whole-value copy; identify actual copies in IR rather than assuming source-level stages imply copies. Run controls before affected cases. If syntax prevents a case, report blocked; no unrelated compiler repair.\n3. For each driver: three builds using tml build <file> --stage=parser:cpp --no-cache, three program runs per build. Keep exact commands, raw stdout/stderr, exit codes, emitted IR and input hashes. Normalize only memory-tracker warning lines for comparisons. Preserve raw outputs separately. Stop within time budget; missing cases remain unmeasured.\n4. Metrics: named enum/box type lines, payload base and field byte ranges, allocation and copy extents, sentinel offsets, every field/sentinel predicate and exit status per run; generator evidence from emitted IR. Distinguish reference read before copy from read after copy.\n5. Baseline comparison: existing original probe results in cycle3-baseline.md plus same-driver pre-repair artifacts collected here, which become fixed inputs for later matched repaired runs. Predictions already recorded independently in outputs 023 and by B parts 5/6: controls pass; mixed-width/generic/tuple affected shapes under-reserve and lose fields after copies; Small reserves i32 payload despite padded field extent. Crash and sentinel placement predictions remain hypotheses, not required baseline outcomes. Score each prediction against observed evidence; preserve disagreements.\n6. Interpretation thresholds: any failed control blocks inference from its affected driver until explained. Allocation/access defect established only when IR shows accessed byte range outside allocation or required bytes outside copy extent; runtime corruption reported separately. Passing reads do not refute an IR-proven out-of-bounds access
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/025-reply.md
+
+### 2026-12-05 17:48:12: reply received for request 025
+
+## 2026-12-05 17:48:12: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 17:48:26: step 63: read: Exact gate batches and task requirements needed before bounded reference run.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/queue/022-reply.md",
+  ".rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md",
+  "llm-council/active_judge/docs/06-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/queue/022-reply.md
+
+# Reply 022 (voice B): code review before the enum repair
+
+Reading only: no compiler edit, build or probe run. Evidence with line numbers: file 14, `docs/analysis/general-review-2026-12/14-enum-layout-sites-2026-12-05.md` (G-190 to G-197). Predictions written before any run: parts 5 and 6 of `llm-council/bench/2026-12-05-voice-b-predictions.md`. `00-compiled.md`: 11,552 characters. Paths are under `compiler/src/codegen/llvm/`.
+
+## A. Facts (CODE: v0.3.95 sources; IR: baseline IR of the enum probe)
+
+1. **Producers (CODE).** Five sites write an enum type line. Each registers the name in `struct_types_` and is skipped when it is there: the first to run in a unit wins.
+   - A1 `gen_enum_decl`, `decl/enum.cpp:163-332`: non-generic enum declared in the unit. Bytes of a variant = field sizes added, no alignment.
+   - A2 `gen_enum_instantiation`, `decl/enum.cpp:350-627`: generic instance. Same rule.
+   - A3 `try_emit_enum` in `llvm_type_from_semantic`, `core/llvm_types.cpp:866-943`: non-generic registry enum met while a type is lowered. Fields aligned first (4 for i32/float, 1 for i1, 8 for all else, i8 and i16 included); no tail padding.
+   - A4 `find_and_emit`, `decl/llvm_struct_decl.cpp:186-236`: registry enum a generic struct instance depends on. Unaligned sum.
+   - A5 `ensure_type_defined`, `core/llvm_types.cpp:1270-1299`, called for the fields of a struct or union being declared: writes `{ tag }`, never reads the variants.
+   A1 t
+
+### 2026-12-05 17:49:00: step 64: ask_claude: Reference batch A preserves baseline evidence before sole compiler replacement.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run pre-repair reference batch A only, plus suite-partition reconciliation from reply 022 section C.4. Recommendation: no compiler edits, builds, test additions or commits in this request. Sources: queue/022-reply.md, outputs/023-enum-repair-boundary-predictions-{A,C,D,E,F}.md, bench/2026-12-05-voice-b-predictions.md parts 5-7, phase0y tasks 1.8.\n\nProtocol: verify exclusive compiler use; record HEAD, compiler source identity, uncommitted compiler changes, version and full binary hashes before and after. Expected baseline is v0.3.95, compiler sources equal to 55f1bd2c. If identity differs from recorded probe baseline, stop and report. Same Windows machine and unchanged test inputs will serve later repaired comparison.\n\nBefore execution, record B's prediction for this reference batch and link existing participating voices' gate predictions without inventing missing predictions. This run establishes reference outcomes; it does not measure repair benefit.\n\nReconcile discovery lists for whole-group batches A-D using reply 022. Exclude compiler-tml/tests/ throughout; do not build or anchor anything to frozen tree. Require disjoint lists whose union equals eligible full discovery list; record frozen-tree exclusion separately. Keep scratch scripts, lists and raw logs in .sandbox/. Record exact expanded module filters for later reuse.\n\nBatch A command: build/debug/bin/tml.exe test --filter=compiler/tests/ --filter=lib/test/tests/ --filter=lib/backtrace/tests/ --filter=lib/chart/tests/ --filter=lib/coverage/tests/ --filter=lib/postgresql/tests/ --filter=tools/ir_diff/tests/ --no-cache --no-fail-fast --no-color > .sandbox/gate_A_v0.3.95.log 2>&1\n\nMetrics: per-file pass/fail/crash/compile-error/missing status, suite/program membership, exit codes, wall-clock duration, raw failure signatures. Preserve input manifest and hashes for matched repaired runs. Require logged program names to equal planned batch list. Missing outcomes or membership mismatch mean incomplete reference, not pass. Existing failures remain baseline observations, not repair failures.\n\nPredeclared later gate: compare every eligible file against this same-input reference. Reference-pass/repaired-fail triggers three further runs with its whole group; any failure among those leaves gate open until explained. Preserve E's >=2/3 minority threshold; do not silently adopt it. No causal attribution from aggregate counts.\n\nBudget: at most one hour wall-clock for this request. At 55 minutes stop safely, preserve completed outcomes and report remaining whole groups for separate request; never silently omit them. Follow repository rules; never read .env. Return raw artifact paths, exact commands, identity, reconciliation and per-file outcome table. Do not start batches B-D yet."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/026-reply.md
+
+### 2026-12-05 18:19:20: reply received for request 026
+
+## 2026-12-05 18:19:20: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 18:19:47: step 65: ask_claude: Reference batch B preserves matched evidence before sole pre-repair compiler gets replaced.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run reference gate batch B only, before compiler edits or rebuild. Follow exact batch B command and settings recorded in .sandbox/gate_filters.txt and llm-council/bench/2026-12-05-cycle3-gate-reference-A.md; filter lib/core/tests/. Do not run C or D yet.\n\nProtocol: same Windows machine, same binaries and inputs as request 026. Verify compiler version, HEAD, full binary hashes, compiler/lib/tools diffs against 55f1bd2c, manifest hashes, and exclusive compiler use before and after. Preserve raw log, runner result cache and per-file outcomes in .sandbox/; write durable evidence under llm-council/bench/. No compiler changes, rebuild, new tests or commits in this request. Never access .env; frozen compiler-tml/ stays excluded.\n\nMeasurement: command, elapsed wall time, exit code, planned versus observed program membership, per-file pass/compile-link/crash/timeout/fail/no-outcome, signatures, runner-total reconciliation. Expected membership from request 026: 804 files, 60 groups, 75 programs. Use same evidence rule for inferred passing files as batch A. Missing results remain no outcome, never pass. Do not add diagnostic reruns outside this protocol.\n\nBaseline: this run establishes pre-repair B outcomes for later exact same-machine, same-input comparison. Earlier full-suite outcomes are contextual only, not matched evidence. Record B's predictions before execution, including expected failures, membership and duration. Existing voices' repair-comparison predictions in outputs 023 remain locked; none predicts absolute reference B counts.\n\nThresholds: membership and input identity must match exactly; mismatch or missing outcome leaves affected reference coverage incomplete. All statuses retained regardless of overall runner exit. No inference that enum defect caused existing failures. Later reference-pass/repaired-fail requires three group reruns; any recurrence leaves gate open pending explanation, with E's >=2/3 dissent preserved.\n\nBudget: at most one hour wall-clock including preparation and reporting; stop bounded execution before budget expires and report partial coverage rather than extending. B estimated 35 to 40 minutes in reply 026; this is hypothesis, not measured duration. Return raw artifact paths, identities, reconciliation, deviations and remaining gates."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/027-reply.md
+
+### 2026-12-05 18:52:39: reply received for request 027
+
+## 2026-12-05 18:52:39: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 18:53:06: step 66: ask_claude: Reference C supplies missing matched baseline before sole pre-repair compiler gets replaced.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run reference batch C only under existing Cycle 3 gate protocol. Sources: replies 026 and 027; llm-council/bench/2026-12-05-cycle3-gate-reference-A.md and -B.md; .sandbox/gate_filters.txt; task phase0y item 1.8. No compiler edits, compiler build, test additions, batch D, or unrelated probes. Preserve sole baseline compiler.\n\nProtocol: same Windows machine, unchanged inputs and binaries as A/B, exclusive compiler use. Execute exact recorded C command from .sandbox/gate_filters.txt with existing no-cache/no-fail-fast/no-color flags. Record command, timestamps, exit code, raw log, cache snapshot, file outcomes, planned and observed membership, source commit, uncommitted compiler changes, and full binary/input hashes before and after. Scratch only .sandbox/. Never read .env or touch frozen compiler-tml/ tree. Stop within one hour including reporting; incomplete run remains incomplete.\n\nMeasurement: C's 397 planned files, their program membership, per-file pass/compile-link error/crash/timeout/fail/missing-or-unresolved status, elapsed time. Baseline for later causal comparison is this unchanged v0.3.95 run; earlier full-run comparison is context only, not matched evidence. Before execution, append B's independent predictions for membership, outcomes and duration. Other voices' repair-comparison predictions in outputs 023 remain locked; they did not predict this reference-only batch.\n\nThresholds: exact membership and input/binary identity required for matched reference. Any mismatch invalidates affected comparison. Pass requires successful build plus reconciled cache/pass counts and no failure entry; missing or ambiguous outcomes never pass. If cache counts cannot identify individual passing files, mark affected files unresolved. No attribution of baseline failures to enum defect. Later reference-pass/repaired-fail comparison triggers three matched group reruns; any repeated failure leaves gate open, preserving E's differing >=2/3 threshold as dissent.\n\nLocal records-only commit permitted after measurements if repository rules allow: stage explicitly named council records only, inspect staged diff, exclude code, tests, scratch and unrelated changes; no push, branch switch or destructive git operation. Report commit and exact paths, or leave uncommitted if hooks would require unplanned execution. This permission does not authorize publishing. Return measured C results and remaining gate work."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/028-reply.md
+

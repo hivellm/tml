@@ -1,5 +1,5 @@
 {
- "memory": "Cycle 2 complete. Experiment synthesis: docs/05-layout-experiment-decision.md. Next-cycle plan: docs/06-next-cycle-plan.md. Fact G-151: local enum V(I32,I64,I32) reserves 16-byte payload in 24-byte value; third field access covers [24,28), copies carry 24 bytes. G-152: third-field failures and sentinel corruption in 12 output-bearing runs; exit 139 in 15/15, crash cause unlocated. G-150: ordinary and packed controls pass 90 predicates, exits 0 in 12/12. AST artifacts verified, no routing trace. Compiler HEAD 83cb96c5 v0.3.92 modular with dirty repairs; exact edit inclusion unverified, binary identity unchanged. No compiler edits or builds during experiment. C/D/E immediate-readback-pass predictions contradicted; A/B runtime-failure predictions supported. Cross-unit disagreement and suite crash attribution remain hypotheses. Recommendation: bounded local repair plus regression; no architecture change. Completion criterion met; close cycle.",
+ "memory": "Cycle 3 bounded enum reservation repair. Proposals, critique, B review, independent repair predictions complete; Jev 024 chose recursive size/alignment helper at A1/A2, max(old,padded), unsupported explicit (0.92). No patch/build yet. Preserve sole pre-repair compiler until reference gates complete. Baseline v0.3.95 sources 55f1bd2c: controls pass; original enum loses fields and crashes; added affected shapes lose fields, 63 out-of-object accesses, no crashes (025). Reference A: 350 files, 306 pass, 43 nonpass, 1 no outcome (026). Reference B: 804 files, 757 pass, 47 nonpass, no missing outcomes; 21 min 31 s (027). HEAD 9f5b4a46, compiler/lib/tools equal 55f1bd2c, six binary hashes unchanged. B includes 24 compile/link errors, 16 crashes, 7 timeouts. Item 1.8 files: option_zip, option_zip_with2, outcome_transpose2 crash; option_inspect times out. Next C (397 files), then D (485), then repeated item 1.8 groups and isolated four files; patch/build afterward. Every file compared after repair; reference-pass/repaired-fail triggers three group reruns; any repeated failure leaves gate open. E's >=2/3 dissent preserved. Missing outcomes never pass; cache count mismatch makes unidentified files unresolved. Probe protocol remains three builds and three runs each, parser:cpp/no-cache, stderr, ignore tracker warnings only. Original crash persisting blocks verified runnable repair. No architecture decision. B requests local records-only commit; permit only explicit records, no push or code changes.",
  "history": [
   "step 1: read: Read owner request and primary evidence before independent proposals.",
   "step 2: consult: Independent proposals needed before critique and experiment selection.",
@@ -54,16 +54,33 @@
   "step 51: read: Durable results and locked protocol needed for exact evidence-scoped synthesis.",
   "step 52: write: Measured allocation/access contradiction supports scoped bug decision and local repair recommendation.",
   "step 53: write: Completion met; required next-cycle plan must precede finish.",
-  "step 54: finish: Bounded experiment completed, evidence-scoped synthesis saved, next-cycle plan written."
+  "step 54: finish: Bounded experiment completed, evidence-scoped synthesis saved, next-cycle plan written.",
+  "step 55: read: Complete state, repair plan and measured dossier needed before independent proposals.",
+  "step 56: consult: Baseline and scope established; independent repair proposals needed before B interpretation enters critique.",
+  "step 57: consult: Independent proposals complete; single cross-critique must resolve repair boundary, regression scope and gate constraints before B review.",
+  "step 58: ask_claude: Cross-critique complete; B must verify repair boundary and bounded gate feasibility against code before patch authorization.",
+  "step 59: consult: New code facts change helper boundary and probe coverage; independent predictions needed before baseline runs.",
+  "step 60: jev: Discrete repair boundary includes D proposal; calibrated judgment needed before protocol and execution lock.",
+  "step 61: read: Exact probe definitions and required gates needed before locking pre-repair measurements.",
+  "step 62: ask_claude: Recorded predictions and code review suffice to collect missing pre-repair evidence before sole compiler replacement.",
+  "step 63: read: Exact gate batches and task requirements needed before bounded reference run.",
+  "step 64: ask_claude: Reference batch A preserves baseline evidence before sole compiler replacement.",
+  "step 65: ask_claude: Reference batch B preserves matched evidence before sole pre-repair compiler gets replaced.",
+  "step 66: ask_claude: Reference C supplies missing matched baseline before sole pre-repair compiler gets replaced."
  ],
- "counter": 19,
- "waiting": null,
- "total_steps": 54,
- "steps_without_experiment": 5,
- "steps_since_compilation": 14,
- "last_result": "Action finish:\n\ncycle closed: Fact: tested AST path reproduces enum allocation/access mismatch and runtime corruption; supported controls pass. Source: llm-council/active_judge/docs/05-layout-experiment-decision.md, G-150 through G-152. Hypothesis only: connection to broader suite crashes or disagreement between generators. Recommendation: bounded local repair with regression checks, not architecture change. Next-cycle question and completion criterion recorded in llm-council/active_judge/docs/06-next-cycle-plan.md. Cycle 2 closed.",
- "run_steps": 5,
- "run_calls": 6,
+ "counter": 28,
+ "waiting": {
+  "number": 28,
+  "who": "claude",
+  "reply": "llm-council/active_judge/queue/028-reply.md",
+  "type": "experiment"
+ },
+ "total_steps": 66,
+ "steps_without_experiment": 0,
+ "steps_since_compilation": 12,
+ "last_result": "Action ask_claude:\n\npaused: waiting for llm-council/active_judge/queue/028-reply.md",
+ "run_steps": 1,
+ "run_calls": 1,
  "max_steps": 40,
  "max_calls": 80
 }

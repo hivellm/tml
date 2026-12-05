@@ -7,7 +7,8 @@ regarding the project's premise and the way earlier AI models built it.
 State reviewed: branch `fix/era0-stabilization` at `95994ff3`, v0.3.90, last
 commit 2026-07-23, with the uncommitted `phase0f` work in the tree. Files 09
 and 10 describe a later state: v0.3.92, the tree at `92affeeb`. File 13
-describes v0.3.93 (`a026a6c2`) and the work towards v0.3.94.
+describes v0.3.93 (`a026a6c2`) and the work towards v0.3.94. File 14 reads the
+sources of v0.3.95 (`55f1bd2c`).
 
 ## How to read this folder
 
@@ -31,6 +32,8 @@ re-verified) and INFERRED (a conclusion).
 | [11-layout-experiment-2026-12-05.md](11-layout-experiment-2026-12-05.md) | Does the duplicated layout logic of file 07 produce a wrong program today? | G-150 to G-154 |
 | [12-layout-experiment-probes-2026-12-05.md](12-layout-experiment-probes-2026-12-05.md) | The probe programs of that experiment, the commands, the hashes and the outputs. | list for file 11 |
 | [13-found-during-the-repairs-2026-12-05.md](13-found-during-the-repairs-2026-12-05.md) | What else did the four repairs of the follow-up branch turn up, and what is the state of each item? | G-160 to G-183 |
+| [14-enum-layout-sites-2026-12-05.md](14-enum-layout-sites-2026-12-05.md) | Before the enum defect of file 11 is repaired: which places decide the size of an enum and where its fields are, what else depends on that size, and can the suite be run in parts as a gate? A reading; nothing was run. | G-190 to G-197 |
+| [15-found-in-the-gate-reference-runs-2026-12-05.md](15-found-in-the-gate-reference-runs-2026-12-05.md) | The suite was run in parts on the unrepaired compiler, to be compared with the same runs after the enum repair. What did those runs turn up that is not about the enum defect? | G-198, G-199 |
 
 The LLM council that weighs these facts is in `llm-council/` (method in
 `llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
@@ -135,6 +138,16 @@ summarised in `llm-council/STATUS.md`.
   segmentation fault in every run (G-151, G-152). Reported, not repaired.
 - Other paths size the same enum by other rules; what that does was not run
   (G-153).
+- Read before the repair, nothing run (file 14): five places in the compiler
+  can decide the size of an enum, by four rules, and the first to run
+  decides. Three of them hold the rule that gave the measured defect, and
+  one writes an enum with no room for its data at all (G-190). The places
+  that write and read the fields take the layout from three other sources
+  (G-192). The result of every `when` is kept in 32 bytes whatever its
+  type (G-193). Six predictions drawn from this reading wait for a run
+  (H6 to H11).
+- The full suite can be run in four parts that build the same test
+  programs as one run, each within half an hour by estimate (G-197).
 
 **Found during the repairs of 2026-12-05 (file 13).**
 - `tml build` produced a program only when started from the repository root.
@@ -177,6 +190,17 @@ summarised in `llm-council/STATUS.md`.
   no longer has. Repaired in v0.3.95 (G-162).
 - `--stage=<name>:tml` is accepted and ignored for four of the six stage
   names (G-183).
+
+**Found in the "before" runs of the test gate (file 15).**
+- The test runner can lose the result of a test file and say nothing. A test
+  that prints text without ending the line makes its own result line
+  unreadable; the runner skips the line, counts the file as neither passed
+  nor failed, shows it only as a dimmed "Skipped: 1", and ends with exit
+  code 0. One file of the test library is lost this way in every run
+  (G-198). Not repaired.
+- Three tests of the test library itself do not compile on v0.3.95: a
+  checking function they call is missing from the generated program. They
+  passed a few hours earlier on older sources. Cause not traced (G-199).
 
 **Premise.**
 - Three of the five founding pillars (stable IDs, effects and capabilities,

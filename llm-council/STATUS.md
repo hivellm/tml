@@ -571,6 +571,136 @@ is committed (v0.3.95).
   versions committed since then did not touch this defect in either
   direction.
 
+**The judge asked for a reading of the code before any change** (request 022
+at 16:31, answer at 17:05; record: file 14 of the review). Nothing was
+compiled or run for it.
+
+- The measured defect is one case of a wider pattern. Five places in the
+  compiler can decide how much room an `enum` gets, by four different rules,
+  and the first one to run decides. Three of them hold the rule that gave the
+  measured defect. One gives an `enum` no room for its data at all.
+- The places that write and read the fields ask none of those five. They work
+  the positions out again, from three other sources.
+- The result of every `when` is kept in 32 bytes, whatever its type.
+- In the test program of Cycle 2 only one line depends on the size of the
+  `enum`. A repair of the reserved room should change that one line of what
+  the compiler generates for it, and nothing else.
+- None of the new points has been run. Six are written down as predictions,
+  with the small programs that would test them.
+- What voice B recommended: one small function that works out size and
+  alignment the way the back end does, used in the two places that declare an
+  `enum`; never reserve less than today; touch nothing else until a run shows
+  the need.
+- The test gate. The whole suite takes 78 minutes and the council allows one
+  hour per experiment. The runner's code shows that the suite can be run in
+  four parts that build exactly the same test programs, 13 to 28 minutes each
+  by estimate. Two consequences: the "before" runs must be done before the
+  repair is compiled, because there is one build folder; and the new test
+  files go in after the gate runs, because a new file changes how the others
+  are grouped.
+- A mistake by voice B. The state document given to the judge at the opening
+  had 17,215 characters and the judge receives the first 12,000, so for four
+  steps it worked without the closed decisions and the owner's answers. It is
+  11,552 characters now, and the limit is written in the README.
+
+**The judge asked for six more shapes of `enum` to be measured before any
+change** (request 025 at 17:08, measured 17:18 to 17:22, answer at 17:48;
+record: `llm-council/bench/2026-12-05-cycle3-added-baseline.md`). Three new
+test programs, three builds and nine runs each, on the same compiler. The
+compiler was not touched.
+
+- The shapes that should work do work, in every run: two fields of different
+  sizes, two fields of the same size, and the generic form of the first.
+- Six shapes lose data in every run: three fields where a small one comes
+  last, four fields of mixed sizes, an `enum` with a fitting and a
+  non-fitting variant side by side, the generic form of the first, a group
+  of three values inside a variant, and three small fields. The fields that
+  do not fit are lost, and the value stored just before the `enum` in memory
+  is overwritten. The value stored just after it is never touched.
+- No program crashed, in 27 runs. The crash of the Cycle 2 program is
+  therefore not a property of the defect. Its cause is unknown.
+- The generated code shows the defect exactly: 63 writes and reads end
+  outside the room reserved, and none of them belongs to a shape that works.
+- Reading a value through a reference does not avoid the loss: the compiler
+  copies the whole value first.
+- What voice B had wrong: it expected a crash in every program (70%), and it
+  expected one way of reading to return a neighbour's bytes. Two of the five
+  voices expected a read through a reference to recover the data. It does
+  not.
+- Found on the way, recorded and not repaired: the command that only checks
+  a program accepted one that the build command then refused over a
+  borrowing rule.
+
+**The judge asked for the test suite to be run "before", one part at a time**
+(request 026 at 17:49 for the first part, answer at 18:19; request 027 at
+18:19 for the second; request 028 at 18:53 for the third; records:
+`llm-council/bench/2026-12-05-cycle3-gate-reference-A.md`,
+`llm-council/bench/2026-12-05-cycle3-gate-reference-B.md` and
+`llm-council/bench/2026-12-05-cycle3-gate-reference-C.md`). Each run writes
+down, file by file, what the suite does on the compiler as it is committed.
+The same run after the repair will be compared with it. The compiler was not
+touched.
+
+- The four parts together are the suite without the tests of the frozen
+  self-hosted compiler (69 files, left out by the judge's order): 2036 files.
+  The test runner's own listing confirms that the parts do not overlap, leave
+  nothing out, and build the test programs a whole run builds, with one
+  exception (the group of the side packages).
+- First part: the tests of the compiler, of the test library and of the side
+  packages. 350 files in 12 minutes: 306 pass, 43 do not, 1 has no result.
+- Of the 43, 20 do not compile or link, 14 crash, 6 run out of time and 3
+  fail a check. 37 of them did not pass in the full run of midday either.
+- Six files that passed at midday do not pass now. Three are tests of the
+  test library itself and no longer compile: a checking function they call is
+  missing from the generated program. One of them fails the same way when it
+  is built alone. The cause is not found. The other three ran out of time or
+  failed while running, which also happens between two identical runs.
+- The runner shows a file for which it recorded no result only as "Skipped:
+  1", in grey. It is not a test left out on purpose. The midday run printed
+  the same line and voice B read past it.
+- Why that file has no result, found by reading the runner's code and not by
+  a run: a test program reports each result as one line of its normal
+  output. This test prints coloured text without ending the line, so its own
+  result line cannot be read. The runner skips the line without a word,
+  counts the file as neither passed nor failed, and still ends as a success.
+  It is a defect of the runner, written up for the owner (file 15 of the
+  review, G-198). Not repaired.
+- The three tests that no longer compile (same file, G-199): by the history
+  of the code the last version, v0.3.95, is not the likely origin, which
+  leaves the work on v0.3.94. They use the checking functions through the
+  short form of the import; the tests that name the module still compile.
+  Cause not found.
+- What voice B had wrong about the first part: it expected at most 42
+  failing files, and no file that newly fails to compile.
+- Second part: the tests of the base library. 804 files in 22 minutes: 757
+  pass, 47 do not, and every file has a result. Of the 47, 24 do not compile
+  or link, 16 crash and 7 run out of time. 799 of the 804 are as they were
+  at midday. Three that passed then run out of time now, and two did the
+  reverse. The compiler is the same before and after.
+- The four files the task names as suspects still do not pass: three crash
+  and one runs out of time.
+- What voice B had wrong about the second part: the time. It expected 30 to
+  45 minutes and the run took 22. It had corrected its estimate on one
+  sample.
+- Third part: the first half of the standard library (17 modules, the
+  database and web server libraries among them). 397 files in 14 minutes:
+  341 pass, 56 do not, and every file has a result. Of the 56, 13 do not
+  compile, 38 crash, 4 run out of time and 1 fails a check. The compiler is
+  the same before and after.
+- 26 of the 38 crashes are of one kind, a corrupted memory heap: 17 in the
+  web server library and 5 in the database library. Eight files that passed
+  at midday crash this way now, and four that did not pass then pass now. 385
+  of the 397 are as they were at midday. These two libraries are the ones
+  whose results already moved between identical runs, so a difference seen
+  there after the repair will need the repeated runs before it means
+  anything.
+- All eleven of voice B's predictions about the third part held, with wide
+  margins, which says little.
+- With the judge's leave, the documents of this cycle were committed on the
+  work branch: documents only, no code, no tests, nothing pushed.
+- Still to run before any change to the compiler: the second half of the
+  standard library (485 files).
+
 ## Log
 
 | Date | Step | What happened |
@@ -621,3 +751,13 @@ is committed (v0.3.95).
 | 2026-12-05 | v0.3.95 | 16:13: committed (`55f1bd2c`) after the checks on the rebuilt compiler: the new test 17 of 17, the library test 7 of 7, the two older command-line tests 39 of 39 and 9 of 9, `core/str` 33 of 33. Task archived. Findings G-182 (repaired) and G-183 (recorded) written into file 13 of the review. |
 | 2026-12-05 | baseline | 16:15 to 16:17: the two test programs of Cycle 2 run again on the compiler as committed (v0.3.95), three builds and nine runs each. Same results as in Cycle 2: the struct cases pass, the `enum` case fails the same six checks and crashes. The generated code differs from Cycle 2's only in the line with the version number. Record: `llm-council/bench/2026-12-05-cycle3-baseline.md`. |
 | 2026-12-05 | cycle 3 | Opened by voice B at 16:26, as item 1.2 of task `phase0y`. The document the judge reads at every step was brought up to date with the three versions committed since Cycle 2; the five voices and Jev answered a test call; the loop was started. |
+| 2026-12-05 | judge steps 55-58 | 16:26 to 16:31: the judge read the plan and the starting point, had the five voices propose a repair and criticise each other, and asked voice B to check the code before authorising any change (request 022): reading only, nothing compiled or run. |
+| 2026-12-05 | review | 16:32 to 17:05: voice B's answer, from reading the code and the files of the baseline. Five places decide the room of an `enum`, by four rules; the places that write and read the fields use three other sources; one fixed 32-byte slot holds the result of every `when`. Recommended: a small repair in the two places that declare an `enum`, three more test programs, and the suite run in four parts so that each fits the one-hour limit. The state document for the judge was too long and had been cut; shortened. Written up as file 14 of the review. Loop relaunched at 17:05. |
+| 2026-12-05 | judge steps 59-62 | 17:05 to 17:09: the judge had the five voices record what they expect from new test programs and from the repair, had Jev choose where the repair goes (the small shared function used by the two places that declare an `enum`, 0.92), and asked voice B to measure the new programs before any change (request 025): one hour, the compiler untouched. |
+| 2026-12-05 | added baseline | 17:18 to 17:22: three new test programs, three builds and nine runs each. The three shapes expected to work pass in every run; six shapes lose the fields that do not fit and overwrite the value stored before them, in every run; no crash in 27 runs. The generated code has 63 writes and reads outside the reserved room, none in a shape that works. The first version of two programs was refused by the build command, though the check command had accepted it; they were rewritten without changing what they test. Record: `llm-council/bench/2026-12-05-cycle3-added-baseline.md`. Reply sent and the loop relaunched at 17:48. |
+| 2026-12-05 | judge steps 63-64 | 17:48 to 17:49: the judge read the plan for the test gate and asked voice B for the first of the four "before" runs (request 026): the tests of the compiler, of the test library and of the side packages, on the compiler as it is, plus a check that the four parts together are the whole suite. One hour, nothing changed, nothing committed. The tests of the frozen self-hosted compiler are left out by the judge's order and reported as a gap. |
+| 2026-12-05 | reference run, part A | 17:53 to 18:19. The four parts were checked against the test runner's own listing: 2036 files, no overlap, nothing left out. Part A ran from 17:57 to 18:09: 350 files, 306 pass, 43 do not (20 do not compile or link, 14 crash, 6 run out of time, 3 fail), 1 has no result. Six files that passed at midday do not pass now, three of them tests of the test library that no longer compile. The compiler is the same before and after. Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-A.md`. Two of voice B's eleven predictions were wrong. Reply sent and the loop relaunched at 18:19. |
+| 2026-12-05 | judge step 65 | 18:19: the judge read the result and asked for the second part, the tests of the base library (request 027): same rules, one hour, and no extra run outside the fixed command. |
+| 2026-12-05 | reference run, part B | 18:24 to 18:52. Compiler and test files checked against the record before and after: unchanged. Part B ran from 18:25 to 18:46: 804 files of the base library, 757 pass, 47 do not (24 do not compile or link, 16 crash, 7 run out of time), every file has a result. 799 of 804 as at midday. Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-B.md`. One of voice B's eleven predictions was wrong (the time). Read in the runner's code on the way: why one file of part A has no result (file 15 of the review, G-198, with G-199). Reply sent and the loop relaunched at 18:52. |
+| 2026-12-05 | judge step 66 | 18:53: the judge read the result and asked for the third part, the first half of the standard library (request 028): same rules, one hour. It allowed a commit of the council's documents on the work branch after the measurement: documents only, no code, no tests, nothing pushed. |
+| 2026-12-05 | reference run, part C | From 18:53. Compiler and test files checked against the record before and after: unchanged. Part C ran from 18:54 to 19:07: 397 files of the standard library (17 modules), 341 pass, 56 do not (13 do not compile, 38 crash, 4 run out of time, 1 fails a check), every file has a result. 26 of the crashes are heap corruption, and eight files that passed at midday crash now; 385 of 397 as at midday. Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-C.md`. All eleven of voice B's predictions held, with wide intervals. The documents of the cycle written since it opened were then committed on the work branch (documents only, not pushed). |

@@ -1,0 +1,62 @@
+{
+ "request": {
+  "label": "enum-repair-boundary",
+  "state": {
+   "question": "Recommendation: which bounded repair boundary should proceed after added baseline and reference gates, before replacing sole compiler build?",
+   "facts": "Compiled state facts 24 and 26–30: original enum reproducibly under-reserves payload and loses copied fields; struct controls pass. A1/A2 sum fields without alignment. Tuple size helpers also omit padding. A3/A4/A5 remain competing producers. Original probe derives copy extent from named type. B read code but has not patched or run new probes.",
+   "review": {
+    "file": "llm-council/active_judge/queue/022-reply.md"
+   },
+   "evidence": {
+    "file": "docs/analysis/general-review-2026-12/14-enum-layout-sites-2026-12-05.md"
+   },
+   "positions": "A/C/D/E/F independently favor shared recursive helper used only A1/A2. Require explicit unsupported status, no guessed named layouts, no alignment-above-carrier claim, max(old,padded) without shrink. Scalar-only repair leaves tuple gap. Defer if baseline cannot attribute intended local/generic cases to A1/A2. Agreement spans two families; D same model as judge. E argues growth prevents regression; treat that as unsupported because producer disagreement and size-sensitive behavior remain possible.",
+   "constraints": "No architecture change. No compiler-tml execution or validation anchor. Each experiment at most one hour. Added baseline and matched reference gates precede compiler replacement. Original and added controls must pass; corrected layout with persistent crash cannot qualify as runnable repair. Unknown or unexercised scope remains incomplete."
+  },
+  "questions": {
+   "boundary": {
+    "type": "choice",
+    "instructions": "Choose next repair boundary, conditional on discriminating baseline and reference gate. Weigh boundedness, recursive-layout risk, measured defect coverage and producer uncertainty; do not count consensus as execution evidence.",
+    "criteria": {
+     "local_arithmetic": "Repair scalar field padding directly in A1/A2; explicitly leave tuple recursion unsupported. Smaller implementation, narrower coverage.",
+     "recursive_helper": "Shared recursive layout helper called only A1/A2; explicit unsupported status; max(old,padded); no access or other producer changes. Test mixed-width, generic, tuple, small-width and reference cases before claiming repair.",
+     "producer_first": "Defer patch; first measure competing producer paths beyond local A1/A2, then select repair boundary."
+    }
+   },
+   "bounded_support": {
+    "type": "noul",
+    "instructions": "Evidence supports testing A1/A2-only recursive reservation repair without first resolving every other enum producer, provided intended probes are attributed to A1/A2 and remaining scope is explicitly excluded."
+   },
+   "growth_not_proof": {
+    "type": "noul",
+    "instructions": "Nonshrinking reservation alone is insufficient to prove absence of regressions or consistency across enum producer paths."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "boundary": {
+    "type": "choice",
+    "choice": "recursive_helper",
+    "confidence": 0.88,
+    "probabilities": {
+     "local_arithmetic": 0.01,
+     "recursive_helper": 0.92,
+     "producer_first": 0.07
+    }
+   },
+   "bounded_support": {
+    "type": "noul",
+    "noul": 0.91
+   },
+   "growth_not_proof": {
+    "type": "noul",
+    "noul": 0.96
+   }
+  },
+  "usage": {
+   "input_tokens": 10486,
+   "output_tokens": 82
+  }
+ }
+}
