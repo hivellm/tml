@@ -541,6 +541,36 @@ intermediate code as the way to tell which code generator compiled a program.
 That line is not written on the path the check uses. The report says so and
 uses other evidence.
 
+## Cycle 3 — repairing the `enum` defect
+
+**Opened on 2026-12-05 at 16:26. Running.** Plan:
+`llm-council/active_judge/docs/06-next-cycle-plan.md`. Task:
+`phase0y_enum-payload-reservation-matches-access`.
+
+- The question: can the room the compiler reserves for an `enum` value, the
+  places where it writes and reads the fields, and the copies it makes be
+  brought to agree by a small repair, without breaking what works?
+- How it goes: the five voices propose the smallest repair and how to test
+  it, criticise each other and record what they expect. Voice B checks the
+  code, makes the change and measures before and after on the same programs.
+- Three possible results: a repair that is verified, a repair that is
+  rejected, or a validation that could not be completed, with the exact
+  reason.
+- It decides nothing about architecture. Row 10 stays with the owner.
+
+**The starting point is measured** (16:15 to 16:17; record:
+`llm-council/bench/2026-12-05-cycle3-baseline.md`). The two test programs of
+Cycle 2 were built three times and run nine times each on the compiler as it
+is committed (v0.3.95).
+
+- The struct cases pass in 9 of 9 runs.
+- The `enum` case fails the same six checks and crashes at the end in 9 of 9
+  runs.
+- The code the compiler generates for the two programs is the same as in
+  Cycle 2, apart from the line that carries the version number. The three
+  versions committed since then did not touch this defect in either
+  direction.
+
 ## Log
 
 | Date | Step | What happened |
@@ -589,3 +619,5 @@ uses other evidence.
 | 2026-12-05 | v0.3.94 | 15:41: the number repair committed (`72ce5a5f`) after a rebuild with the new version number. On the rebuilt compiler: `core/str` 33 of 33, the regression folder 21 of 21, the option and result folders 40 of 48 with the same 8 files failing as before. Findings G-178 to G-181 written into file 13 of the review. |
 | 2026-12-05 | default reader | 15:43 to 16:07: task `phase0x`, written by an agent in four rounds and read by voice B after each. The change itself is three lines. The task's own check names an old test of library builds; that test pointed at a folder that no longer exists. Rewritten, it failed on every step, which led to two older defects of `tml build`: the usual build of any program with two or more functions has failed since April, and a library build produced no library. Both repaired in the same version. Voice B confirmed the first one on the compiler of July (two builds of two fail; with the cache option off it passes). |
 | 2026-12-05 | v0.3.95 | 16:13: committed (`55f1bd2c`) after the checks on the rebuilt compiler: the new test 17 of 17, the library test 7 of 7, the two older command-line tests 39 of 39 and 9 of 9, `core/str` 33 of 33. Task archived. Findings G-182 (repaired) and G-183 (recorded) written into file 13 of the review. |
+| 2026-12-05 | baseline | 16:15 to 16:17: the two test programs of Cycle 2 run again on the compiler as committed (v0.3.95), three builds and nine runs each. Same results as in Cycle 2: the struct cases pass, the `enum` case fails the same six checks and crashes. The generated code differs from Cycle 2's only in the line with the version number. Record: `llm-council/bench/2026-12-05-cycle3-baseline.md`. |
+| 2026-12-05 | cycle 3 | Opened by voice B at 16:26, as item 1.2 of task `phase0y`. The document the judge reads at every step was brought up to date with the three versions committed since Cycle 2; the five voices and Jev answered a test call; the loop was started. |

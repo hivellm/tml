@@ -23,6 +23,7 @@ Facts gathered for this cycle (start here):
 - docs/patches/v0.3.95.md — `tml build` and `tml run` use the compiler's own parser by default; two older defects of `tml build` repaired (the default build of any program with two or more functions, and library output); what was not exercised
 - llm-council/bench/2026-12-05-e1-results.md — complete record of experiment E1 (16 cold runs, commands, hashes, gates, scored predictions, restoration)
 - llm-council/bench/2026-12-05-voice-b-predictions.md — voice B's predictions, recorded before each measurement, with outcomes (E1 and the parser repair)
+- llm-council/bench/2026-12-05-cycle3-baseline.md — the baseline of Cycle 3: the two probes of Cycle 2 run again on the committed compiler (v0.3.95), three builds and three runs each, with the compiler's identity. The results are those of Cycle 2 and the IR differs only in the version string
 - llm-council/active_judge/queue/007-reply.md — the parser repair: gates, changed files, build identity, measurements, deviations
 - llm-council/active_judge/queue/008-reply.md — review of the parser repair: exact diff, old and repaired binaries on 86 manifests, findings, build-system scoping, what was not run, residual risks
 - llm-council/active_judge/queue/011-reply.md — voice B's adversarial review of Question B with the code inspection. One statement there is weaker than the record: it calls the suite's use of the AST generator a hypothesis "not counted", while file 02, G-020, counts it (at least 1,997 of 2,007 test files)
@@ -65,7 +66,13 @@ Cycle 2 (closed 2026-12-05 at 10:18):
 - llm-council/active_judge/docs/04-layout-experiment-preregistration.md — the protocol fixed before the run, with the predictions
 - llm-council/active_judge/queue/018-reply.md — voice B's report of the run
 - llm-council/active_judge/docs/05-layout-experiment-decision.md — the decision: a reproduced local defect, to be repaired where it is
-- llm-council/active_judge/docs/06-next-cycle-plan.md — the plan for Cycle 3, the bounded repair of the enum layout defect (the open cycle)
+
+Cycle 3 (opened 2026-12-05; the open cycle):
+- llm-council/active_judge/docs/06-next-cycle-plan.md — the plan: the question, the voices and the sequence, the validation contract to lock before execution, the constraints and the completion criterion
+- llm-council/bench/2026-12-05-cycle3-baseline.md — the "before" side of the validation, already measured on the committed compiler
+- docs/analysis/general-review-2026-12/11-layout-experiment-2026-12-05.md and 12-layout-experiment-probes-2026-12-05.md — the defect with its IR lines (G-151, G-152), what was predicted and not run (G-153, hypotheses H3 to H5), and the probe programs
+- .rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md — the task: sites to verify (1.3), regression shapes (1.5), hypotheses H3 and H4 (1.6), matched validation (1.7) and the gate voice B will run (1.8). Item 1.4 is voice B's own reading of the repair: not for the other voices before they have proposed
+- The enum rules in the code are the last five lines of "Code entry points" above
 
 Method:
 - llm-council/README.md — how this structure works, with the lessons of Cycle 1

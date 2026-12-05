@@ -1,21 +1,14 @@
 # Compiled state of the council
 
-Long-term memory, kept by voice B. Last compiled 2026-12-05, at the close of
-Cycle 2 (after step 54). Sources: "file NN, G-NNN" means
+Long-term memory, kept by voice B. Last compiled 2026-12-05, at the opening
+of Cycle 3 (after step 54). Sources: "file NN, G-NNN" means
 `docs/analysis/general-review-2026-12/`; other names are files of this folder.
 
 ## Current cycle
 
-**No cycle is open.** Cycle 2 was closed by the judge on 2026-12-05 at 10:18
-(step 54). Its decision is `05-layout-experiment-decision.md`; its question,
-protocol and results are `03-next-cycle-plan.md`,
-`04-layout-experiment-preregistration.md`, `queue/018-reply.md` and files 11
-and 12.
-
-**Planned next: Cycle 3, a bounded repair of the enum layout defect.** Plan:
-`06-next-cycle-plan.md`. Not opened yet: voice B opens it once the three
-repairs that are uncommitted in the tree (tasks `phase0w`, `phase0p`,
-`phase0o`) are committed, so that the baseline of the repair is a commit.
+**Cycle 3 is open: a bounded repair of the enum layout defect.** Opened by
+voice B on 2026-12-05. Plan: `06-next-cycle-plan.md` (voices, sequence and
+validation contract). Task: `phase0y_enum-payload-reservation-matches-access`.
 
 - **Question.** Can local enum allocation, payload field access and
   value-copy extent agree after a bounded repair, without breaking the
@@ -26,17 +19,32 @@ repairs that are uncommitted in the tree (tasks `phase0w`, `phase0p`,
 - **Completion.** A measured repair outcome with regression artifacts, or the
   exact reason it could not be done: verified local repair, rejected repair or
   incomplete validation. No architecture decision.
-- **Constraints carried over from Cycle 2.**
-  1. Run probes as test files (`tml test <file>`) or with
-     `tml build --stage=parser:cpp --no-cache`. The default path of
-     `tml build` and `tml run` is broken (fact 14).
-  2. Give every integer literal its type by annotation or suffix (fact 12).
+- **Baseline, already measured** (fact 24,
+  `llm-council/bench/2026-12-05-cycle3-baseline.md`). The pre-repair compiler
+  is a commit: v0.3.95, sources of `55f1bd2c`, nothing uncommitted under
+  `compiler/`. On it the probes of Cycle 2 give the results of Cycle 2.
+- **State of the tree.** No other repair is being built: the compiler is free
+  for this cycle. Voice B makes code changes through the repository's rules
+  (task `phase0y`, quality gates) and commits nothing without them.
+- **Constraints.**
+  1. Matched runs use the commands of Cycle 2:
+     `tml build <file> --stage=parser:cpp --no-cache`, then the program. The
+     option now names the default parser (fact 14). Without `--no-cache`,
+     `tml build` generates code in several units (fact 23): a different path,
+     to be named when used.
+  2. The probes keep their typed literals, so the inputs stay those of
+     Cycle 2 (fact 12 is repaired, the suffixes are harmless).
   3. Run each case three times before reading it (fact 13).
   4. Print results on standard error and compare outputs with the memory
      tracker's warning lines removed (fact 19).
-  5. One build tree, shared with other repair work. Voice B reports the
-     compiler's identity: the commit, and whether uncommitted compiler
-     changes were built in.
+  5. One build tree, one user of the compiler at a time. Voice B reports the
+     compiler's identity with every measurement: commit, binary hashes, and
+     whether uncommitted compiler changes were built in.
+  6. Item 1.4 of the task's `tasks.md` states voice B's own reading of the
+     repair. It is not shown to the other voices before they have proposed.
+  7. A change in the code generator reaches every test. The gate that voice B
+     will run is item 1.8 of the task; results are compared with the second
+     full run (fact 21), not with an expectation that everything passes.
 
 ## Facts established
 
@@ -53,7 +61,8 @@ Cycle 1, measured on v0.3.90 (files 01, 05, 06):
    81 s against 53 s (G-085). Every voice had predicted the opposite.
 4. The compiler's C++ unit tests (86 files) cannot be configured or compiled;
    the pre-push hook skips them and reports success (G-100 to G-102).
-5. `tml test` ignores options it does not know (G-086).
+5. `tml test` ignored options it did not know (G-086). **Repaired in
+   v0.3.93:** unknown options are refused and `--help` runs nothing.
 
 Read in code (files 02 and 07):
 
@@ -87,30 +96,26 @@ After Cycle 1, 2026-12-05, branch `fix/review-2026-12-followups` (file 09):
     in `compiler-tml`, out of the workspace since July and still scanned). In
     the product 279 of 1985 do not pass: 126 at compile time, 153 at run
     time (G-130, G-131). The list is file 10.
-12. **Integer-literal width regression of v0.3.90.** The checker does not
-    carry the expected type to a literal through most expression forms and
-    records I64; the generator then emits 64 bits into a 32-bit slot. 37
-    failing files. `sum_pair((3, 7))`, `f(Just(7))` and `write_i32(ptr, 42)`
-    are enough (G-133). A repair is written and built, not committed (task
-    `phase0w`): 39 of its 46 target files pass. The seven left are written
-    for the old I32 default (a method called on a bare literal, the
-    test-only `alloc` whose meaning depends on the literal's width, a loop
-    index from a bare `0` stored into an I32 field) or hit a library name
-    collision in the pre-compiled library path.
+12. **Integer-literal width regression of v0.3.90** (G-133): a literal with
+    no type was recorded as I64 where 32 bits were expected. 37 failing
+    files. **Repaired in v0.3.94:** a literal takes the type its context
+    asks for; the 37 files pass. What a bare literal does where no context
+    fixes it (a range bound, a method receiver) is an open question, below.
 13. **Run-time results are not stable.** `std/db` (33 files), same binary and
-    sources, four runs: 10, 12, 7 and 7 failing files (G-136). 112 of the 167
-    run-time failures are crashes, most of them memory errors (G-134).
-14. **`tml build` and `tml run` default to a parser stage served by a stale
-    executable of the frozen `compiler-tml`.** An import without braces
-    (`use a::b::C`) fails there with a damaged module path, 14 of 14 tries.
-    `--stage=parser:cpp` and `tml test` are not affected (G-138). Task
-    `phase0x`.
+    sources, four runs on v0.3.92: 10, 12, 7 and 7 failing files (G-136). On
+    v0.3.94 the same folder gave the same 5 failing files in four runs. 112
+    of the 167 run-time failures of the first run are crashes, most of them
+    memory errors (G-134).
+14. `tml build` and `tml run` defaulted to a parser stage served by a stale
+    executable of the frozen `compiler-tml`; a common import form failed
+    there 14 times of 14 (G-138). **Repaired in v0.3.95:** the compiler's
+    own parser is the default; `--stage=parser:tml` selects the other.
 15. `scripts/known-failures.txt` covers 24 of the 374 failing files and
     nothing reads it (G-135). The runner's summary cannot be reconciled with
     its failure list without reading its code (G-139). `scripts/build.bat`
     reports success while its last step fails (G-141).
 
-Cycle 2, measured on 2026-12-05 on v0.3.92 plus the uncommitted repairs
+Cycle 2, measured on 2026-12-05 on v0.3.92 plus the then uncommitted repairs
 (files 11 and 12):
 
 16. **Structs agree.** An ordinary struct, a local `@packed` struct and an
@@ -138,6 +143,50 @@ Cycle 2, measured on 2026-12-05 on v0.3.92 plus the uncommitted repairs
     so raw outputs never match. An import of a file next to the driver works
     (G-154).
 
+After Cycle 2, 2026-12-05, same branch, nothing pushed (file 13; patch notes
+`docs/patches/v0.3.93.md`, `v0.3.94.md`, `v0.3.95.md`):
+
+20. **Three versions committed:** v0.3.93 (`a026a6c2`: manifest errors,
+    strict command-line options), v0.3.94 (`72ce5a5f`: the literal repair),
+    v0.3.95 (`55f1bd2c`: default parser, two defects of `tml build`).
+21. **Second full run** (the literal repair shortly before its commit as
+    v0.3.94, 78 minutes): 2105 files, 283 do not pass, against 374. 99 files
+    now pass. 8 that passed now fail; run again, four pass every time, one
+    depends on load, two free a block twice (`std/db`, G-181) and one reads
+    freed memory (the HTTP router, G-180). None shows a cause inside the
+    repair.
+22. **Found during the repairs and not repaired** (file 13). A call to a
+    function name that several library modules declare is resolved by the
+    order of a hash table, not by the file's imports: 80 names exposed, and
+    a test result can move for reasons unrelated to a change (G-179).
+    Library types of the same name collide in the code generator: 29 names
+    are declared by two or more library files, four pairs were seen
+    colliding and repaired narrowly in v0.3.94 (G-169). A value kept in a
+    local `Maybe` is never dropped (G-177). The HTTP route table reads strings
+    freed when the route was added (G-180). A function declared twice in one
+    file is reported as something else (G-178). `--stage=<name>:tml` is
+    accepted for six stage names and read for two (G-183).
+23. **The default `tml build` was broken for months and no test saw it.**
+    From April 2026 to v0.3.94 the build with the cache on failed for every
+    program with two or more functions: the module is cut into units and each
+    unit referred to metadata that only the uncut form defined (G-182). A
+    library build produced no library (G-162). Both repaired in v0.3.95. No
+    test goes through `tml build`; its checks are two shell scripts started
+    by hand.
+24. **Cycle 3 baseline, measured on v0.3.95 as committed**
+    (`llm-council/bench/2026-12-05-cycle3-baseline.md`). Three builds and
+    three runs of each probe of Cycle 2. Struct controls: 90 of 90 predicates
+    pass, exit code 0, 9 of 9 runs. Enum case: predicates 3, 6, 9, 10, 14 and
+    15 fail and the program ends with a segmentation fault, 9 of 9 runs. The
+    IR of each program differs from the IR of Cycle 2 in the two lines that
+    carry the version string and in nothing else: the three versions did not
+    change what is generated for these programs.
+25. **Four files of `lib/core/tests` still crash on v0.3.94** after the
+    literal repair made the rest of their folders pass: `option_zip`,
+    `option_zip_with2`, `option_inspect`, `outcome_transpose2` (0xC0000409,
+    0xC00000FF). Not traced. They are candidates for the enum defect only
+    because they build tuple or nested enum payloads.
+
 ## Decided; do not reopen
 
 - Method: this structure, with the rules in `rules.md` (the owner's order).
@@ -160,19 +209,25 @@ Cycle 2, measured on 2026-12-05 on v0.3.92 plus the uncommitted repairs
 
 ## The owner's answers (2026-12-05)
 
-- Approved and done: the reader repair committed (v0.3.91) and merged into
-  `main`; the decorator work finished as its own commit (v0.3.92); the full
-  run recorded; claims name scope and evidence (README and specifications
-  corrected, task `phase0r`).
-- Approved, in progress as tasks: an unreadable manifest is an error
-  (`phase0o`); `tml test` refuses unknown options (`phase0p`); the C++ tests
-  run automatically (`phase0q`); measure the optimised compiler (`phase0s`);
-  profile IR generation (`phase0t`). Approved: open Cycle 2.
+- Approved and done: the reader repair (v0.3.91, merged into `main`); the
+  decorator work (v0.3.92); the full run recorded; claims name scope and
+  evidence (`phase0r`); an unreadable manifest is an error (`phase0o`) and
+  `tml test` refuses unknown options (`phase0p`), both v0.3.93; the literal
+  repair (`phase0w`, v0.3.94); the default parser (`phase0x`, v0.3.95).
+- Approved, tasks not started: the C++ tests run automatically (`phase0q`);
+  measure the optimised compiler (`phase0s`); profile IR generation
+  (`phase0t`).
+- The owner's order is to carry out the tasks filed from the council's
+  recommendations. `phase0y` is the one filed from Cycle 2, and opening
+  Cycle 3 is its item 1.2.
 - The owner's rule: a task exists only for what the council recommended.
   "Keep" and "defer" recommendations get no task and stand as written in the
   `owner-pending-*` documents: premise, acceptance scope, semantic spine,
   stable IDs, effects, contracts, classes, metaprogramming, vocabulary; also
   the batch default and a supplementary engine.
+- Rows 20 to 27 of the table in `llm-council/STATUS.md` are voice B's own
+  recommendations to the owner, made after Cycle 1. No other voice has seen
+  them and the owner has not answered them.
 - The owner explained the VM idea: a stable core compiled once and not at
   every run. Voice B's analysis is file 08 (G-120 to G-125), not yet seen by
   the other voices. It comes after the repairs, as a candidate for a later
@@ -180,23 +235,22 @@ Cycle 2, measured on 2026-12-05 on v0.3.92 plus the uncommitted repairs
 
 ## Open questions
 
-- The repair of the enum defect (Cycle 3, not opened yet).
+- The repair of the enum defect (this cycle).
 - Do two units disagree on the size of one enum (H3 of file 11)? Does access
   in place through a reference reach the field after the enum (H4)?
 - Why does the enum probe crash at exit?
-- What corrupts memory in the suites of G-134 (`std/ia`, `std/protobuf`,
-  `std/http`, `std/db`)? The runner reports the kind of crash, not the place.
-  Whether the enum defect is part of it is untested (H5).
-- How far should a number written without a type adapt to its context: the
-  other bound of a range, the receiver of a method, an argument of a
-  function with one variant per width? The specification lists typed
-  bindings, fields, parameters, casts and the other operand of an arithmetic
-  or comparison expression.
-- Does the narrowed `@repr` tag add failures in `std/db`? The runs cannot
-  tell (G-137).
-- Should a value of one integer width be accepted where another is expected,
-  with no conversion? The checker accepts it today. No voice has examined it;
-  a candidate decision for the owner.
+- How many enums of the libraries have an affected shape? Not counted.
+- What corrupts memory in the suites of G-134? One cause is known and is a
+  library defect: the HTTP router reads strings it freed (G-180). Two
+  `std/db` test files free a block twice, cause not traced (G-181).
+  `std/ia` and `std/protobuf` are not traced. Whether the enum defect is
+  part of any of it is untested (H5).
+- How far should a number written without a type adapt to its context, and
+  should a value of one integer width be accepted where another is expected
+  with no conversion? Rows 20 and 25 of the status table; no voice has
+  examined them.
+- Does the narrowed `@repr` tag add failures in `std/db`? The runs of
+  v0.3.92 could not tell (G-137).
 - How fast the optimised compiler is (`phase0s`); what the remaining seconds
   of a tiny test are made of (`phase0t`); library code generated once and
   reused (file 08).
@@ -213,12 +267,13 @@ Cycle 2, measured on 2026-12-05 on v0.3.92 plus the uncommitted repairs
   statement that a recommendation rests on is read again in the code first.
 - **"Done" by checkbox** (G-060). A result counts when voice B ran it.
 - **Agreement among voices is not evidence** (fact 3).
-- **A passing suite says nothing about the generator it did not go through**
-  (fact 6).
+- **A passing suite says nothing about the path it did not go through**
+  (facts 6 and 23). A repair is checked on the path its users take.
 - **One run is one sample** (fact 13). A run-time result is repeated before
   it is read.
-- **A probe can fail for a reason unrelated to its question** (facts 12 and
-  14). Check the control case first.
+- **A probe can fail for a reason unrelated to its question** (fact 22,
+  G-179, is live; facts 12 and 14 were two such reasons). Check the control
+  case first.
 - **Lopsided choices put to Jev return 1.0 and add little.** Put to Jev the
   options the voices disagree about.
 - **"The write and the read use the same address, so the value survives."**
