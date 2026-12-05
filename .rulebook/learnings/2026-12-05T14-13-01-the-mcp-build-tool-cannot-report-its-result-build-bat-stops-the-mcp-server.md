@@ -1,0 +1,6 @@
+# The MCP build tool cannot report its result: build.bat stops the MCP server
+**Source**: manual
+**Date**: 2026-12-05
+**Related Task**: phase0q_cpp-tests-run-automatically
+**Tags**: build, mcp, verify, tooling
+On 2026-12-05 `mcp__tml__project_build` returned "Connection closed" twice while the build it started ran to the end (binaries rewritten, new version reported). Cause: `scripts/build.bat` stops `tml_daemon.exe`, the process that serves the `mcp__tml__*` tools, as its first step. An agent told to stop when the build fails stopped, although the build had succeeded. Build with `cmd //c "scripts\\build.bat" > .sandbox/<name>.log 2>&1` and read the log; verify the result with `build/debug/bin/tml.exe --version` and the log's "Build Complete" block. Run suites with the direct CLI too (`build/debug/bin/tml.exe test --suite=<name> --no-cache`). The `/verify` skill names the MCP tools; until it is changed, give its agent the direct commands. Recorded as G-173 in docs/analysis/general-review-2026-12/13-found-during-the-repairs-2026-12-05.md.
