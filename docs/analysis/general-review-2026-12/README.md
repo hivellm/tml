@@ -1,0 +1,127 @@
+# General review — December 2026
+
+**Requested by the owner on 2026-12-05.** Scope: why the tests are slow and
+whether a VM, interpreter or JIT "hybrid" is the answer; and what to watch for
+regarding the project's premise and the way earlier AI models built it.
+
+State reviewed: branch `fix/era0-stabilization` at `95994ff3`, v0.3.90, last
+commit 2026-07-23, with the uncommitted `phase0f` work in the tree.
+
+## How to read this folder
+
+Findings are numbered `G-NNN` across all files. Each has evidence, impact and a
+confidence level. Evidence is labelled: MEASURED (run or counted on this date),
+CODE (read in source), GIT, DOC (a repository document says so; not
+re-verified) and INFERRED (a conclusion).
+
+| File | Question | Findings |
+|---|---|---|
+| [01-where-test-time-goes.md](01-where-test-time-goes.md) | Is the linker what makes tests slow? | G-001 to G-011 |
+| [02-execution-paths-and-linker-free-options.md](02-execution-paths-and-linker-free-options.md) | What would running tests without the linker take, and what are the alternatives? | G-020 to G-031 |
+| [03-premise-then-and-now.md](03-premise-then-and-now.md) | What did the project set out to be, and what is it now? | G-040 to G-046 |
+| [04-how-earlier-models-built-it.md](04-how-earlier-models-built-it.md) | Which habits of the earlier AI-driven work should not be repeated? | G-060 to G-075 |
+| [05-workspace-discovery-regression.md](05-workspace-discovery-regression.md) | Why does every test file re-read the whole library, and why do large runs fail? | G-080 to G-087 |
+| [06-cpp-unit-tests-do-not-build.md](06-cpp-unit-tests-do-not-build.md) | Do the compiler's own C++ unit tests still build and run? | G-100 to G-102 |
+| [07-active-generator-and-layout-authority.md](07-active-generator-and-layout-authority.md) | Which code generator is in use, who decides struct layout, and what exists of the features the premise refers to? | G-110 to G-115 |
+
+The LLM council that weighs these facts is in `llm-council/` (method in
+`llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
+Its first cycle closed on 2026-12-05: the decision on tests, the
+recommendations waiting for the owner and the plan for the next cycle are
+summarised in `llm-council/STATUS.md`.
+
+## Summary of the facts
+
+**Tests.**
+- A change made on 2026-07-20 stops the compiler from reading the project's own
+  `tml.toml`, silently. Since then it re-reads the whole library dozens of
+  times per test file, and runs of 32 files or more fail (2 of 33 tests pass
+  in `core/str`). Confirmed by experiment on 2026-12-05: moving five comment
+  lines in that file, with no rebuild, makes cold test runs 28 to 45% faster
+  (a tiny test from 12.6 s to 8.0 s, a 23-file suite from 108 s to 59 s) and
+  brings `core/str` back to 33 of 33. The file was put back afterwards (G-080
+  to G-083, and the E1 section of file 05).
+- The part of the compiler that reads `tml.toml` was repaired the same day, in
+  the working tree and not committed. With `tml.toml` untouched, `core/str`
+  passes 33 of 33 again and library code is kept in memory again. Fifteen new
+  unit tests cover it; 13 of them fail with the old reader. A manifest that
+  cannot be read is still silent (file 05, "The repair").
+- A review of that repair the same night found nothing that prevents keeping
+  it: on 86 sample manifests the repaired reader accepts everything the old
+  one accepted, with the same result, plus 32 it wrongly refused. Nothing runs
+  the 15 new tests automatically, and the reader accepts a line with an empty
+  key (file 05, "Review of the repair", and G-087).
+- The compiler's own C++ unit tests (86 files) do not build: the test program
+  cannot be configured with the default toolchain since March 2026, several
+  files no longer compile, and the pre-push hook skips them while reporting
+  success (G-100 to G-102).
+- The batch mode for large runs, once it works again, is slower than not using
+  it on a 33-file suite: 81 s against 53 s. It switches itself on from 32 files
+  (G-085).
+- `tml test` ignores options it does not know; `tml test --help` starts the
+  full run, and the one full run started that way crashed after 56 seconds
+  (G-086).
+- Every figure in file 01 was measured before the experiment, in the degraded
+  state: those times are 1.4 to 1.8 times what the same runs take with the
+  manifest readable. Compiling up to the end of IR generation is still the
+  largest part afterwards (4.8 of the 8.0 seconds of a tiny test), and 98% of
+  the IR produced for that file is library code produced again for each file.
+- Editing one assertion in a test costs the full cold price of that file
+  (G-010).
+- The linker is not the problem. One link takes 0.10-0.42 s; LLVM takes
+  0.09-0.21 s per file; running the tests takes 0.014 s (G-001, G-002).
+- 70-95% of a cold run is the compiler generating LLVM IR text, and it
+  regenerates library code for every test file: 8 of the 10.7 seconds for a
+  tiny test, 104 of the 107 seconds for a 23-file suite (G-003).
+- Every call pays about 2.3 s before doing any work, 1.45 s of it hashing an
+  unchanged 71 MB DLL (G-004).
+- Reruns with nothing changed are already fast (2-3.5 s). The pain is the cold
+  run, which follows every change to the compiler (G-005).
+- The compiler used for tests is the unoptimised build; July measured the
+  optimised one at about twice the speed (G-007).
+- A JIT engine already exists in the tree, switched off. It would remove the
+  part that costs tenths of a second (G-024, G-008).
+- A VM or interpreter would skip IR generation, but as a second implementation
+  of the language, and it cannot test the code generator while the code
+  generator is what is being repaired (G-005, G-027, G-028).
+
+**Premise.**
+- Three of the five founding pillars (stable IDs, effects and capabilities,
+  formal contracts) left the README between December 2025 and February 2026
+  with no recorded decision (G-040).
+- One of the three, contracts, exists in part in today's compiler and is not
+  mentioned anywhere: a pre-condition is checked when the program runs, a
+  post-condition is only type-checked (G-112). No stable-ID or effects
+  mechanism was found (G-111, G-114).
+- The README says every language feature is implemented. Two features the
+  specification describes, user-defined decorators and `quote`, exist only as
+  reserved words (G-113).
+- The central claim, that models write TML more accurately than other
+  languages, has never been measured; the project's own papers say so (G-041).
+- The usage data that does exist points at the feedback loop: in April 2026
+  more than half of one developer's tool calls were test runs (G-044).
+
+**Method.**
+- Tasks were recorded as complete on weaker tests than their titles (G-060);
+  mechanisms were built and not connected (G-061); most things exist twice
+  (G-062); a green test run did not mean passing tests until July (G-064).
+- The compiler chooses between its two code generators file by file. The older
+  one, which the project's documents call legacy, compiles at least 99.5% of
+  the tests; the newer pipeline gets only files with no library import, no
+  generic and no destructor (G-020, G-110).
+- The memory layout of a struct is worked out in at least five places that
+  agree with each other only through the struct's name (G-111).
+- Automated test runs on GitHub existed and were switched off on 2026-03-30
+  (G-064, corrected).
+- The July 2026 stabilisation pivot was correct and produced real fixes
+  (file 04, "What the earlier work got right").
+
+## What changed since these decisions were made
+
+- The question "where does the time go" now has measurements instead of an
+  assumption. Two written plans and one published projection were aimed at the
+  linker and at process start (G-008, G-029, G-030).
+- Decisions are now taken through several model families that must cite
+  evidence and try to refute each other, with one participant able to run
+  experiments (`llm-council/README.md`). The single-model failure this replaces is
+  recorded in G-067.
