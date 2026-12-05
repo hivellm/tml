@@ -12,8 +12,13 @@ Facts gathered for this cycle (start here):
 - docs/analysis/general-review-2026-12/08-stable-core-compiled-once.md — written after cycle 1, by voice B alone: the owner's purpose behind the VM idea (a stable core that is not recompiled at every run), what is already shared and what is not, four forms of such a core, the boundary problems common to all of them, and an order of work for after the repairs (G-120..G-125); no new measurement
 - docs/analysis/general-review-2026-12/09-full-run-baseline-2026-12-05.md — written after cycle 1, by voice B alone: the first full test run recorded file by file, on v0.3.92 (2086 files, 374 do not pass), the signatures of the failures, the integer-literal width regression of v0.3.90, the run-to-run variation of run-time results, the check of the `@repr` change on `std/db`, and the default path of `tml build` and `tml run` that no test takes (G-130..G-142)
 - docs/analysis/general-review-2026-12/10-full-run-file-list-2026-12-05.md — the 374 files of that run, one by one, grouped by signature
+- docs/analysis/general-review-2026-12/11-layout-experiment-2026-12-05.md — the experiment of Cycle 2: three struct cases agree in every run; an enum variant `(I32, I64, I32)` is given 16 bytes and accessed as 24, its third field is lost, a neighbouring value is overwritten and the program crashes (G-150..G-154); hypotheses H3 and H4 were not run
+- docs/analysis/general-review-2026-12/12-layout-experiment-probes-2026-12-05.md — the probe programs of that experiment, the commands, the hashes and the outputs
+- docs/analysis/general-review-2026-12/13-found-during-the-repairs-2026-12-05.md — written after cycle 2, by voice B alone: what the three repairs turned up (G-160..G-181), among them the default path of `tml build` losing the entry point of a one-line program in 8 of 40 builds, `alloc` reserving items or bytes depending on the width of its argument, library structs with the same name colliding in the code generator (29 names exposed, four pairs seen), a value kept in a local `Maybe` that is never dropped, a call to a function name that several modules declare being resolved by the order of a hash table (80 names exposed), the route table of the HTTP library reading strings that were freed when the route was added, and two database test files that free a block twice and pass or crash depending on which files share their test program
 - docs/specs/25-DECORATORS.md — the decorator specification; section 8.2 says what `@repr`, `@packed` and `@flags` do since v0.3.92 and lists the known gaps (8.2.6)
 - .rulebook/tasks/phase0v_enum-and-struct-layout-leftovers/tasks.md — layout defects recorded while v0.3.92 was written and not fixed (explicit discriminants, `@flags` of an imported module, `align_of`, `size_of` on the MIR path, and others)
+- .rulebook/tasks/phase0y_enum-payload-reservation-matches-access/proposal.md and tasks.md — the task filed from the decision of Cycle 2. Item 1.4 of tasks.md states voice B's own reading of what the repair is: do not pass it to the other voices before they have proposed
+- docs/patches/v0.3.93.md — what changed in the compiler after the experiment of Cycle 2: manifest errors, strict command-line options, tool lookup from a project folder; its last section lists the defects found and not repaired
 - llm-council/bench/2026-12-05-e1-results.md — complete record of experiment E1 (16 cold runs, commands, hashes, gates, scored predictions, restoration)
 - llm-council/bench/2026-12-05-voice-b-predictions.md — voice B's predictions, recorded before each measurement, with outcomes (E1 and the parser repair)
 - llm-council/active_judge/queue/007-reply.md — the parser repair: gates, changed files, build identity, measurements, deviations
@@ -42,12 +47,23 @@ Code entry points (large files; a read shows only the first 24,000 characters, s
 - compiler/src/testing/testing_compile.cpp — per-suite compile and link
 - compiler/src/query/query_core.cpp — the AST/MIR gate
 - compiler/runtime/core/essential.c — panic, watchdog, crash capture
+- compiler/src/codegen/llvm/decl/enum.cpp — how the AST generator declares an enum and its instantiations (the reserved payload)
+- compiler/src/codegen/llvm/expr/call_enum.cpp — how a variant is built (the field writes)
+- compiler/src/codegen/llvm/control/when.cpp — how a variant is matched (the field reads)
+- compiler/src/codegen/llvm/core/llvm_types.cpp and compiler/src/codegen/llvm/decl/llvm_struct_decl.cpp — the rules that rebuild an enum's type from the registry
+- compiler/src/codegen/mir_codegen.cpp — the enum rule of the MIR generator
 
 Cycle 1 (closed 2026-12-05; the owner's answers are in 00-compiled.md):
 - llm-council/active_judge/docs/02-test-loop-decision.md — the decision on the test loop
-- llm-council/active_judge/docs/03-next-cycle-plan.md — the plan for Cycle 2, the layout check (the open cycle)
+- llm-council/active_judge/docs/03-next-cycle-plan.md — the plan for Cycle 2, the layout check (closed)
 - llm-council/active_judge/docs/owner-pending-*.md — eleven recommendations; the "keep" and "defer" ones stand as written
-- llm-council/STATUS.md — both cycles in plain language, with the table of decisions
+- llm-council/STATUS.md — the cycles in plain language, with the table of decisions
+
+Cycle 2 (closed 2026-12-05 at 10:18):
+- llm-council/active_judge/docs/04-layout-experiment-preregistration.md — the protocol fixed before the run, with the predictions
+- llm-council/active_judge/queue/018-reply.md — voice B's report of the run
+- llm-council/active_judge/docs/05-layout-experiment-decision.md — the decision: a reproduced local defect, to be repaired where it is
+- llm-council/active_judge/docs/06-next-cycle-plan.md — the plan for Cycle 3, the bounded repair of the enum layout defect (the open cycle)
 
 Method:
 - llm-council/README.md — how this structure works, with the lessons of Cycle 1

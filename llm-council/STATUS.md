@@ -342,14 +342,74 @@ whose import is written in the most common form does not build (14 tries of
 14). The tests never take this path, which is why nothing showed it. Filed as
 task `phase0x`.
 
-**Being repaired now.** Three changes are written and are being compiled
-together for the first time. Nothing of them is committed yet.
+**Repaired and committed as v0.3.93** (`a026a6c2`, on this branch).
 
-- The 64-bit against 32-bit number defect (task `phase0w`).
-- `tml test` and the other commands refuse an option they do not know (row 3,
-  task `phase0p`).
-- A `tml.toml` that cannot be read is an error with a message (row 2, task
-  `phase0o`).
+- A `tml.toml` that cannot be read is an error that names the file, the line
+  and the reason (row 2, task `phase0o`). Before, the compiler carried on as
+  if the file did not exist.
+- `tml test` and four other commands refuse an option they do not know, and
+  `--help` prints the options without running anything (row 3, task
+  `phase0p`).
+- Found while testing these and repaired with them: `tml build` only produced
+  a program when it was started from the top folder of the repository. From
+  inside a project folder it did not find its own tools.
+
+**Repaired and committed as v0.3.94** (`72ce5a5f`, on this branch).
+
+- The 64-bit against 32-bit number defect (task `phase0w`). A number written
+  without a type now takes the size that the place it is written in asks for.
+  The 37 files that failed for this reason pass.
+- Found while testing it and repaired with it: library types with the same
+  name were mixed up when tests run in groups (four pairs of names, 38 groups
+  of the full run); `Maybe::iter()` did not give an iterator; 20 test files
+  were written for older meanings of two memory functions.
+- The full suite was run a second time (78 minutes, 2105 files): 283 files do
+  not pass, against 374. 99 files that failed now pass.
+- 8 files passed in the first run and failed in the second. Each was run
+  again several times. Four pass every time and one sometimes runs out of
+  time: the machine was busier during the full run. Two belong to the
+  database layer and free the same memory twice; in four runs of their whole
+  folder they pass every time, and that folder now gives the same 5 failing
+  files in each run, where the first run's compiler gave 10, 12, 7 and 7. One
+  hits the router defect described below. None of the eight shows a cause
+  inside the repair.
+- Two conditions of the task were not met to the letter ("the two folders
+  pass", "no test that passed fails"). Voice B closed the task on an amended
+  reading, written in the task itself with every exception listed. The owner
+  can reopen it.
+
+**Found during the repairs, not repaired.**
+
+- A one-line program fails to build with `tml build` about one time in five (8
+  of 40 tries) and never when the compiler's own reader is asked for (0 of 40).
+  It is the stale side program of row 19 again, this time losing the name of
+  the main function. One more reason for row 19.
+- The tool that builds the compiler from an assistant session cannot report
+  its own result: the build script stops the tool's server as its first step.
+  The build still runs to the end. Builds are started with the script directly
+  until that is changed.
+- The check that runs before each commit skips the code-format step on this
+  machine, because the format program is not installed.
+- A value kept inside a `Maybe` is not released when the function that holds
+  it ends: its clean-up code never runs (3 of 3 runs of a small program), and
+  a list kept that way keeps its memory until the program ends. Older than
+  these repairs. File 13 of the review, G-177.
+- Which library function a call reaches can depend on chance. When several
+  modules have a function of the same name, the compiler takes the first one
+  it meets in a table whose order is not fixed, and not the one the file
+  imported. 80 function names of the libraries are exposed. One test file
+  went from "crashes" to "does not compile" between the two full runs for
+  this reason. File 13, G-179; row 26.
+- The route table of the HTTP library reads memory it has already given
+  back. A route is found or missed depending on what else the program did
+  with its memory. The code dates from April. File 13, G-180; row 27.
+- Two test files of the database layer free the same memory twice. Whether
+  they pass depends on which other files are compiled with them. Not traced.
+  File 13, G-181.
+- A function written twice in one file is not reported as such: the author
+  gets an error about a name they did not write. File 13, G-178.
+- The tests of the command-line library compile for the first time, and five
+  of the six crash while running.
 
 **New decisions for the owner.** Voice B's recommendations only: no other
 voice has seen them, and none of them is a task unless the row says so.
@@ -361,6 +421,10 @@ voice has seen them, and none of them is a task unless the row says so.
 | 21 | Enum values written by hand (`A = 5`) have no effect outside `@flags` | Implement them or refuse them with an error. Today they are accepted and ignored | task `phase0v`, item 1.2 |
 | 22 | The list of known failures | Retire it and use the per-file record of the full run, or rebuild it from that record | file 09, G-135 |
 | 23 | What the default test run covers | Leave out the self-hosted compiler's tests and the tests that need the network or libraries that are not installed. Decide what to do with the side packages: 95 of their 101 test files fail | file 09, G-131, G-132, G-140 |
+| 24 | `alloc` reserves a different amount depending on the size of the number it is given: with a 32-bit number it reserves that many 4-byte items, with a 64-bit number that many bytes. Since July a number written without a type is 64 bits, so `alloc(5)` went from 20 bytes to 5 with no message | One meaning, bytes, whatever the size of the number. The libraries already use it that way. 30 calls in test files reserved a quarter of what they then used; they are corrected in the sources, the rule itself is not changed | task `phase0w` |
+| 25 | In `for i in 0 to n` the `0` is a 64-bit number even when `n` is 32 bits, so `i` is 64 bits and does not fit a 32-bit field without a written conversion | A bound written without a type follows the other bound. One library file needed four written conversions because of today's rule. It changes which programs are accepted, so it goes to the council together with row 20 | task `phase0w`; `docs/specs/04-TYPES.md`, section 2.1.1 |
+| 26 | Which function a call reaches when several library modules have a function of that name | Repair it as a change of its own, with its own full run, and soon. Until then a change anywhere in the compiler can move test results for reasons that have nothing to do with the change. The candidate repair asks the file's imports first | file 13, G-179 |
+| 27 | The route table of the HTTP library reads memory it has given back | Repair it in the library: the table keeps its own copies of the texts. Small and contained. The same mistake may exist in other library structures that keep raw addresses; nobody has looked | file 13, G-180 |
 
 **What voice B got wrong after the cycle.**
 
@@ -483,3 +547,8 @@ uses other evidence.
 | 2026-12-05 | repairs, second round | 09:53: the author of the number repair handed back its second round. 39 of the 46 target files pass now (30 before), by voice B's own table of that run, with eight new regression tests. The seven left have a known cause each: four were written for the time when a number without a type was 32 bits (three use a test-only memory function whose meaning depends on that, one calls a method on a bare number), one is a library loop that mixes 64 and 32 bits, and two hit a name used by two library modules. |
 | 2026-12-05 | experiment | 09:56 to 10:04: the layout check, as fixed beforehand. Structs: the three cases agree in every run. Enums: the variant with three fields of different sizes is given less room than it uses; the third field is lost, a neighbouring value is overwritten and the program crashes, in every run. Written up as files 11 and 12 of the review. Reply 018 sent and the loop relaunched at 10:16. |
 | 2026-12-05 | judge steps 50-54 | Jev classified the result (a reproduced mismatch, probability 1.0), the judge wrote the decision and the plan for the next cycle, and closed Cycle 2 at 10:18. |
+| 2026-12-05 | repairs, third round | About 10:40 to 10:55: voice B checked the two finished repairs itself. Command line: 39 of 39 checks and 40 of 40 unit tests; the cache command exercised by hand. Manifest: 70 of 70 unit tests, 126 sample files compared against the old reader (68 of the review's 86 read the same, 13 refused before and after, 5 refused now on purpose), and every command tried against a broken file (22 cases, all as specified). One wrong expectation of voice B's own check corrected after reading the code. Found on the way: `tml build` did not work outside the top folder (repaired), and a one-line program loses its main function in 8 of 40 builds with the default reader (not repaired; row 19). |
+| 2026-12-05 | v0.3.93 | 11:06: the manifest and command-line repairs committed (`a026a6c2`) after a rebuild and a rerun of the checks on the rebuilt compiler (`core/str` 33 of 33). Both tasks archived (`c5403e80`). The number repair continues: its author corrected the test sources that were wrong under the July rule, among them 30 calls that reserved a quarter of the memory they used and 159 positions counted in items where the compiler counts bytes. |
+| 2026-12-05 | second full run | 12:55 to 14:13: the whole suite on the number repair, before its commit. 2105 files, 283 do not pass (374 on v0.3.92); 99 files now pass and 8 that passed now fail. The run showed that the repair for same-named library types also caught 26 groups it should not have (one declaration seen under two file names); the rule was corrected and checked on the 66 files concerned. |
+| 2026-12-05 | the eight files | 14:40 to 15:35: voice B ran the eight again, in groups, with and without the runtime option that holds freed memory back. Result: four pass every time, one depends on load, two free memory twice (database layer), one reads freed memory (HTTP router). A debugging agent found the router cause; voice B confirmed it with its own runs. The database folder was run four more times: the same 5 failing files each time. |
+| 2026-12-05 | v0.3.94 | 15:41: the number repair committed (`72ce5a5f`) after a rebuild with the new version number. On the rebuilt compiler: `core/str` 33 of 33, the regression folder 21 of 21, the option and result folders 40 of 48 with the same 8 files failing as before. Findings G-178 to G-181 written into file 13 of the review. |
