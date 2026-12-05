@@ -33,7 +33,7 @@ local.
 - 38 of the 56 are crashes, and 26 of those are heap corruption (0xC0000374): 17 in
   `std/http`, 5 in `std/db`, and one each in `std/crypto`, `std/exception`, `std/file` and
   `std/hash`.
-- Ten of the 17 groups pass whole. `std/http` has 33 of the 56 failures and `std/db` has
+- Nine of the 17 groups pass whole. `std/http` has 33 of the 56 failures and `std/db` has
   10; `std/cli` passes one file of six.
 - Against the second full run of the same day, which is not a matched comparison, 385 of
   the 397 files have the same status. Eight passed there and crash here, all with heap
@@ -414,9 +414,10 @@ comparison after the repair (outputs 023 of the judge's folder) and stay unteste
 
 - One run of 397 files on v0.3.95: the reference outcome of part C, one sample. 42 of the
   56 failures are timeouts or crashes. Since the second full run twelve files moved
-  between passing and not passing and nine moved from one failing class to another. A
-  status of these classes can change with no change of the compiler, which is why the
-  gate rule asks for three more runs before a difference counts.
+  between passing and not passing and ten moved from one failing class to another, one of
+  them from a compile error to a crash. A status of these classes can change with no
+  change of the compiler, which is why the gate rule asks for three more runs before a
+  difference counts.
 - It attributes nothing to the enum defect. A count of failures does not say which of
   them, if any, comes from it.
 - It is not the full suite. With parts A and B, 1551 of the 2036 eligible files have a reference run (350, 804 and 397), and one of them, in
