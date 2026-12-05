@@ -1,0 +1,70 @@
+{
+ "request": {
+  "label": "layout-result-classification",
+  "state": {
+   "protocol": {
+    "file": "llm-council/active_judge/docs/04-layout-experiment-preregistration.md"
+   },
+   "results": {
+    "file": "docs/analysis/general-review-2026-12/11-layout-experiment-2026-12-05.md"
+   },
+   "probes": {
+    "file": "docs/analysis/general-review-2026-12/12-layout-experiment-probes-2026-12-05.md"
+   },
+   "scope": "Cycle asks whether duplicated layout logic produces observable disagreement on paths in use. No architecture decision. B reports AST enum declaration/access storage mismatch plus runtime corruption; core structs agree. Crash cause unlocated. Cross-unit reconstruction and handwritten calculator not exercised. Compiler contains uncommitted repairs; build identity retained."
+  },
+  "questions": {
+   "classification": {
+    "type": "choice",
+    "instructions": "Select reading supported by preregistered evidence, restricted to tested binary and AST path. Do not infer cross-generator or cross-unit disagreement.",
+    "criteria": {
+     "reproduced_mismatch": "Local enum declaration/access mismatch reproduced; recommend bounded local repair and regression validation.",
+     "tested_agreement": "Evidence supports agreement within tested scope, without reproduced layout mismatch.",
+     "not_measurable": "Confounds prevent classifying observed behavior as layout mismatch."
+    }
+   },
+   "physical_mismatch": {
+    "type": "noul",
+    "instructions": "Evidence establishes enum payload storage smaller than field-access layout, independently of crash attribution."
+   },
+   "runtime_corruption": {
+    "type": "noul",
+    "instructions": "Retained IR and repeated outputs support observable corruption from tested enum mismatch, not merely harmless alternative representation."
+   },
+   "scope_limit": {
+    "type": "noul",
+    "instructions": "Results do not establish cross-unit reconstruction disagreement, MIR defects, or cause of unrelated suite crashes."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "classification": {
+    "type": "choice",
+    "choice": "reproduced_mismatch",
+    "confidence": 1.0,
+    "probabilities": {
+     "reproduced_mismatch": 1.0,
+     "tested_agreement": 0.0,
+     "not_measurable": 0.0
+    }
+   },
+   "physical_mismatch": {
+    "type": "noul",
+    "noul": 0.94
+   },
+   "runtime_corruption": {
+    "type": "noul",
+    "noul": 0.94
+   },
+   "scope_limit": {
+    "type": "noul",
+    "noul": 0.96
+   }
+  },
+  "usage": {
+   "input_tokens": 21631,
+   "output_tokens": 114
+  }
+ }
+}

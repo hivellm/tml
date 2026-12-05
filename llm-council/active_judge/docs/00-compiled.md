@@ -1,42 +1,42 @@
 # Compiled state of the council
 
-Long-term memory, kept by voice B. Last compiled 2026-12-05, at the opening of
-Cycle 2 (after step 40). Sources: "file NN, G-NNN" means
+Long-term memory, kept by voice B. Last compiled 2026-12-05, at the close of
+Cycle 2 (after step 54). Sources: "file NN, G-NNN" means
 `docs/analysis/general-review-2026-12/`; other names are files of this folder.
 
 ## Current cycle
 
-**Cycle 2, opened 2026-12-05 by voice B on the owner's approval.** Plan:
-`03-next-cycle-plan.md`. Dossier: file 07 (G-110, G-111), and fact 10 below.
+**No cycle is open.** Cycle 2 was closed by the judge on 2026-12-05 at 10:18
+(step 54). Its decision is `05-layout-experiment-decision.md`; its question,
+protocol and results are `03-next-cycle-plan.md`,
+`04-layout-experiment-preregistration.md`, `queue/018-reply.md` and files 11
+and 12.
 
-- **Question.** Does the duplicated layout logic produce an observable
-  disagreement on the compilation paths in use?
-- **Sequence.** Voices A, C, D, E and F each propose the smallest
-  discriminating probe with a prediction, without voice B's reading. One
-  cross-critique. Voice B checks feasibility and which generator each case
-  takes. Cases, thresholds and predictions are recorded. Voice B runs the
-  experiment within one hour.
-- **Product.** Runnable minimal probes with commands, compiler identity, the
-  generator taken per case and the results. One supported control case.
-- **Completion.** One bounded experiment run and synthesised, or the exact
-  reason it could not run. Three readings: a reproduced mismatch (a local bug
-  to fix), agreement within the tested scope, or not measurable. No
-  architecture decision: `owner-pending-semantic-spine.md` stays with the
-  owner.
-- **Constraints on the probes.**
-  1. Run them as test files (`tml test <file>`) or with
-     `tml build --stage=parser:cpp`. The default path of `tml build` and
-     `tml run` is broken (fact 14).
-  2. Give every integer literal its type by annotation or suffix when it
-     passes through a call, a tuple, `Just(...)`, a struct field or a closure
-     (fact 12). Otherwise a probe fails for a reason unrelated to layout.
+**Planned next: Cycle 3, a bounded repair of the enum layout defect.** Plan:
+`06-next-cycle-plan.md`. Not opened yet: voice B opens it once the three
+repairs that are uncommitted in the tree (tasks `phase0w`, `phase0p`,
+`phase0o`) are committed, so that the baseline of the repair is a commit.
+
+- **Question.** Can local enum allocation, payload field access and
+  value-copy extent agree after a bounded repair, without breaking the
+  supported controls?
+- **Product.** A local patch plus a runnable regression that keeps the
+  failing enum case of Cycle 2 and the struct controls, with commands,
+  compiler identities and raw outcomes.
+- **Completion.** A measured repair outcome with regression artifacts, or the
+  exact reason it could not be done: verified local repair, rejected repair or
+  incomplete validation. No architecture decision.
+- **Constraints carried over from Cycle 2.**
+  1. Run probes as test files (`tml test <file>`) or with
+     `tml build --stage=parser:cpp --no-cache`. The default path of
+     `tml build` and `tml run` is broken (fact 14).
+  2. Give every integer literal its type by annotation or suffix (fact 12).
   3. Run each case three times before reading it (fact 13).
-  4. A file that declares or imports a `@packed`, narrowed `@repr` or `@flags`
-     type always takes the AST generator (fact 10); it cannot compare the two
-     generators.
-  5. One build tree, shared with repair work in progress. Voice B runs the
-     experiment when the tree is free and reports the compiler's identity:
-     the commit, and whether uncommitted compiler changes were built in.
+  4. Print results on standard error and compare outputs with the memory
+     tracker's warning lines removed (fact 19).
+  5. One build tree, shared with other repair work. Voice B reports the
+     compiler's identity: the commit, and whether uncommitted compiler
+     changes were built in.
 
 ## Facts established
 
@@ -91,8 +91,12 @@ After Cycle 1, 2026-12-05, branch `fix/review-2026-12-followups` (file 09):
     carry the expected type to a literal through most expression forms and
     records I64; the generator then emits 64 bits into a 32-bit slot. 37
     failing files. `sum_pair((3, 7))`, `f(Just(7))` and `write_i32(ptr, 42)`
-    are enough (G-133). A repair is written, not yet compiled or committed
-    (task `phase0w`).
+    are enough (G-133). A repair is written and built, not committed (task
+    `phase0w`): 39 of its 46 target files pass. The seven left are written
+    for the old I32 default (a method called on a bare literal, the
+    test-only `alloc` whose meaning depends on the literal's width, a loop
+    index from a bare `0` stored into an I32 field) or hit a library name
+    collision in the pre-compiled library path.
 13. **Run-time results are not stable.** `std/db` (33 files), same binary and
     sources, four runs: 10, 12, 7 and 7 failing files (G-136). 112 of the 167
     run-time failures are crashes, most of them memory errors (G-134).
@@ -106,6 +110,34 @@ After Cycle 1, 2026-12-05, branch `fix/review-2026-12-followups` (file 09):
     its failure list without reading its code (G-139). `scripts/build.bat`
     reports success while its last step fails (G-141).
 
+Cycle 2, measured on 2026-12-05 on v0.3.92 plus the uncommitted repairs
+(files 11 and 12):
+
+16. **Structs agree.** An ordinary struct, a local `@packed` struct and an
+    imported `@packed` struct have the declared size and offsets (12 and
+    0/4/8; 6 and 0/1/5), and 90 field and sentinel predicates pass in 12 of 12
+    runs. Inside one unit the declaration, the accesses and the intrinsics
+    read one type line: this is the agreement of a single authority (G-150).
+17. **One enum shape does not.** `V(I32, I64, I32)` is emitted as
+    `{ i32, [2 x i64] }` (payload 16 bytes) and accessed through
+    `{ i32, i64, i32 }` (24 bytes): the third field is stored and loaded at
+    bytes [24,28) of a 24-byte value, and whole-value copies carry 24 bytes.
+    At run time the third field never reads back, the sentinel before the
+    value is overwritten with the third field's value, and the program ends
+    with a segmentation fault: 15 of 15 runs. The cause of the crash was not
+    located (G-151, G-152).
+18. **Not run:** the registry rebuild sizes the same enum by another rule
+    (32 bytes against 24); in-place access through a reference; generic and
+    imported enums; the test runner, the pre-compiled library path, the
+    default cache mode and the MIR pipeline (G-153).
+19. **About probes.** `tml build` writes no `source_filename` line, so that
+    line cannot tell the generators apart; section comments written only by
+    the AST generator can. `println` does not flush, so a crash loses output
+    sent to a file: print on standard error. Every program built by
+    `tml build` prints memory-tracker warnings with addresses and timestamps,
+    so raw outputs never match. An import of a file next to the driver works
+    (G-154).
+
 ## Decided; do not reopen
 
 - Method: this structure, with the rules in `rules.md` (the owner's order).
@@ -117,6 +149,11 @@ After Cycle 1, 2026-12-05, branch `fix/review-2026-12-followups` (file 09):
   Reopen only with new matched measurements.
 - Do not change the batch mode's threshold from one suite. Do not start the
   one-executable-on-threads work to solve cost that comes before linking.
+- **Cycle 2** (`05-layout-experiment-decision.md`): the duplicated enum
+  reservation and access rules give wrong behaviour on the tested path;
+  repair that defect locally and keep the reproducer as a regression. This
+  does not start a redesign, retire a generator or show that layouts are
+  correct in general. `owner-pending-semantic-spine.md` stays with the owner.
 - Withdrawn statements, not to be repeated: "contracts were never built";
   "two dead MIR builders are still compiled"; "no automated gate ever ran
   the TML suite"; "a missing keyword proves a missing mechanism".
@@ -143,9 +180,18 @@ After Cycle 1, 2026-12-05, branch `fix/review-2026-12-followups` (file 09):
 
 ## Open questions
 
-- The question of Cycle 2.
+- The repair of the enum defect (Cycle 3, not opened yet).
+- Do two units disagree on the size of one enum (H3 of file 11)? Does access
+  in place through a reference reach the field after the enum (H4)?
+- Why does the enum probe crash at exit?
 - What corrupts memory in the suites of G-134 (`std/ia`, `std/protobuf`,
   `std/http`, `std/db`)? The runner reports the kind of crash, not the place.
+  Whether the enum defect is part of it is untested (H5).
+- How far should a number written without a type adapt to its context: the
+  other bound of a range, the receiver of a method, an argument of a
+  function with one variant per width? The specification lists typed
+  bindings, fields, parameters, casts and the other operand of an arithmetic
+  or comparison expression.
 - Does the narrowed `@repr` tag add failures in `std/db`? The runs cannot
   tell (G-137).
 - Should a value of one integer width be accepted where another is expected,
@@ -175,4 +221,10 @@ After Cycle 1, 2026-12-05, branch `fix/review-2026-12-followups` (file 09):
   14). Check the control case first.
 - **Lopsided choices put to Jev return 1.0 and add little.** Put to Jev the
   options the voices disagree about.
+- **"The write and the read use the same address, so the value survives."**
+  Three voices predicted it for the enum of Cycle 2. A whole-value copy sat
+  between every write and every read. Read the copies in the IR before
+  predicting.
+- **An unchanged sentinel proves nothing unless the IR shows where the
+  writes go** (fact 17: the overflow went through a temporary).
 - **The loop that produces only documents.** See the brake in `rules.md`.

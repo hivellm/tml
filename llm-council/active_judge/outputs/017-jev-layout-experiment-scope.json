@@ -1,0 +1,56 @@
+{
+ "request": {
+  "label": "layout-experiment-scope",
+  "state": {
+   "question": "Recommendation: choose bounded Cycle 2 experiment scope, not architecture. No experiment results exist.",
+   "facts": "B source review, queue/015-reply.md as reported in independent outputs016: struct size_of uses LLVM GEP, not handwritten calculator. Local enum reservation uses field-size sum while construction/access uses padded aggregate GEPs. Local Ha therefore tests separate layout rules, but does not establish registry calculator coverage. Packed declarations/imports route file to AST. Shared compiler tree; no rebuild authorized. Budget from B: hard60 minutes, preflight15 minutes. Core includes ordinary same-driver control.",
+   "positions": "All A/C/D/E/F independently choose core plus Ha. C/D/F exclude Bool and MIR twin. A allows optional MIR twin; E permits fallback twin. Bool spelling difference alone does not establish physical layout difference. Ha runtime predictions differ: A/B favor failed readback; C/D/E warn symmetric out-of-bounds reads can pass. These are hypotheses, not results.",
+   "proposed_interpretation": "Separate repeated allocation/access IR contradiction from runtime corruption. Require actual byte intervals, not aggregate padded size alone. Unchanged sentinels are not exculpatory without established containment. Hash differences prompt relevant-IR inspection, not automatic layout-instability finding. Fixed compiler identity, typed literals, parser:cpp, no-cache, repeated builds/executions. No default build/run command."
+  },
+  "questions": {
+   "scope": {
+    "type": "choice",
+    "instructions": "Choose most informative feasible scope within unchanged cap. Account for unanimous preference without treating agreement as empirical evidence.",
+    "criteria": {
+     "core_only": "Complete ordinary/local-packed/imported-packed probes; maximize depth and avoid enum feasibility risk.",
+     "core_plus_ha": "Complete core plus separate local Ha enum probe; no Bool or MIR fallback; unmet Ha evidence classified not measurable.",
+     "core_plus_ha_with_twin_fallback": "Core plus Ha, permitting ordinary MIR twin only if Ha cannot run and time remains."
+    }
+   },
+   "ha_discriminates": {
+    "type": "noul",
+    "instructions": "Assess claim: local Ha allocation/access evidence can discriminate duplicated enum layout disagreement even when immediate runtime readback passes; it cannot by itself establish registry calculator coverage."
+   },
+   "bounded_feasibility": {
+    "type": "noul",
+    "instructions": "Assess claim: core plus separate Ha is worth attempting within B's existing hard cap, with no compiler changes and explicit not-measurable outcomes."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "core_plus_ha",
+    "confidence": 0.89,
+    "probabilities": {
+     "core_only": 0.03,
+     "core_plus_ha": 0.93,
+     "core_plus_ha_with_twin_fallback": 0.04
+    }
+   },
+   "ha_discriminates": {
+    "type": "noul",
+    "noul": 0.87
+   },
+   "bounded_feasibility": {
+    "type": "noul",
+    "noul": 0.73
+   }
+  },
+  "usage": {
+   "input_tokens": 794,
+   "output_tokens": 94
+  }
+ }
+}

@@ -1079,3 +1079,411 @@ Result: written to llm-council/active_judge/docs/03-next-cycle-plan.md (3718 cha
 
 Result: cycle closed: Cycle closed. Fact: test-loop decision rests on E1 and reviewed parser repair, recorded in docs/02-test-loop-decision.md. Recommendations: docs/owner-pending-*. Claude takes these decisions to owner; no owner approval inferred. Residual risks: repair uncommitted, full C++ suite cannot build, automatic regression registration unresolved. Next cycle: layout-consistency probe under docs/03-next-cycle-plan.md.
 
+## 2026-12-05 08:54:45: new cycle opened (brake and compilation counters reset)
+
+## 2026-12-05 08:54:45: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 08:54:58: step 41: read: Layout dossier and approved plan needed before independent probe proposals.
+
+```json
+{
+ "files": [
+  "docs/analysis/general-review-2026-12/07-active-generator-and-layout-authority.md",
+  "llm-council/active_judge/docs/03-next-cycle-plan.md",
+  "docs/specs/25-DECORATORS.md",
+  ".rulebook/tasks/phase0v_enum-and-struct-layout-leftovers/tasks.md"
+ ]
+}
+```
+
+Result: ## docs/analysis/general-review-2026-12/07-active-generator-and-layout-authority.md
+
+# 07 — Which code generator is active, and who owns struct layout
+
+**Question this file answers:** before deciding how to consolidate the
+compiler (decision D1 of the July 2026 review), which parts are in use today,
+and where does the compiler decide how a struct is laid out in memory? The same
+pass looked at the features the premise discussion keeps referring to:
+contracts, restrictions, identity, classes and decorators.
+
+**Short answer.** The compiler has two code generators and picks one per file.
+A file that imports a library module with code in it, declares anything
+generic, or declares a destructor goes to the older generator, the one the
+project's documents call legacy. The newer pipeline compiles what is left. The
+layout of a struct is recorded once by the type checker and then worked out
+again in at least four other places, which find each other through the
+struct's name as text. Contracts exist in part and are not advertised. Two
+features the specification describes exist only as reserved words.
+
+**How this was done.** A read-only inspection on 2026-12-05, 04:18 to 04:40,
+requested by the council judge (`llm-council/active_judge/queue/011-claude.md`; the
+reply is `011-reply.md` in the same folder). Nothing was built or run. Labels:
+**CODE** (read in the source by the reviewer), **AGENT** (reported by a reading
+agent and not re-read), **GIT**, **INFERRED**, and **HYPOTHESIS** (a pred
+
+### 2026-12-05 08:55:23: step 42: consult: Independent probe proposals needed before critique and B feasibility review.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "layout-proposals",
+ "instruction": "Cycle 2 question: does duplicated layout logic produce observable disagreement on compilation paths currently in use? Independently propose smallest discriminating experiment, with supported control, within one hour on owner's Windows PC. Answer at most 10000 characters. Label claims fact with source, hypothesis, or recommendation. Supply position, minimal cases or source sketches, measured observables, same-machine/same-compiler baseline, decision thresholds, predicted outcome per case, and evidence that would change your position. Compare computed layout, emitted layout and runtime field behavior where feasible; generator agreement alone is not correctness. Distinguish local/imported AST reconstruction checks from genuine AST/MIR comparisons. Do not assume print, size_of, pointer arithmetic, flags or generator-forcing options work without verification. Specify verification B must perform. Owner approved bounded layout experiment, not architecture migration. Updated owner-cycle constraints supersede historical dossier: v0.3.92 routes declared/imported packed and narrowed repr types to AST; historical H1 is no longer valid as written, and imported packed support was repaired. Use tml test <file> or tml build --stage=parser:cpp; default build/run parser path is broken. Explicitly type integer literals across calls, tuples, constructors, fields and closures. Repeat each case three times before interpretation. Actual generator must be verified per case. Shared build tree has pending repairs; record commit and whether uncommitted compiler changes were built. Compilation failure unrelated to layout is not layout mismatch. No architecture decision, broad suite or repair campaign. Scratch only .sandbox/; no repository copies/worktrees/destructive git, compiler builds only scripts\\build.bat, compiler-tml frozen, never read .env. Other voices' proposals and B's later analysis withheld until critique.",
+ "attachments": [
+  "docs/analysis/general-review-2026-12/07-active-generator-and-layout-authority.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/013-layout-proposals-A.md
+
+Position: run a four-file `.sandbox/` probe, not an architecture study. The discriminating target is imported `@packed` reached through the imported-struct emission site, plus a `Bool` field case, because those sit on documented reconstruction points. If imported packed and `Bool` agree with control on IR, GEP offsets, and runtime reads across three repeats, treat duplicated layout logic as latent but not observable on current paths.
+
+**Reading chosen:** “currently in use” means `tml test <file>` AST paths and `tml build --stage=parser:cpp` for IR capture, because request says default build/run parser path is broken. **FACT** file 07 G-110: build/run/test route through `provide_codegen_unit`; files with imported code-generating modules, generics, or Drop go to AST `LLVMIRGen`; at least 99.5% of test files contain `use test`. **FACT** file 07 G-111: layout has checker origin plus reconstructions in local decl emission, imported emission, byte-size calculator, alloca, field index, Drop; imported emission has no packed/simd branch in the reviewed tree. Updated owner constraints supersede old H1: declared/imported packed and narrowed repr now route to AST, and imported packed support was repaired. So do not test old H1 as written.
+
+**RECOMMENDATION — experiment.** Create only `.sandbox/layout_probe/` cases. Use no repo copy. Record `git rev-parse HEAD`, `git status --porcelain`, and wh
+
+### 2026-12-05 08:57:37: step 43: consult: Single cross-critique needed to narrow probes and reject false mismatch signals before B checks feasibility.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "layout-cross-critique",
+ "instruction": "Cross-critique Cycle 2 proposals. Answer under 10000 characters. Label facts with sources, hypotheses, recommendations. Give strongest objection to each proposed scope: packed-only local/imported/control; ordinary AST/MIR plus packed; added Bool/repr/SIMD. Choose smallest discriminating matrix within one hour, identify optional cases and stop rules. Review attached specification/task claims as B-authored unverified current-code claims, not experiment results. Correct false positives: LLVM renamed types, IR textual differences, nondeterminism, or runtime assertion failures alone need causal layout evidence; IR resemblance alone cannot establish generator. Distinguish size calculator reachability, language-visible size, LLVM allocation size, and runtime field behavior. Address by-value helper mutation and unsupported sketch syntax. State baseline, metrics, thresholds, and predictions for recommended cases before results; identify evidence that changes your view. Do not broaden into architecture or repairs. Constraints remain compiled state: supported explicit C++ parser build or tests, explicitly typed literals, three repeats, verified generator and compiler provenance, same machine/compiler, supported control, .sandbox/ scratch, scripts\\build.bat builds, no .env or compiler-tml. B feasibility follows this sole critique round; no experiment yet.",
+ "attachments": [
+  "llm-council/active_judge/outputs/013-layout-proposals-A.md",
+  "llm-council/active_judge/outputs/013-layout-proposals-C.md",
+  "llm-council/active_judge/outputs/013-layout-proposals-D.md",
+  "llm-council/active_judge/outputs/013-layout-proposals-E.md",
+  "llm-council/active_judge/outputs/013-layout-proposals-F.md",
+  "docs/specs/25-DECORATORS.md",
+  ".rulebook/tasks/phase0v_enum-and-struct-layout-leftovers/tasks.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/014-layout-cross-critique-A.md
+
+**Position.** Smallest discriminating matrix: control + local packed + imported packed + Bool field, all through `tml test`, caller-side mutation only, IR capture opportunistic. Drop SIMD, drop repr, drop AST/MIR cross-generator pair from required set. E's scope too big, F's size_of dependency too fragile, C/D verification gates eat the hour.
+
+## Strongest objection per scope
+
+**Packed-only local/imported/control (A, F).** Two flaws. First, by-value helper mutation: A Case 2 `write_a(p:IP, v:I8)` takes `p` by value, mutates the copy, caller's `x` unchanged. The post-write `assert_eq(read_b(x), ...)` passes trivially even if layout is broken. **RECOMMENDATION:** mutation must happen in caller on the binding being asserted, or helper must take `ref` after B verifies ref params on aggregates compile. Same flaw in C/D "pass to helper, mutate each field" unless mutation is caller-side. Second, `tml test` forces AST via `use test` (FACT file 07 G-110), so these cases can never test routing — only AST reconstruction. Fine, but proposals must stop claiming they test the routing claim.
+
+**Ordinary AST/MIR plus packed (C, D, E C3a/C3b).** Zero discriminating power for the actual question. MIR emits plain structs, AST emits plain structs for ordinary types; both are correct, so agreement proves nothing about duplicated layout logic — it only proves both generators handle the easy case. M
+
+### 2026-12-05 09:00:06: step 44: ask_claude: B must verify current code, probe feasibility and size-authority reachability before experiment scope locks.
+
+```json
+{
+ "type": "voice_b",
+ "request": "Cycle 2 adversarial review only; do not run probes or repair code yet. Read docs/00-compiled.md via council state, docs/analysis/general-review-2026-12/07-active-generator-and-layout-authority.md (G-110/G-111), docs/specs/25-DECORATORS.md section 8.2, layout-leftovers task, and council outputs/013-layout-proposals-{A,C,D,E,F}.md plus outputs/014-layout-cross-critique-{A,C,D,E,F}.md under llm-council/active_judge/. Return current-source facts with paths/symbols, corrections, smallest executable protocol and cost estimate. Keep response within 10000 characters.\n\nRecommendation under review: required ordinary mixed-width integer control, same local @packed shape, same imported @packed shape. Same driver checks construction, every field, isolated caller-side mutation and unchanged neighbors; supported helper construction/return where feasible. A/E favor adding Bool; C/D/F defer. Ordinary AST/MIR pair optional. Repr/SIMD outside core. Assess these discrete scopes without expanding question.\n\nVerify from current code and existing examples: accepted syntax with explicitly typed literals; supported tml test or tml build --stage=parser:cpp commands; exact IR-retention/cache controls; result channel; actual generator selection and cheapest branch-entry evidence per case; which imported reconstruction site gets reached. Do not equate historical routing counts, import presence or IR resemblance with observed generator. Identify if diagnostic instrumentation would require rebuild and whether it fits shared-tree schedule.\n\nTrace language-visible size_of producer separately from suspected handwritten size calculator. Name relevant callers, quantities and potential reachable consumers for chosen shape. Check whether suspected calculator can be exercised cheaply without unrelated machinery. Verify available LLVM toolchain method for allocation size, ABI alignment and field offsets using exact emitted data layout; do not assume external tools exist. If only IR type text can be captured, state limits. Correct unsupported external claims and spec/task claims against source. Existing documented gaps remain prior claims, not newly discovered defects.\n\nPropose exact baseline and metrics: same machine/compiler, ordinary supported control, local/imported packed matched inputs; compile/link/run status, runtime predicates, branch evidence, emitted allocation/access types and alignments, independent physical layout where available, language size and internal calculator outputs only when observable. Proposed interpretation threshold from critiques: same causal discrepancy across all three repeats establishes reproduced mismatch; complete measured agreement supports only tested scope; unrelated failure or missing authority observation remains blocked/unmeasured. Separate repeated execution from repeated lowering and explain cache handling. No raw type-name, textual, nondeterminism or unexplained assertion-failure threshold.\n\nGive y
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/015-reply.md
+
+### 2026-12-05 09:32:54: reply received for request 015
+
+## 2026-12-05 09:32:54: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 09:33:30: step 45: consult: B found reachable enum sizing conflict; changed scope needs independent predictions before experiment.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "layout-final-scope-predictions",
+ "instruction": "Read B feasibility review attached. This is final scope/prediction phase after completed cross-critique, not another critique round. Answer independently, at most 10000 characters. Label facts with sources, hypotheses, recommendations. Choose between core ordinary/local-packed/imported-packed probes only, or core plus B's local enum Ha probe V(I32,I64,I32). Explain whether Ha better tests duplicated layout authority within same one-hour cap. State whether Bool or ordinary MIR twin earns budget instead; no broadening beyond bounded question. Record predictions for each core case and Ha before any run: compilation feasibility, requested physical layout, runtime field/sentinel behavior, and what outcome changes your position. B predicts plain size12 offsets0/4/8; packed size6 offsets0/1/5; Ha payload reservation16 versus padded access24, all unmeasured. Do not assume overflow causes failed immediate readback: propose containment/sentinel evidence plus actual allocation/access IR needed to identify mismatch. Address baseline/control, metrics and categorical acceptance thresholds. Correct earlier calculator claims: B finds size_of never invokes handwritten calculator; struct probes alone cannot reach it. No LLVM layout tools available. Use supported build --stage=parser:cpp --no-cache with IR and executable commands, typed literals, same binary/machine/inputs, three repetitions. B says .sandbox test discovery skips probes. Source_filename is source-backed generator proxy, not direct branch trace; state coverage limit without demanding compiler rebuild in changing shared tree. B allows no compiler edits/build, preflight15min and total hard60min. Imported emission site may remain unobserved. Distinguish reproducible physical mismatch, tested agreement, unrelated failure, instability, and not measurable. Known documented gaps must remain labeled known. No architecture recommendations.",
+ "attachments": [
+  "llm-council/active_judge/queue/015-reply.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/016-layout-final-scope-predictions-A.md
+
+**Position.** Run core three probes **plus** Ha. Ha is the only case that exercises duplicated layout authority; the three struct probes cannot reach the handwritten sizing at all. Bool earns no budget; MIR twin is optional control, second priority.
+
+**Why Ha over struct-only.**
+
+FACT (reply 015 §3): `size_of` emits `getelementptr T, ptr null, i32 1` plus `ptrtoint` — LLVM's own layout of that unit's type line. `compute_llvm_type_byte_size` is reachable only via two enum-payload rebuild sites (`llvm_types.cpp:864-909`, `llvm_struct_decl.cpp:186-222`), never from struct allocation, access, or `size_of`. Consequence: struct probes alone test packed-flag propagation across module boundary, nothing else. Duplicated-authority question goes untested without enum.
+
+Ha fits one-hour cap. One enum in existing driver, no extra file, no extra command. Marginal minutes against B's 45-minute estimate, hard stop 60.
+
+FACT (reply 015 §3 table): three divergent sizing rules coexist — `gen_enum_decl` plain sum, registry rebuild padded sum, MIR plain sum with struct counting 8 — while access (`call_enum.cpp:734-751`, `when.cpp:889-959`) uses LLVM padded `{T1,T2,...}` layout through `getelementptr`. Ha `V(I32, I64, I32)`: reservation 16 bytes (4+8+4), access layout `{ i32, i64, i32 }` = 24 bytes, third field at offset 16. Reservation 16, access writes at offset 16: overflow past reserve
+
+### 2026-12-05 09:35:32: step 46: jev: Revised scope includes D proposal; discrete choice needs calibrated judgment before protocol locks.
+
+```json
+{
+ "label": "layout-experiment-scope",
+ "state": {
+  "question": "Recommendation: choose bounded Cycle 2 experiment scope, not architecture. No experiment results exist.",
+  "facts": "B source review, queue/015-reply.md as reported in independent outputs016: struct size_of uses LLVM GEP, not handwritten calculator. Local enum reservation uses field-size sum while construction/access uses padded aggregate GEPs. Local Ha therefore tests separate layout rules, but does not establish registry calculator coverage. Packed declarations/imports route file to AST. Shared compiler tree; no rebuild authorized. Budget from B: hard60 minutes, preflight15 minutes. Core includes ordinary same-driver control.",
+  "positions": "All A/C/D/E/F independently choose core plus Ha. C/D/F exclude Bool and MIR twin. A allows optional MIR twin; E permits fallback twin. Bool spelling difference alone does not establish physical layout difference. Ha runtime predictions differ: A/B favor failed readback; C/D/E warn symmetric out-of-bounds reads can pass. These are hypotheses, not results.",
+  "proposed_interpretation": "Separate repeated allocation/access IR contradiction from runtime corruption. Require actual byte intervals, not aggregate padded size alone. Unchanged sentinels are not exculpatory without established containment. Hash differences prompt relevant-IR inspection, not automatic layout-instability finding. Fixed compiler identity, typed literals, parser:cpp, no-cache, repeated builds/executions. No default build/run command."
+ },
+ "questions": {
+  "scope": {
+   "type": "choice",
+   "instructions": "Choose most informative feasible scope within unchanged cap. Account for unanimous preference without treating agreement as empirical evidence.",
+   "criteria": {
+    "core_only": "Complete ordinary/local-packed/imported-packed probes; maximize depth and avoid enum feasibility risk.",
+    "core_plus_ha": "Complete core plus separate local Ha enum probe; no Bool or MIR fallback; unmet Ha evidence classified not measurable.",
+    "core_plus_ha_with_twin_fallback": "Core plus Ha, permitting ordinary MIR twin only if Ha cannot run and time remains."
+   }
+  },
+  "ha_discriminates": {
+   "type": "noul",
+   "instructions": "Assess claim: local Ha allocation/access evidence can discriminate duplicated enum layout disagreement even when immediate runtime readback passes; it cannot by itself establish registry calculator coverage."
+  },
+  "bounded_feasibility": {
+   "type": "noul",
+   "instructions": "Assess claim: core plus separate Ha is worth attempting within B's existing hard cap, with no compiler changes and explicit not-measurable outcomes."
+  }
+ }
+}
+```
+
+Result: {
+ "answers": {
+  "scope": {
+   "type": "choice",
+   "choice": "core_plus_ha",
+   "confidence": 0.89,
+   "probabilities": {
+    "core_only": 0.03,
+    "core_plus_ha": 0.93,
+    "core_plus_ha_with_twin_fallback": 0.04
+   }
+  },
+  "ha_discriminates": {
+   "type": "noul",
+   "noul": 0.87
+  },
+  "bounded_feasibility": {
+   "type": "noul",
+   "noul": 0.73
+  }
+ },
+ "usage": {
+  "input_tokens": 794,
+  "output_tokens": 94
+ }
+}
+
+### 2026-12-05 09:35:46: step 47: read: Exact feasibility and probe definitions needed before locking executable protocol.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/queue/015-reply.md",
+  "llm-council/active_judge/outputs/016-layout-final-scope-predictions-C.md",
+  "llm-council/active_judge/outputs/016-layout-final-scope-predictions-request.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/queue/015-reply.md
+
+# Reply 015 - voice B: feasibility review of the layout probe
+
+Written 2026-12-05 09:32. Read-only: nothing built or run. HEAD `83cb96c5` plus uncommitted compiler edits (55 paths), still changing under the phase0w repair agent. I read every cited line unless marked (agent). `S/` = `compiler/src/`, `L/` = `S/codegen/llvm/`.
+
+## 1. Corrections
+
+To the proposals:
+- A: `0x7f:I8` is not TML; committed typed literals are suffixes (`42i8`, `100000i32`, `255u8`: `compiler/tests/compiler/types/number_suffixes.test.tml`, agent).
+- A: `use .sandbox.layout_probe.pmod` cannot resolve. `use name` loads `name.tml` or `name/mod.tml` beside the built file, then from the current directory (`S/types/env_module_loading.cpp:982-1023`). No committed test imports a sibling file (every `use` under `compiler/tests`, `lib/*/tests`, `examples` names a library): the imported case rests on an untested form.
+- E: `use m2;` and `return 0;` match no committed test (agent).
+- E, F: "`size_of == 10` contradicts the calculator" and "local packed `size_of` is 8" share a wrong premise: `size_of` never calls the calculator (section 3).
+- C, D: no LLVM layout tool exists here (section 4).
+- E: a Bool field is `i8` where the struct is declared (`promote_bool_for_struct`, `L/decl/llvm_struct_decl.cpp:13-77`) and `i1` where rebuilt from the registry (`L/core/llvm_types.cpp:449`). One byte either way: a text difference, excluded by the thresholds.
+
+To the record:
+- File
+
+### 2026-12-05 09:36:39: step 48: write: Lock baseline, predictions, metrics and thresholds before B runs probes.
+
+```json
+{
+ "file": "04-layout-experiment-preregistration.md",
+ "content": "## Decision\n\nRECOMMENDATION: Run ordinary/local-packed/imported-packed core plus separate local Ha enum probe, V(I32, I64, I32). No Bool probe or MIR twin. No compiler edits or builds. No architecture decision.\n\nRECOMMENDATION: Adopt bounded protocol below before execution. Sources: queue/015-reply.md; outputs/016-layout-final-scope-predictions-{A,C,D,E,F}.md. Jev step46 selected core_plus_ha with probability 0.93 and confidence 0.89; judgment is not measurement.\n\n## Evidence\n\nFACT — B review015: struct size_of uses LLVM GEP, not compute_llvm_type_byte_size. Core cannot test that calculator. Local Ha tests reservation versus access rules; registry calculator coverage remains unproved. Imported packed routing uses AST. Source_filename is source-backed generator proxy, not direct routing trace. Imported emission writer remains unobserved.\n\nHYPOTHESES — independent predictions retained in outputs016 and B review015: Plain size12, offsets0/4/8; PackedLocal and PackedMod size6, offsets0/1/5. C predicts core field/sentinel checks pass. Ha reserves16 payload bytes while access aggregate requires24, offsets0/8/16. These are predictions, not results. B predicts failed third-field readback with probability70%; C predicts immediate readback can pass despite discrepancy. Score structural and runtime predictions separately.\n\nRECOMMENDATION — execution protocol, bounds from B review015:\n\n1. Wait for shared tree to be free. Record HEAD, compiler diff hash, untracked compiler files, executable and plugin hashes, sizes and timestamps, and whether uncommitted compiler changes were built in. Record identity again after execution. Do not infer binary provenance solely from current working tree.\n2. Spend at most15 minutes on syntax/intrinsic/import/Ha preflight, with at most two rewrites per construct. Hard stop60 minutes total. No compiler repair. Scratch files only in .sandbox/. Never read .env; never invoke frozen compiler-tml frontend.\n3. Use .sandbox/layout_mod.tml and .sandbox/layout_probe.tml for core. Plain is same-driver, same-generator supported control. Fields a:I8, b:I32, c:I8; initial values17i8,305419896i32,51i8, per B015. Type every integer literal passed through calls, aggregates or closures. Check construction, helper return, caller mutation, helper mutation, all fields and both I64 sentinels. Initialize sentinels before tested writes. Record actual changed values. If sibling import cannot resolve within preflight, mark imported case unmeasured and retain local core without that import.\n4. Use .sandbox/layout_ha.tml separately so Ha failure cannot suppress core. Inspect actual generator proxy rather than assuming AST. Retain enum and enclosing types, allocation, payload address, field access, stores and copies. Establish accessed byte intervals against reserved payload under emitted target datalayout. Do not rescue containment using new raw-memory machinery. If contai
+```
+
+Result: written to llm-council/active_judge/docs/04-layout-experiment-preregistration.md (6752 characters)
+
+### 2026-12-05 09:37:01: step 49: ask_claude: Protocol and independent predictions locked; bounded execution now supplies missing evidence.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run Cycle 2 layout experiment exactly as preregistered in llm-council/active_judge/docs/04-layout-experiment-preregistration.md. Read that document before execution; its cases, baseline, metrics, thresholds and stop rules bind this request. Sources: your feasibility reply015, outputs/016-layout-final-scope-predictions-{A,C,D,E,F}.md, and docs/analysis/general-review-2026-12/07-active-generator-and-layout-authority.md. No new scope or compiler repair.\n\nUse Plain supported control, local packed, imported packed, and separate local enum Ha V(I32,I64,I32). Compare same inputs on same machine with fixed compiler identity. Predictions, not measured facts: Plain size12 and offsets0/4/8; packed size6 and offsets0/1/5; Ha storage payload16 versus access aggregate24. Preserve distinction between verified IR layout mismatch, observed runtime corruption, agreement within tested scope, and not measurable. Passing readback cannot disprove an IR mismatch; unchanged sentinel counts only with verified containment. Follow full preregistered thresholds rather than infer correctness from process exit alone.\n\nWait for shared build tree to be free. Record commit, dirty compiler changes built into executable or uncertainty, executable/plugin identities before and after, exact commands, source files, generated IR, outputs and exit status. No compiler edits or builds. Use tml build --stage=parser:cpp --no-cache with/without --emit-ir as locked: three build pairs, each resulting executable run three times. Verify generator per case using actual code-path evidence; label source_filename proxy as proxy, not direct observation. Record inaccessible authority paths, including imported writer and handwritten size calculator, without claiming coverage.\n\nBudget: at most one hour wall-clock execution, preflight at most15 minutes, at most two syntax rewrites per construct, per preregistration. If control or identity gate fails, apply preregistered stop and report exact blocker; do not repair unrelated defects. Scratch only .sandbox/. No temporary directories, worktrees, repository copies, destructive git operations, .env access, or compiler-tml use. Save runnable probes and durable results with commands and evidence references. Return outcome per case, deviations, prediction scoring, and exact limits of conclusions."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/018-reply.md
+
+### 2026-12-05 10:16:22: reply received for request 018
+
+## 2026-12-05 10:16:22: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 10:16:46: step 50: jev: Measured mismatch needs final evidence-scoped classification before synthesis.
+
+```json
+{
+ "label": "layout-result-classification",
+ "state": {
+  "protocol": {
+   "file": "llm-council/active_judge/docs/04-layout-experiment-preregistration.md"
+  },
+  "results": {
+   "file": "docs/analysis/general-review-2026-12/11-layout-experiment-2026-12-05.md"
+  },
+  "probes": {
+   "file": "docs/analysis/general-review-2026-12/12-layout-experiment-probes-2026-12-05.md"
+  },
+  "scope": "Cycle asks whether duplicated layout logic produces observable disagreement on paths in use. No architecture decision. B reports AST enum declaration/access storage mismatch plus runtime corruption; core structs agree. Crash cause unlocated. Cross-unit reconstruction and handwritten calculator not exercised. Compiler contains uncommitted repairs; build identity retained."
+ },
+ "questions": {
+  "classification": {
+   "type": "choice",
+   "instructions": "Select reading supported by preregistered evidence, restricted to tested binary and AST path. Do not infer cross-generator or cross-unit disagreement.",
+   "criteria": {
+    "reproduced_mismatch": "Local enum declaration/access mismatch reproduced; recommend bounded local repair and regression validation.",
+    "tested_agreement": "Evidence supports agreement within tested scope, without reproduced layout mismatch.",
+    "not_measurable": "Confounds prevent classifying observed behavior as layout mismatch."
+   }
+  },
+  "physical_mismatch": {
+   "type": "noul",
+   "instructions": "Evidence establishes enum payload storage smaller than field-access layout, independently of crash attribution."
+  },
+  "runtime_corruption": {
+   "type": "noul",
+   "instructions": "Retained IR and repeated outputs support observable corruption from tested enum mismatch, not merely harmless alternative representation."
+  },
+  "scope_limit": {
+   "type": "noul",
+   "instructions": "Results do not establish cross-unit reconstruction disagreement, MIR defects, or cause of unrelated suite crashes."
+  }
+ }
+}
+```
+
+Result: {
+ "answers": {
+  "classification": {
+   "type": "choice",
+   "choice": "reproduced_mismatch",
+   "confidence": 1.0,
+   "probabilities": {
+    "reproduced_mismatch": 1.0,
+    "tested_agreement": 0.0,
+    "not_measurable": 0.0
+   }
+  },
+  "physical_mismatch": {
+   "type": "noul",
+   "noul": 0.94
+  },
+  "runtime_corruption": {
+   "type": "noul",
+   "noul": 0.94
+  },
+  "scope_limit": {
+   "type": "noul",
+   "noul": 0.96
+  }
+ },
+ "usage": {
+  "input_tokens": 21631,
+  "output_tokens": 114
+ }
+}
+
+### 2026-12-05 10:17:00: step 51: read: Durable results and locked protocol needed for exact evidence-scoped synthesis.
+
+```json
+{
+ "files": [
+  "docs/analysis/general-review-2026-12/11-layout-experiment-2026-12-05.md",
+  "docs/analysis/general-review-2026-12/12-layout-experiment-probes-2026-12-05.md",
+  "llm-council/active_judge/docs/04-layout-experiment-preregistration.md"
+ ]
+}
+```
+
+Result: ## docs/analysis/general-review-2026-12/11-layout-experiment-2026-12-05.md
+
+# 11 — Layout experiment: structs agree, one enum shape does not
+
+**Question this file answers:** file 07 (G-111) found that the layout of a
+type is worked out in several places that agree only through the type's name.
+Does that produce a wrong program today, on a path the compiler supports?
+
+**Short answer.** For structs, no, within what was run: an ordinary struct, a
+local `@packed` struct and an imported `@packed` struct all have the declared
+size and field offsets, and every read and write lands where it should. For
+enums, yes: a variant with the fields `(I32, I64, I32)` is given 16 bytes of
+payload and is then written and read as if it had 24. The third field is
+stored outside the value. In the test program it never reads back, a
+neighbouring value is overwritten, and the program ends with a segmentation
+fault in every run.
+
+**How this was done.** An experiment requested by the council judge
+(`llm-council/active_judge/queue/018-claude.md`), run under a protocol fixed
+before execution
+(`llm-council/active_judge/docs/04-layout-experiment-preregistration.md`).
+The reply is `018-reply.md` in the queue folder. Run on 2026-12-05 from
+09:56:06 to 10:04:15 on Windows x64. No compiler source was edited and nothing
+was built except the probe programs. Labels: **MEASURED** (run on that date),
+**IR** (read in the IR the compiler emitted for the probes), **CODE** (read in
+compiler source), **INFERRED**, **HYP
+
+### 2026-12-05 10:17:44: step 52: write: Measured allocation/access contradiction supports scoped bug decision and local repair recommendation.
+
+```json
+{
+ "file": "05-layout-experiment-decision.md",
+ "content": "## Decision\n\n**FACT — reproduced mismatch:** duplicated enum reservation and access rules produce observable wrong behavior on tested AST compilation path. Cycle 2 question answered; bounded experiment complete.\n\n**RECOMMENDATION:** fix local enum payload reservation/access inconsistency and retain reproducer as regression. Do not start semantic-spine redesign, retire generators, or infer general ABI correctness. `owner-pending-semantic-spine.md` remains owner decision.\n\n## Evidence\n\n**FACT — sources:** preregistration `04-layout-experiment-preregistration.md`; B execution reply `queue/018-reply.md`; durable reports `docs/analysis/general-review-2026-12/11-layout-experiment-2026-12-05.md` and `12-layout-experiment-probes-2026-12-05.md`. Report 12 preserves runnable sources, commands, hashes and outputs.\n\n**FACT — G-151:** `Three.V(I32, I64, I32)` emits `%struct.Three = type { i32, [2 x i64] }`: total storage 24 bytes, payload 16 bytes. Construction and matching use `{ i32, i64, i32 }`, whose third field occupies payload bytes [16,20). Its actual store/read therefore covers value bytes [24,28), outside allocation. Whole-value copies carry only 24 bytes. Contradiction repeats in retained lowerings; this is not merely different aggregate-size estimates.\n\n**FACT — G-152:** all 12 output-bearing enum runs fail third-field checks and show leading sentinel corruption. All 15 enum runs exit 139. Crash location and causal chain remain unlocated; observed wrong values and sentinel corruption do not depend on explaining crash. Unchanged trailing sentinel does not establish containment: overflow occurs in temporary before copy into enclosing struct.\n\n**FACT — G-150:** supported ordinary and packed controls pass 90 predicates and exit 0 in 12 of 12 runs. Ordinary struct size 12, offsets 0/4/8; local and imported packed structs size 6, offsets 0/1/5. Agreement covers tested construction, field changes, helper return and sentinel checks within one emitted unit, not separately compiled units.\n\n**FACT — G-154:** both drivers show AST-only emitted section markers. This is artifact evidence, not direct routing trace. Proposed `source_filename` proxy failed because this build path supplies no filename.\n\n**FACT — report 12:** same Windows machine and fixed binaries; `tml build --stage=parser:cpp --no-cache`, with separate IR builds. Compiler reports `tml 0.3.92 (modular)`, HEAD `83cb96c54253b87c7d9eef748266b5e8627d32c8`, dirty compiler repair tree. Recorded binary identities unchanged. Inclusion of every working-tree edit was not independently verified. No compiler edit or compiler rebuild during experiment.\n\n**FACT — recorded Jev judgment, not measurement:** final classification assigns reproduced mismatch probability 1.0; physical mismatch and runtime corruption claims 0.94 each; scope limitation 0.96.\n\n## Dissent\n\n**FACT — preregistration and predictions016:** A retained optional M
+```
+
+Result: written to llm-council/active_judge/docs/05-layout-experiment-decision.md (5244 characters)
+
+### 2026-12-05 10:18:16: step 53: write: Completion met; required next-cycle plan must precede finish.
+
+```json
+{
+ "file": "06-next-cycle-plan.md",
+ "content": "# Next cycle: bounded enum layout repair\n\n## Question\n\nCan local enum allocation, payload field access and value-copy extent agree after bounded repair, without breaking supported controls?\n\n## Starting evidence\n\n**Fact:** Cycle 2 reproduced allocation/access disagreement and runtime corruption on tested AST path. Sources: `05-layout-experiment-decision.md`, experiment reply `018`, recorded findings G-150 through G-152.\n\n**Fact:** Crashing instruction remains unlocated. Current evidence does not attribute broader suite crashes to this defect or demonstrate disagreement between generators.\n\n**Recommendation:** Repair reproduced local defect before expanding architecture scope. `owner-pending-semantic-spine.md` remains owner recommendation, not authorization for redesign.\n\n## Voices and sequence\n\n1. Consult A, C, D, E and F independently on smallest repair boundary and regression protocol. Supply Cycle 2 evidence and relevant code facts; withhold B's proposed repair interpretation during proposals.\n2. Hold one cross-critique. Ask B to verify actual allocation, access and copy sites, current compiler identity, shared-tree availability and bounded repair feasibility.\n3. Record predictions before execution. Use Jev for disputed discrete choices, including any choice depending on D's proposal.\n4. Request bounded code change and matched validation from B. If safe repair exceeds available scope, request smallest separating experiment instead; do not launch architecture work.\n\n## Expected product\n\n**Recommendation:** Local patch plus runnable regression retaining original failing enum case and supported controls. Record exact commands, source changes, compiler identities, generated layout/access/copy evidence, raw outcomes and limitations. No commit or publication required.\n\n## Validation contract to lock before execution\n\n**Recommendation:** Compare pre-repair and repaired compiler on same machine and same probe inputs. Preserve original failing artifacts; use only `.sandbox/` for scratch. Revalidate baseline if compiler identity changed.\n\n**Recommendation:** Measure allocated extent, accessed byte ranges, copy extent, field readback, sentinel integrity and process exit. Repeat each runtime case three times, following Cycle 2 constraint.\n\n**Recommendation:** Accept repair only when accesses fit allocated representation, copies preserve required payload, all tested field and sentinel predicates pass on every repetition, processes exit successfully, and supported controls retain expected behavior. Any mismatch or control regression rejects repair. Missing baseline, blocked build or uncertain path attribution yields incomplete validation, not success.\n\n**Hypothesis:** Aligning allocation and copy extent with actual field layout removes reproduced field loss and sentinel corruption. Crash removal remains separately measured; crashes may have another cause.\n\n## Constraints\n\n
+```
+
+Result: written to llm-council/active_judge/docs/06-next-cycle-plan.md (3748 characters)
+
+### 2026-12-05 10:18:27: step 54: finish: Bounded experiment completed, evidence-scoped synthesis saved, next-cycle plan written.
+
+```json
+{
+ "conclusion": "Fact: tested AST path reproduces enum allocation/access mismatch and runtime corruption; supported controls pass. Source: llm-council/active_judge/docs/05-layout-experiment-decision.md, G-150 through G-152. Hypothesis only: connection to broader suite crashes or disagreement between generators. Recommendation: bounded local repair with regression checks, not architecture change. Next-cycle question and completion criterion recorded in llm-council/active_judge/docs/06-next-cycle-plan.md. Cycle 2 closed."
+}
+```
+
+Result: cycle closed: Fact: tested AST path reproduces enum allocation/access mismatch and runtime corruption; supported controls pass. Source: llm-council/active_judge/docs/05-layout-experiment-decision.md, G-150 through G-152. Hypothesis only: connection to broader suite crashes or disagreement between generators. Recommendation: bounded local repair with regression checks, not architecture change. Next-cycle question and completion criterion recorded in llm-council/active_judge/docs/06-next-cycle-plan.md. Cycle 2 closed.
+

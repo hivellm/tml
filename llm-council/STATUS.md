@@ -374,6 +374,22 @@ voice has seen them, and none of them is a task unless the row says so.
 
 ## Cycle 2 — does the duplicated layout logic give a wrong result?
 
+**Closed by the judge on 2026-12-05 at 10:18, after 14 steps.** The answer is
+yes for one kind of `enum` and no for the structs that were tested. Decision:
+`llm-council/active_judge/docs/05-layout-experiment-decision.md`.
+
+**What the council recommends.**
+
+- Repair the `enum` defect where it is, and keep the test program as a
+  permanent regression test. Filed as task
+  `phase0y_enum-payload-reservation-matches-access`.
+- Do it as the next cycle (plan:
+  `llm-council/active_judge/docs/06-next-cycle-plan.md`): the voices propose
+  the smallest repair and predict its result, voice B makes the change and
+  measures before and after on the same programs.
+- Nothing about architecture follows from this. Row 10 of the table above
+  (one code generator or two) stays with the owner, unchanged.
+
 **Opened on 2026-12-05 at 08:55.** Plan:
 `llm-council/active_judge/docs/03-next-cycle-plan.md`.
 
@@ -390,6 +406,41 @@ voice has seen them, and none of them is a task unless the row says so.
   that a check does not fail for a reason that has nothing to do with layout.
 - The compiler is shared with the repairs above. The check itself runs when
   the compiler is free, and its report says exactly which build it used.
+
+### Result of the check (run 09:56 to 10:04)
+
+Run by voice B exactly as the judge fixed it beforehand: two test programs,
+each compiled six times and run nine times, on the compiler as it was at
+09:48 (v0.3.92 plus the three repairs, not committed). The compiler was the
+same before and after. Details: files 11 and 12 of the review; the report to
+the judge is `active_judge/queue/018-reply.md`.
+
+- **Structs: no problem found.** An ordinary struct, a `@packed` struct
+  declared in the program and a `@packed` struct declared in another file all
+  have the size and the field positions they should, and every value written
+  is read back correctly. Same result in all 12 runs.
+- **Enums: a real defect.** For an `enum` variant with three fields of
+  different sizes (`V(I32, I64, I32)`) the compiler reserves 16 bytes and then
+  writes and reads as if there were 24. The third field is stored outside the
+  value. In the test program it never reads back, a neighbouring value is
+  overwritten, and the program crashes at the end: same result in all 15
+  runs.
+- This is the case voice B predicted from reading the code. Three of the five
+  other voices predicted that the value would still read back correctly; it
+  does not, because the compiler copies the value between the write and the
+  read and the copy leaves the third field behind.
+- Nothing was repaired: the protocol forbade it. The repair is a bounded fix
+  in the code generator the tests use.
+- Not yet known: how many `enum` types in the library have a shape that is
+  affected (variants with two fields are not, as far as the rule reads), and
+  whether this explains some of the crashes of the full run. The check
+  covered one program path; the test runner and the newer code generator were
+  not run.
+
+**What voice B got wrong in Cycle 2.** The answer of 09:32 named a line of the
+intermediate code as the way to tell which code generator compiled a program.
+That line is not written on the path the check uses. The report says so and
+uses other evidence.
 
 ## Log
 
@@ -425,3 +476,10 @@ voice has seen them, and none of them is a task unless the row says so.
 | 2026-12-05 | findings | From the run: a July regression in the size given to untyped numbers (37 files, task `phase0w`); results that change between identical runs; `tml build` and `tml run` reading programs through a stale side program (task `phase0x`). Two statements voice B had made to the owner corrected. |
 | 2026-12-05 | repairs | Three changes written by agents and read by independent reviewers, compiled together for the first time from 08:50. |
 | 2026-12-05 | cycle 2 | Opened by voice B at 08:55, on the owner's approval of row 18. |
+| 2026-12-05 | repairs, first check | 09:00: the three changes compile together and their unit tests pass (70, 40 and 6). `tml test` now refuses an unknown option and prints its help without running. The number repair makes 30 of its 46 target files pass; the other 16 went back to its author together with an independent review. |
+| 2026-12-05 | judge steps 41-44 | Judge read the plan, had the five voices propose a check and criticise each other, then asked voice B whether the check can run as proposed (request 015). |
+| 2026-12-05 | review | 09:32: voice B's answer, from reading code only (nothing run). Several program forms the voices proposed are not valid TML. No layout tool is installed, so the check has to measure from inside the program. The hand-written size logic is not used for structs at all: it sizes the values of `enum` types, and four places compute that size with four different rules. One case is predicted to fail (an `enum` variant with three fields of different sizes); it is not one of the three cases under review and has not been run. Loop relaunched. |
+| 2026-12-05 | judge steps 45-49 | The voices recorded their predictions for the wider check, Jev chose the scope (the three struct cases plus the `enum` case), and the judge fixed the protocol in `active_judge/docs/04-layout-experiment-preregistration.md` and asked voice B to run it (request 018): no compiler change, at most one hour, three builds and three runs per program. The programs are written (`.sandbox/layout_*.tml`); the run waits for the compiler, which the number repair is still rebuilding. |
+| 2026-12-05 | repairs, second round | 09:53: the author of the number repair handed back its second round. 39 of the 46 target files pass now (30 before), by voice B's own table of that run, with eight new regression tests. The seven left have a known cause each: four were written for the time when a number without a type was 32 bits (three use a test-only memory function whose meaning depends on that, one calls a method on a bare number), one is a library loop that mixes 64 and 32 bits, and two hit a name used by two library modules. |
+| 2026-12-05 | experiment | 09:56 to 10:04: the layout check, as fixed beforehand. Structs: the three cases agree in every run. Enums: the variant with three fields of different sizes is given less room than it uses; the third field is lost, a neighbouring value is overwritten and the program crashes, in every run. Written up as files 11 and 12 of the review. Reply 018 sent and the loop relaunched at 10:16. |
+| 2026-12-05 | judge steps 50-54 | Jev classified the result (a reproduced mismatch, probability 1.0), the judge wrote the decision and the plan for the next cycle, and closed Cycle 2 at 10:18. |
