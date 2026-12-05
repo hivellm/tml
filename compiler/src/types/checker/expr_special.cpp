@@ -41,12 +41,28 @@ auto TypeChecker::check_template_literal(const parser::TemplateLiteralExpr& tpl)
 }
 
 auto TypeChecker::check_cast(const parser::CastExpr& cast) -> TypePtr {
-    // Check the source expression
-    auto source_type = check_expr(*cast.expr);
-    (void)source_type; // We allow any source type for now
-
-    // Resolve the target type
+    // Resolve the target type first.
     auto target_type = resolve_type(*cast.target);
+
+    // L-001: a bare numeric-literal operand of a cast takes the cast's target
+    // type directly. `as` is an explicit conversion, so truncation/reinterpret
+    // is intended and the default-width overflow diagnostic must not fire here
+    // — e.g. `0xCAFEBABE12345678 as U64` fits U64 but would overflow the I64
+    // default if checked without the target context. Record the operand's
+    // resolved type as the target so downstream stages read a consistent width.
+    if (cast.expr->is<parser::LiteralExpr>() && target_type &&
+        target_type->is<PrimitiveType>()) {
+        const auto& lit = cast.expr->as<parser::LiteralExpr>();
+        if (lit.token.kind == lexer::TokenKind::IntLiteral ||
+            lit.token.kind == lexer::TokenKind::FloatLiteral) {
+            env_.set_expr_type(&lit, target_type);
+            return target_type;
+        }
+    }
+
+    // Check the source expression (any source type is allowed for a cast).
+    auto source_type = check_expr(*cast.expr);
+    (void)source_type;
 
     // Return the target type - the actual cast is handled by codegen
     return target_type;

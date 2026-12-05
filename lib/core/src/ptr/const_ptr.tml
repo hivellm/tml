@@ -325,6 +325,12 @@ impl[T] RawPtr[T] {
 // Comparison Implementations
 // ============================================================================
 
+/// Raw pointers are `Copy`, exactly as Rust treats `*const T`: copying
+/// duplicates the address only; ownership of the pointee is unaffected.
+/// Without this, strict move checking (default since phase0a) rejects the
+/// second use of a pointer passed by value (e.g. `a == b` then `a == c`).
+impl[T] Copy for RawPtr[T] {}
+
 /// Equality comparison for `RawPtr[T]`.
 ///
 /// Two pointers are equal if they point to the same address.

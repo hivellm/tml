@@ -7,6 +7,9 @@ TML_MODULE("compiler")
 #include "thir/exhaustiveness.hpp"
 
 #include "types/env.hpp"
+#include "types/type.hpp"
+
+#include <unordered_map>
 
 namespace tml::thir {
 
@@ -82,15 +85,27 @@ ExhaustivenessChecker::ExhaustivenessChecker(const types::TypeEnv& env) : env_(&
 
 auto ExhaustivenessChecker::check_when(const ThirWhenExpr& when, ThirType scrutinee_type)
     -> std::vector<std::string> {
-    // Build pattern matrix from when arms
-    PatternMatrix matrix;
+    // Collect one pattern per arm and delegate to the pattern-only entry point.
+    std::vector<ThirPatternPtr> patterns;
+    patterns.reserve(when.arms.size());
     for (const auto& arm : when.arms) {
+        if (arm.pattern) {
+            patterns.push_back(clone_pattern(*arm.pattern));
+        }
+    }
+    return check_patterns(patterns, scrutinee_type);
+}
+
+auto ExhaustivenessChecker::check_patterns(const std::vector<ThirPatternPtr>& patterns,
+                                           ThirType scrutinee_type) -> std::vector<std::string> {
+    // Build pattern matrix from the supplied arm patterns.
+    PatternMatrix matrix;
+    for (const auto& pat : patterns) {
+        if (!pat) {
+            continue;
+        }
         PatternRow row;
-        // Clone the pattern into the row
-        // Since we only read patterns, we store a non-owning reference via a
-        // shallow copy. For the algorithm we need ThirPatternPtr, so we create
-        // a new copy.
-        row.columns.push_back(clone_pattern(*arm.pattern));
+        row.columns.push_back(clone_pattern(*pat));
         matrix.rows.push_back(std::move(row));
     }
 
@@ -505,7 +520,26 @@ auto ExhaustivenessChecker::constructor_sub_types(const Constructor& ctor, ThirT
         auto enum_def = env_->lookup_enum(named.name);
         if (enum_def && ctor.variant_index >= 0 &&
             static_cast<size_t>(ctor.variant_index) < enum_def->variants.size()) {
-            return enum_def->variants[ctor.variant_index].second;
+            const auto& raw = enum_def->variants[ctor.variant_index].second;
+            // Substitute the enum's generic type parameters with the concrete
+            // type arguments in scope. Without this, a nested generic payload
+            // (e.g. the inner `T` of `Maybe[Maybe[I32]]`) resolves to the bare
+            // parameter `T`, which the checker treats as an infinite type and
+            // then spuriously reports the outer variant as non-exhaustive.
+            if (!enum_def->type_params.empty() && !named.type_args.empty()) {
+                std::unordered_map<std::string, types::TypePtr> subs;
+                for (size_t i = 0;
+                     i < enum_def->type_params.size() && i < named.type_args.size(); ++i) {
+                    subs[enum_def->type_params[i]] = named.type_args[i];
+                }
+                std::vector<types::TypePtr> substituted;
+                substituted.reserve(raw.size());
+                for (const auto& t : raw) {
+                    substituted.push_back(types::substitute_type(t, subs));
+                }
+                return substituted;
+            }
+            return raw;
         }
     }
 

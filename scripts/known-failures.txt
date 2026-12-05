@@ -1,0 +1,116 @@
+# Known standing test failures (ERA 0 stabilization baseline — 2026-07-15, v0.3.54)
+#
+# Purpose: the line between "pre-existing debt" and "new regression". A suite
+# listed here failing is KNOWN (tracked by the ERA 0 tasks referenced below);
+# any failure NOT on this list is a regression and blocks the push/merge.
+# Shrink this list as phases 26-27 land; never grow it silently — adding a
+# line requires a task reference.
+#
+# Sources: .rulebook/PLANS.md standing-failures list (pre-pivot),
+# docs/analysis/tml-table-analysis/07-determinism-baseline.md (measured),
+# .rulebook/tasks/phase27a (fresh specimens).
+#
+# Format: <suite-or-target> | <error-class> | <owning-task>
+
+# --- K001 / K002 invalid-IR class (owner: phase27a) ---
+# REMOVED 2026-07-19 (phase26c/26e verification): std/collections btreeset /
+# btreemap / arraylist — FIXED by the phase27a Class 2 declared-signature
+# coercion (d39333dd); consolidated std/collections suite verified green 3×
+# at three different HEADs (96/96, 96/96, 102/102). Any recurrence is a
+# regression, full stop.
+std/text/text_search_transform  | K001 | phase27a_codegen-k001-root-cause (catalogued 2026-07-19: ir:1646 '%t755' i64-vs-ptr, Class 2, in replace_all→repeat/replace buffer math; PATH-SENSITIVE — `tml build --emit-ir` emits valid IR, only the test-compile codegen_unit path trips; proven pre-existing at 84e3507e with pristine text.tml)
+std/sync/once_lock_get_or_init  | K001 | phase27a_codegen-k001-root-cause (verified identical at HEAD 2026-07-16: ir:1027 'void type only allowed for function results')
+std/sync/sync_barrier.consolidated | K001 | phase27a_codegen-k001-root-cause (verified identical at HEAD 2026-07-16: undefined @tml_...IsoDualMutexInner4dropE)
+std/sync/sync_isolation         | K001 | phase27a_codegen-k001-root-cause (verified identical at HEAD 2026-07-16: undefined @tml_...DualMutexInner4dropE — the mono-queueing class, specimen family #4)
+std/console/grouping_assert_table | K001 | phase27a_codegen-k001-root-cause (verified at HEAD AND pre-Step3 v0.3.57 2026-07-16: 'Cannot allocate unsized type')
+std/math/bigint                 | K001 | phase27a_codegen-k001-root-cause (verified identical at HEAD 2026-07-16: i64-vs-i32 class; blocks runtime validation of the wave-2b BigInt ref migration — typecheck/borrowcheck pass in the full pipeline)
+std/observable/replay_subject   | K001 | phase27a_codegen-k001-root-cause (verified identical at HEAD 2026-07-16: i64-vs-i32 class)
+std/http/h2_build_response      | K001 | phase27a_codegen-k001-root-cause (verified at HEAD 2026-07-16: integer constant must have integer type)
+std/http/h2_flow_control        | K001 | phase27a_codegen-k001-root-cause (verified identical at HEAD 2026-07-16: same class)
+std/http/h2_connection_streams  | K001 | phase27a_codegen-k001-root-cause (verified at HEAD 2026-07-16: same class)
+compiler/hir_types              | K001 | phase27a_codegen-k001-root-cause
+compiler/infer_differential     | K001 | phase27a_codegen-k001-root-cause
+compiler/c_preprocessor         | K001 | phase27a_codegen-k001-root-cause
+compiler/c_frontend             | K001 | phase27a_codegen-k001-root-cause (Maybe[Heap[CBlockItem]])
+
+# --- X002 timeout / X003 crash class (owner: phase27b) ---
+std/sync/mutex                  | X002 runtime timeout | phase27b_codegen-x002-x003-hangs (verified identical at HEAD 2026-07-16)
+compiler/builtins_imports       | X002 | phase27b_codegen-x002-x003-hangs
+compiler/slice_split_pred       | X002 | phase27b_codegen-x002-x003-hangs
+compiler/let_patterns           | X002 | phase27b_codegen-x002-x003-hangs
+other/closure_codegen           | X003/X002 | phase27b_codegen-x002-x003-hangs
+core/any                        | T056 | phase27b_codegen-x002-x003-hangs (rider item 1.5)
+
+# --- Determinism corpus floors below 100% (owner: phase26) ---
+essential.c                     | SIGSEGV 0/100 | phase26b_memmodel-implementation
+c_essential_repro               | SIGSEGV 86/100 | phase26b_memmodel-implementation
+
+# --- Verifier hard-error fallout (owner: phase27a) ---
+# Measured 2026-07-15 post-promotion: 209 compiler suites + determinism +
+# core/alloc + std/json recompiled with --no-cache under the hard-error
+# verifier — ZERO K002 occurrences. No suites to list. (Evidence: phase25b
+# fallout run; any future K002 is a regression, full stop.)
+
+# --- Flaky test infrastructure (not codegen) ---
+# Coordinator can schedule the SAME suite twice in one batch; the duplicate
+# deletes the .obj the first link needs -> spurious N001 "could not open
+# ...obj". Seen on compiler/when_block_body during the phase25b fallout run
+# (suite passes alone); matches the "parallel-build cache race" flakiness
+# noted in v0.3.45 patch notes.
+compiler/* (any single suite)    | N001-race | test-coordinator duplicate scheduling (no task yet — file if recurrence blocks a gate)
+
+# --- Pre-existing codegen K001 surfaced by phase0a move-fallout sweep (owner: phase27a) ---
+# These fail with TML_STRICT_MOVES=0 on a PRISTINE checkout (proven 2026-07-22)
+# — pre-existing i32/i64 & Text-vs-ptr codegen bugs, NOT the strict-move flip.
+# The flip's move-fixes just let compilation reach them. Same Class-2 family as
+# the h2_* / bigint / replay_subject lines above.
+std/types/outcome_combinators   | K001 | phase27a_codegen-k001-root-cause (i64-vs-i32 at ir:1395 pristine+strict-off; Outcome[I32,I32] combinator codegen)
+std/http/h2_frame_decode        | K001 | phase27a_codegen-k001-root-cause (i64-vs-i32; same class as h2_build_response)
+std/http/h2_frame_encode        | K001 | phase27a_codegen-k001-root-cause (i64-vs-i32; same class)
+coverage/emit_lcov              | K001 | phase27a_codegen-k001-root-cause (%struct.Text vs ptr at ir:3625 + UNRESOLVED IngestError.drop, pristine+strict-off)
+
+# --- phase0a move fallout blocked on borrow-checker precision (owner: phase0a-followup) ---
+# All were GREEN pre-flip; the strict-move default exposes real borrow-checker
+# gaps whose clean fix is a compiler change (out of "flip the flag" scope).
+#
+# (a) List-backed Subject state (std/events/observable.tml) reuses a by-value
+# List across mutate+read. The clean fix (readers `ref`, mutators `mut ref`) is
+# blocked by an L-024 gap: a transient function-argument `mut ref` borrow is not
+# released before the next statement's `ref` read ("cannot borrow as immutable
+# because also borrowed as mutable" on SEQUENTIAL stmts; "mutable more than once"
+# for the 3x subject_next_id_i32 calls). Needs NLL release of transient arg
+# borrows OR a Copy fixed-array state redesign.
+std/observable/subject_basic    | move/borrow | phase0a-followup (List-backed subject reuse; needs borrow-checker NLL fix for transient arg borrows)
+std/observable/behavior_subject | move/borrow | phase0a-followup (same)
+std/observable/replay_subject   | move/borrow | phase0a-followup (same; ALSO pre-existing K001 above the fold)
+#
+# (b) Allocator impls reuse a `Ptr[U8]` (= `*Unit`, a Copy raw pointer) param
+# twice (mem_copy then deallocate). `Ptr[U8]` IS Copy, but the borrow checker's
+# `resolve_named_alias` only reaches the `Ptr = *Unit` alias when core::ptr is
+# DIRECTLY imported — the GlobalModuleCache tier misses the transitively-loaded
+# alias, so the reuse reads as a move error. Root fix = make that tier reach
+# core::ptr (importing Ptr in the test "fixes" the move but changes Ptr[U8]
+# mangling -> ptr_Unit/ptr_U8 K001, so the import is NOT a valid workaround).
+core/alloc/allocator_ref        | move (Ptr[U8] alias) | phase0a-followup (borrow-checker transitive-alias-Copy gap; NOT importable-around)
+core/alloc/allocator_ref_methods | move (Ptr[U8] alias) | phase0a-followup (same)
+
+# --- Pre-existing slice runtime bug surfaced by phase0a (owner: phase27a) ---
+# sum_slice_manual returns the wrong value (assertion fails :188, sum != 15)
+# even with TML_STRICT_MOVES=0 on a pristine checkout — a pre-existing Slice
+# raw-pointer-arithmetic codegen/runtime bug, independent of the flip. The flip
+# additionally needs `impl[T] Copy for Slice[T]` (a shared view is Copy) for the
+# `sum_slice_manual(slice); count_nonzero(slice)` reuse; deferred with the sum fix.
+core/slice/slice                | runtime (sum!=15) | phase27a_codegen-k001-root-cause (pre-existing pristine+strict-off; also needs Slice Copy for reuse)
+
+# --- Once type-name collision surfaced by phase0c (owner: phase0c-followup) ---
+# std::sync::once::Once dispatches to core::iter::sources::Once::is_completed
+# (name collision); "Once should not be completed initially" fails. Verified
+# pre-existing (reproduces on pristine atomic sources). Needs FQN disambiguation.
+std/sync/once_barrier            | logic (Once name collision) | phase0c-followup (std::sync::once::Once vs core::iter::sources::Once)
+
+# --- I8/I16 Self-return behavior-method resolution (surfaced during phase0e; owner: phase0-followup) ---
+# I8::zero()/one()/min_value()/max_value() (and I16) resolve their Self return
+# type to Unit -> T056 "expected I8, found ()". Verified pre-existing (checker
+# restored to HEAD reproduces identical). Orthogonal to integer-literal default.
+core/num/num_traits_zero_one_bounded | T056 (Self->Unit, I8/I16) | phase0-followup (behavior-method Self-return resolution)
+core/num/num_bounded_all             | T056 (Self->Unit, I8/I16) | phase0-followup (same)

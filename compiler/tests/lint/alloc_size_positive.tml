@@ -1,0 +1,33 @@
+//! M001 positive fixtures — each function MUST trigger the alloc-size lint.
+//!
+//! Reconstructs the two specimen-A shapes (SharedInner/SyncInner) that caused
+//! heap corruption: a hand-rolled allocation sized with an integer literal whose
+//! result is used as a pointer to a named struct. The struct's real size drifts
+//! silently when a field is added; `size_of[T]()` does not.
+
+/// 12 bytes (three I32 fields) — the literal `8` below is already wrong.
+type FakeInner {
+    a: I32,
+    b: I32,
+    c: I32,
+}
+
+/// Direct shape: `let p: *FakeInner = mem_alloc(<literal>)`.
+func make_direct() -> *FakeInner {
+    let p: *FakeInner = mem_alloc(8)
+    return p
+}
+
+/// Intermediate shape (the real specimen): allocate as `*Unit` with a literal
+/// size, then cast to the named struct in the same scope.
+func make_intermediate() -> *FakeInner {
+    let p: *Unit = mem_alloc(8)
+    let typed_ptr: *FakeInner = p as *FakeInner
+    return typed_ptr
+}
+
+/// Cast-in-initializer shape: `mem_alloc(<literal>) as *FakeInner`.
+func make_cast_init() -> *FakeInner {
+    let p = mem_alloc(12) as *FakeInner
+    return p
+}

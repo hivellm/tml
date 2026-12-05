@@ -414,6 +414,10 @@ impl[T] RawMutPtr[T] {
 // Comparison Implementations
 // ============================================================================
 
+/// Raw pointers are `Copy`, exactly as Rust treats `*mut T`: copying
+/// duplicates the address only; ownership of the pointee is unaffected.
+impl[T] Copy for RawMutPtr[T] {}
+
 /// Equality comparison for `RawMutPtr[T]`.
 impl[T] PartialEq for RawMutPtr[T] {
     pub func eq(this, other: ref RawMutPtr[T]) -> Bool {

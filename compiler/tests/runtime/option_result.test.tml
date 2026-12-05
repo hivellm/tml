@@ -129,6 +129,8 @@ func test_outcome_parsing() {
     assert(is_ok(good), "42 should parse")
     assert(is_err(bad), "xyz should fail")
 
-    let val: I32 = outcome_unwrap_or(good, 0)
+    // phase0a: is_ok(good) consumed `good` (strict moves on by default) —
+    // re-parse instead of reusing the moved-from binding.
+    let val: I32 = outcome_unwrap_or(parse_positive("42"), 0)
     assert_eq(val, 42, "parsed value should be 42")
 }

@@ -16,6 +16,12 @@ pub type I32x4 {
     e3: I32
 }
 
+// phase0a: SIMD vectors are fixed-size POD value types — Copy, exactly as
+// Rust treats `__m128i` and friends. Without this, strict move checking
+// (default) rejects the idiomatic `op(a, a)` / reusing a vector across two
+// intrinsics.
+impl Copy for I32x4 {}
+
 impl I32x4 {
     /// Construct from four lane values.
     pub func new(e0: I32, e1: I32, e2: I32, e3: I32) -> I32x4 {

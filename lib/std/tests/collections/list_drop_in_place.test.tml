@@ -1,0 +1,51 @@
+// Tests that List runs drop_in_place on its elements (L-022 fix, item 1.3).
+//
+// List::destroy (scope exit) and List::retain now destroy element handles in
+// place instead of copying-to-drop. Drops are observed via a nested Shared[I64]
+// refcount: a stored duplicate decrements the count exactly once when dropped.
+use test::{assert_eq}
+use core::alloc::shared::Shared
+use std::collections::List
+
+// List drops every live element's handles at scope exit / destroy.
+@test
+func test_list_drops_elements() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    {
+        var xs: List[Shared[I64]] = List::new(4)
+        xs.push(counter.duplicate())
+        xs.push(counter.duplicate())
+        assert_eq(counter.strong_count(), 3, "list holds two duplicates: count = 3")
+        // xs drops here -> each element's Shared drops -> count = 1
+    }
+    assert_eq(counter.strong_count(), 1, "list dropped all elements: count = 1")
+    return 0
+}
+
+// List::retain runs the destructor of every removed element.
+@test
+func test_list_retain_drops_removed() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    var xs: List[Shared[I64]] = List::new(4)
+    xs.push(counter.duplicate())
+    xs.push(counter.duplicate())
+    assert_eq(counter.strong_count(), 3, "two duplicates stored: count = 3")
+    // Drop every element (predicate always false).
+    xs.retain(do(x: ref Shared[I64]) false)
+    assert_eq(counter.strong_count(), 1, "retain dropped removed elements: count = 1")
+    return 0
+}
+
+// List::retain keeps surviving elements intact (no spurious drops).
+@test
+func test_list_retain_keeps_survivors() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    var xs: List[Shared[I64]] = List::new(4)
+    xs.push(counter.duplicate())
+    xs.push(counter.duplicate())
+    assert_eq(counter.strong_count(), 3, "two duplicates stored: count = 3")
+    // Keep every element.
+    xs.retain(do(x: ref Shared[I64]) true)
+    assert_eq(counter.strong_count(), 3, "retain kept all elements: count still 3")
+    return 0
+}

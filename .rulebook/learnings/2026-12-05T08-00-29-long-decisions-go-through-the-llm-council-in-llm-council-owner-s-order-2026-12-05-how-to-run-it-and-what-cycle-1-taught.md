@@ -1,0 +1,13 @@
+# Long decisions go through the LLM council in llm-council/ (owner's order, 2026-12-05): how to run it and what cycle 1 taught
+**Source**: manual
+**Date**: 2026-12-05
+**Tags**: analysis:general-review-2026-12, llm-council, process, method, 9router, jev
+On 2026-12-05 the owner ordered that long or strategic questions in TML be decided through several model families plus a calibrated judge, not by one model alone. The structure lives in llm-council/ (manual: llm-council/README.md; plain-language state for the owner: llm-council/STATUS.md; long-term memory sent to the judge at every step: llm-council/active_judge/docs/00-compiled.md).
+
+HOW: write the facts first under docs/analysis/<slug>/, list them in llm-council/active_judge/fixed-index.md, put the question and completion criterion in the "Current cycle" section of 00-compiled.md, then run `python llm-council/active_judge/judge.py --max-steps 40 --max-calls 80` in the background with output redirected to .sandbox/. Exit 10 = the judge asks the Claude session (voice B) for something in queue/NNN-claude.md; answer in queue/NNN-reply.md (at most 10,000 characters, measure it) and relaunch. 12 = relaunch. 0 = cycle closed: do not relaunch, update STATUS.md, report every owner-pending-* document to the owner. 1 = crash; the cause seen so far is the local model gateway being down (WinError 10061): test the port with a socket, start the gateway with the command in the README, relaunch; the loop resumes from state.json.
+
+DEPENDENCIES: three keys in the git-ignored .env at the repository root (never print values) and the local gateway on port 20128, which runs as a background task of whichever session started it and stops with it. Do not read the gateway's log.
+
+RULES OF THE STRUCTURE: the judge is a model, not the owner. Decisions about the premise, multi-week lines of work, deletions and anything leaving the machine come back as owner-pending-* recommendations and are never treated as approved. Voice B is the only participant that runs code; a result counts when voice B ran it.
+
+LESSONS OF CYCLE 1 (40 judge steps, 02:18-04:51): the finding that reordered the work came from a measurement, not from any voice's proposal; all voices shared a wrong prediction, visible only because predictions were recorded first; voice B's own dossier had four wrong statements found only by a code inspection; the second question was written with the anti-looping brake at its limit, so a question that needs no experiment should have its own cycle; choices put to Jev with one cautious option against extreme ones return 1.0 and add little.

@@ -91,6 +91,11 @@ impl Countable for Counter {
     }
 }
 
+// phase0a: Counter is coerced into TWO dyn bindings from the same value —
+// with strict moves on (the default) the second coercion is a use-after-move
+// unless Counter is Copy. It is a POD (two I32s), so derive the marker.
+impl Copy for Counter {}
+
 @test
 func test_multiple_behaviors_same_type() -> I32 {
     let c: Counter = Counter { value: 10, step: 5 }

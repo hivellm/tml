@@ -37,6 +37,20 @@ static bool is_literal_zero(const parser::Expr& expr) {
 auto TypeChecker::check_binary(const parser::BinaryExpr& binary) -> TypePtr {
     auto left = check_expr(*binary.left);
 
+    // Auto-deref `ref`/`mut ref` operands in value context. A binary operator
+    // reads through a reference (e.g. `count + 1` where `count: mut ref I64`
+    // reads the pointee I64), mirroring unary deref (see check_unary) and the
+    // assignment-through-mut-ref allowance below. Returns the resolved inner
+    // type when `t` resolves to a RefType, otherwise `t` unchanged (PtrType is
+    // left intact so genuine pointer arithmetic keeps its pointer result).
+    auto deref_ref = [&](const TypePtr& t) -> TypePtr {
+        TypePtr resolved = env_.resolve(t);
+        if (resolved && resolved->is<RefType>()) {
+            return resolved->as<RefType>().inner;
+        }
+        return t;
+    };
+
     // For arithmetic AND comparison operators, propagate the left operand's
     // type as the expected type for the right operand. This allows unsuffixed
     // integer literals on the right-hand side to infer the correct type from
@@ -67,7 +81,9 @@ auto TypeChecker::check_binary(const parser::BinaryExpr& binary) -> TypePtr {
     case parser::BinaryOp::BitXor:
     case parser::BinaryOp::Shl:
     case parser::BinaryOp::Shr:
-        right = check_expr(*binary.right, left);
+        // Propagate the DEREF'd inner type when `left` is a ref, so a bare
+        // literal RHS infers the pointee type (I64), not `mut ref I64`.
+        right = check_expr(*binary.right, deref_ref(left));
         break;
     default:
         right = check_expr(*binary.right);
@@ -75,8 +91,9 @@ auto TypeChecker::check_binary(const parser::BinaryExpr& binary) -> TypePtr {
     }
 
     auto check_binary_types = [&](const char* op_name) {
-        TypePtr resolved_left = env_.resolve(left);
-        TypePtr resolved_right = env_.resolve(right);
+        // Compare through references: `mut ref I64` compares as `I64`.
+        TypePtr resolved_left = env_.resolve(deref_ref(left));
+        TypePtr resolved_right = env_.resolve(deref_ref(right));
         if (!types_compatible(resolved_left, resolved_right)) {
             error(std::string("Binary operator '") + op_name + "' requires matching types, found " +
                       type_to_string(resolved_left) + " and " + type_to_string(resolved_right),
@@ -114,7 +131,7 @@ auto TypeChecker::check_binary(const parser::BinaryExpr& binary) -> TypePtr {
             }
         }
         check_binary_types("+");
-        return left;
+        return deref_ref(left);
     }
     case parser::BinaryOp::Sub: {
         // Pointer arithmetic: ptr - int = ptr, ptr - ptr = int
@@ -131,11 +148,11 @@ auto TypeChecker::check_binary(const parser::BinaryExpr& binary) -> TypePtr {
             }
         }
         check_binary_types("-");
-        return left;
+        return deref_ref(left);
     }
     case parser::BinaryOp::Mul:
         check_binary_types("*");
-        return left;
+        return deref_ref(left);
     case parser::BinaryOp::Div:
     case parser::BinaryOp::Mod: {
         // Check for division by zero literal
@@ -143,7 +160,7 @@ auto TypeChecker::check_binary(const parser::BinaryExpr& binary) -> TypePtr {
             error("Division by zero", binary.right->span, "T052");
         }
         check_binary_types(binary.op == parser::BinaryOp::Div ? "/" : "%");
-        return left;
+        return deref_ref(left);
     }
     case parser::BinaryOp::Lt:
     case parser::BinaryOp::Le:
@@ -161,7 +178,7 @@ auto TypeChecker::check_binary(const parser::BinaryExpr& binary) -> TypePtr {
     case parser::BinaryOp::BitXor:
     case parser::BinaryOp::Shl:
     case parser::BinaryOp::Shr:
-        return left;
+        return deref_ref(left);
     case parser::BinaryOp::Assign: {
         check_assignable();
         // For assignment through mutable references, check if LHS is mut ref T
@@ -571,6 +588,50 @@ auto TypeChecker::check_index(const parser::IndexExpr& idx) -> TypePtr {
     }
     if (resolved->is<SliceType>()) {
         return resolved->as<SliceType>().element;
+    }
+
+    // Named collection types (List, HashMap, Buffer, ...) express element access
+    // through the `Index`/`IndexMut` behaviors: `container[idx]` desugars to
+    // `container.index(idx)` (and `container[idx] = v` to `index_mut`). Resolve
+    // the element type from the registered `index` impl method so the `[]`
+    // syntax type-checks to the element type instead of `()` — the latter is
+    // what blocked `list[i] = v` (index_mut appeared to "return ()"). The
+    // element type is authoritative from the impl's own method signature
+    // (List::index -> T, HashMap::index -> V), substituting the receiver's
+    // concrete type args for the impl's type params.
+    {
+        TypePtr recv = resolved;
+        if (recv->is<RefType>()) {
+            recv = recv->as<RefType>().inner;
+        }
+        if (recv->is<NamedType>()) {
+            const auto& named = recv->as<NamedType>();
+            // Prefer `index` (returns the element by value / `ref Output`); fall
+            // back to `index_mut` (returns `mut ref Output`) for types that only
+            // register the mutable accessor. Either way we deref to the element.
+            for (const char* method : {"index", "index_mut"}) {
+                auto func = env_.lookup_func(named.name + "::" + method);
+                if (!func) {
+                    continue;
+                }
+                std::unordered_map<std::string, TypePtr> subs;
+                // Positional impl-type-param mapping: impl[T] Index for List[T]
+                // with receiver List[I64] gives T -> I64. (Specialized ref/nested
+                // patterns are not used by the Index impls in the stdlib.)
+                for (size_t i = 0;
+                     i < func->type_params.size() && i < named.type_args.size(); ++i) {
+                    subs[func->type_params[i]] = named.type_args[i];
+                }
+                TypePtr ret = substitute_type(func->return_type, subs);
+                // Unwrap `ref T` / `mut ref T` to the element type.
+                if (ret && ret->is<RefType>()) {
+                    ret = ret->as<RefType>().inner;
+                }
+                if (ret) {
+                    return ret;
+                }
+            }
+        }
     }
 
     return make_unit();

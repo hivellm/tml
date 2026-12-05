@@ -34,7 +34,26 @@ TML_MODULE("codegen_x86")
 
 #include "codegen/llvm/llvm_ir_gen.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+
 namespace tml::codegen {
+
+// Forward declarations for file-local drop helpers defined later in this file.
+// emit_drop_in_place_glue (above their definitions) needs the mangled-name and
+// LLVM-type mappers.
+static std::string mangled_type_name_for_drop(const types::TypePtr& type);
+static std::string llvm_type_for_drop(const types::TypePtr& type);
+
+// phase26b Step 2 join-proof gate: true when TML_DROP_FACTS_DEBUG is set to a
+// non-empty, non-"0" value. Cached on first query.
+static bool drop_facts_debug_enabled() {
+    static const bool enabled = [] {
+        const char* v = std::getenv("TML_DROP_FACTS_DEBUG");
+        return v != nullptr && v[0] != '\0' && !(v[0] == '0' && v[1] == '\0');
+    }();
+    return enabled;
+}
 
 // Helper to parse mangled type strings for drop instantiation
 // Handles: primitives, ptr_X (Ptr[X]), Nested__Y (Nested[Y])
@@ -96,6 +115,40 @@ static types::TypePtr parse_mangled_type_for_drop(const std::string& s) {
 
 void LLVMIRGen::mark_var_consumed(const std::string& var_name) {
     consumed_vars_.insert(var_name);
+    // phase26f 1.5: if this binding is conditionally moved, the syntactic consume
+    // site is also a runtime move site — clear its drop flag in the current block.
+    note_move_for_flag(var_name);
+}
+
+void LLVMIRGen::note_move_for_flag(const std::string& var_name) {
+    auto it = drop_flag_by_name_.find(var_name);
+    if (it == drop_flag_by_name_.end() || block_terminated_) {
+        return;
+    }
+    emit_line("  store i1 false, ptr " + it->second);
+}
+
+void LLVMIRGen::note_reinit_for_flag(const std::string& var_name) {
+    auto it = drop_flag_by_name_.find(var_name);
+    if (it == drop_flag_by_name_.end() || block_terminated_) {
+        return;
+    }
+    emit_line("  store i1 true, ptr " + it->second);
+}
+
+void LLVMIRGen::emit_conditional_drop(const DropInfo& info) {
+    // Guard the drop with the runtime flag: if (flag) { <drop> }.
+    std::string flagval = fresh_reg();
+    emit_line("  " + flagval + " = load i1, ptr " + info.flag_reg);
+    std::string drop_lbl = fresh_label("dropflag");
+    std::string cont_lbl = fresh_label("dropcont");
+    emit_line("  br i1 " + flagval + ", label %" + drop_lbl + ", label %" + cont_lbl);
+    emit_line(drop_lbl + ":");
+    block_terminated_ = false;
+    emit_drop_call(info);
+    emit_line("  br label %" + cont_lbl);
+    emit_line(cont_lbl + ":");
+    block_terminated_ = false;
 }
 
 void LLVMIRGen::mark_field_consumed(const std::string& var_name, const std::string& field_name) {
@@ -115,6 +168,32 @@ bool LLVMIRGen::has_consumed_fields(const std::string& var_name) const {
     return false;
 }
 
+bool LLVMIRGen::drop_suppressed_by_move(const DropInfo& info) const {
+    // phase26f 1.5: conditionally-moved bindings are NEVER statically suppressed —
+    // their drop is guarded by a runtime flag (emit_conditional_drop). Returning
+    // false here ensures the caller reaches the flag path even if the binding was
+    // also added to consumed_vars_ by a syntactic move site inside a branch.
+    if (info.has_drop_flag) {
+        return false;
+    }
+    // UNION of the syntactic consumed set and the borrow-checker move fact
+    // (phase26f 1.3). See the header comment for why the union is required.
+    //
+    // Syntactic side (retained): covers by-value method args consumed via the
+    // ~30 mark_var_consumed sites (destroy(), function/enum/struct-init args,
+    // return, assignment, when bindings) — the method-arg blind spot the fact
+    // deliberately under-reports (safe-fallback, phase26f 1.2b).
+    if (consumed_vars_.find(info.var_name) != consumed_vars_.end()) {
+        return true;
+    }
+    // Fact side (adds precision): span-keyed, projection-aware, checker-
+    // authoritative. Catches ident moves the syntactic sites miss — notably
+    // plain `let b = a` let-init (moved_out=1, consumed=0), previously double-
+    // dropped. Span key distinguishes shadowed bindings a bare-name key cannot.
+    const auto it = ownership_by_span_.find(span_join_key(info.def_span));
+    return it != ownership_by_span_.end() && it->second.moved_out;
+}
+
 void LLVMIRGen::push_drop_scope() {
     drop_scopes_.push_back({});
 }
@@ -125,12 +204,18 @@ void LLVMIRGen::pop_drop_scope() {
     }
 }
 
-void LLVMIRGen::register_for_drop(const std::string& var_name, const std::string& var_reg,
-                                  const std::string& type_name, const std::string& llvm_type) {
-    if (type_name.empty()) {
-        return;
+void LLVMIRGen::set_ownership_facts(const std::vector<PlaceOwnershipFact>& facts) {
+    ownership_by_span_.clear();
+    ownership_by_span_.reserve(facts.size());
+    for (const auto& fact : facts) {
+        // Last-writer wins on key collision; within a single file the packed
+        // start/end offsets are unique per binding.
+        ownership_by_span_[span_join_key(fact.def_span)] = fact;
     }
+}
 
+bool LLVMIRGen::analyze_drop_shape(const std::string& type_name, bool& out_has_drop,
+                                  bool& out_needs_field_drops, bool& out_needs_enum_drop) {
     // Check if the type directly implements Drop
     bool has_drop = env_.type_implements(type_name, "Drop");
 
@@ -262,8 +347,75 @@ void LLVMIRGen::register_for_drop(const std::string& var_name, const std::string
     }
 
     if (!has_drop && !needs_field_drops && !needs_enum_drop) {
+        return false;
+    }
+
+    out_has_drop = has_drop;
+    out_needs_field_drops = needs_field_drops;
+    out_needs_enum_drop = needs_enum_drop;
+
+    // Ensure the type's drop method is queued for instantiation and registered
+    // in functions_ so emit_drop_call / emit_field_level_drops can resolve it.
+    // For generic imported types, request Drop method instantiation
+    // This handles types like MutexGuard__I32 from std::sync
+    auto sep_pos = type_name.find("__");
+    if (sep_pos != std::string::npos) {
+        std::string base_type = type_name.substr(0, sep_pos);
+
+        // Check if Drop impl method already generated
+        std::string mangled_drop = mangle_impl_method(type_name, "drop");
+        TML_DEBUG_LN("[DROP]   base_type=" << base_type << ", mangled_drop=" << mangled_drop
+                                           << ", already_generated="
+                                           << (generated_impl_methods_.find(mangled_drop) !=
+                                               generated_impl_methods_.end()));
+        if (generated_impl_methods_.find(mangled_drop) == generated_impl_methods_.end()) {
+            // Pass empty type_subs — generic.cpp's recovery logic will parse
+            // the mangled name and map type params correctly using the impl's
+            // actual generic param names (handles both single [T] and multi [K,V]).
+            std::unordered_map<std::string, types::TypePtr> empty_subs;
+            pending_impl_method_instantiations_.push_back(
+                PendingImplMethod{type_name, "drop", empty_subs, base_type, "",
+                                  /*is_library_type=*/true});
+            generated_impl_methods_.insert(mangled_drop);
+
+            // Pre-register in functions_ so emit_drop_call can find it
+            std::string method_name = type_name + "_drop";
+            functions_[method_name] = FuncInfo{"@" + mangled_drop, "void (ptr)", "void", {"ptr"}};
+        }
+    } else {
+        // Non-generic type with Drop impl (e.g., Condvar, DroppableResource)
+        // Need to ensure the drop function exists and is findable
+        std::string method_name = type_name + "_drop";
+        if (functions_.find(method_name) == functions_.end()) {
+            std::string mangled_drop = mangle_impl_method(type_name, "drop");
+            bool is_library = !find_module_for_type(type_name).empty();
+            functions_[method_name] = FuncInfo{"@" + mangled_drop, "void (ptr)", "void", {"ptr"}};
+            // Request instantiation
+            std::unordered_map<std::string, types::TypePtr> empty_subs;
+            pending_impl_method_instantiations_.push_back(
+                PendingImplMethod{type_name, "drop", empty_subs, type_name, "",
+                                  /*is_library_type=*/is_library});
+            generated_impl_methods_.insert(mangled_drop);
+        }
+    }
+
+    return true;
+}
+
+void LLVMIRGen::register_for_drop(const std::string& var_name, const std::string& var_reg,
+                                  const std::string& type_name, const std::string& llvm_type,
+                                  const SourceSpan& def_span) {
+    if (type_name.empty()) {
         return;
     }
+
+    bool has_drop = false;
+    bool needs_field_drops = false;
+    bool needs_enum_drop = false;
+    if (!analyze_drop_shape(type_name, has_drop, needs_field_drops, needs_enum_drop)) {
+        return;
+    }
+    (void)has_drop;
 
     TML_DEBUG_LN("[DROP] Registering " << var_name << " for drop, type=" << type_name
                                        << (needs_enum_drop ? " (enum-drop)" : "")
@@ -273,53 +425,81 @@ void LLVMIRGen::register_for_drop(const std::string& var_name, const std::string
         DropInfo di{var_name, var_reg, type_name, llvm_type};
         di.needs_field_drops = needs_field_drops;
         di.needs_enum_drop = needs_enum_drop;
-        drop_scopes_.back().push_back(di);
+        di.def_span = def_span; // join key into ownership facts (phase26b Step 2)
 
-        // For generic imported types, request Drop method instantiation
-        // This handles types like MutexGuard__I32 from std::sync
-        auto sep_pos = type_name.find("__");
-        if (sep_pos != std::string::npos) {
-            std::string base_type = type_name.substr(0, sep_pos);
-
-            // Check if Drop impl method already generated
-            std::string mangled_drop = mangle_impl_method(type_name, "drop");
-            TML_DEBUG_LN("[DROP]   base_type=" << base_type << ", mangled_drop=" << mangled_drop
-                                               << ", already_generated="
-                                               << (generated_impl_methods_.find(mangled_drop) !=
-                                                   generated_impl_methods_.end()));
-            if (generated_impl_methods_.find(mangled_drop) == generated_impl_methods_.end()) {
-                // Pass empty type_subs — generic.cpp's recovery logic will parse
-                // the mangled name and map type params correctly using the impl's
-                // actual generic param names (handles both single [T] and multi [K,V]).
-                std::unordered_map<std::string, types::TypePtr> empty_subs;
-                pending_impl_method_instantiations_.push_back(
-                    PendingImplMethod{type_name, "drop", empty_subs, base_type, "",
-                                      /*is_library_type=*/true});
-                generated_impl_methods_.insert(mangled_drop);
-
-                // Pre-register in functions_ so emit_drop_call can find it
-                std::string method_name = type_name + "_drop";
-                functions_[method_name] =
-                    FuncInfo{"@" + mangled_drop, "void (ptr)", "void", {"ptr"}};
-            }
-        } else {
-            // Non-generic type with Drop impl (e.g., Condvar, DroppableResource)
-            // Need to ensure the drop function exists and is findable
-            std::string method_name = type_name + "_drop";
-            if (functions_.find(method_name) == functions_.end()) {
-                std::string mangled_drop = mangle_impl_method(type_name, "drop");
-                bool is_library = !find_module_for_type(type_name).empty();
-                functions_[method_name] =
-                    FuncInfo{"@" + mangled_drop, "void (ptr)", "void", {"ptr"}};
-                // Request instantiation
-                std::unordered_map<std::string, types::TypePtr> empty_subs;
-                pending_impl_method_instantiations_.push_back(
-                    PendingImplMethod{type_name, "drop", empty_subs, type_name, "",
-                                      /*is_library_type=*/is_library});
-                generated_impl_methods_.insert(mangled_drop);
+        // phase26f 1.5: conditionally-moved bindings get a runtime drop flag.
+        // Allocate an i1 flag (init true = live) at the declaration site so it
+        // dominates both the later move site(s) and the scope-exit drop. The flag
+        // is stored false at each runtime move and consulted at scope exit.
+        if (!block_terminated_) {
+            auto own_it = ownership_by_span_.find(span_join_key(def_span));
+            if (own_it != ownership_by_span_.end() && own_it->second.conditionally_moved) {
+                std::string flag = fresh_reg();
+                emit_line("  " + flag + " = alloca i1");
+                emit_line("  store i1 true, ptr " + flag);
+                di.has_drop_flag = true;
+                di.flag_reg = flag;
+                drop_flag_by_name_[var_name] = flag;
             }
         }
+        drop_scopes_.back().push_back(di);
     }
+}
+
+void LLVMIRGen::emit_drop_in_place_glue(const std::string& ptr_reg,
+                                        const types::TypePtr& pointee) {
+    if (!pointee) {
+        return;
+    }
+
+    // Str payload: free the heap string. The pointer `ptr_reg` addresses the
+    // slot that holds the Str's char* value; emit_drop_call loads it and calls
+    // tml_str_free (which is a no-op for non-heap/global strings).
+    if (pointee->is<types::PrimitiveType>()) {
+        if (pointee->as<types::PrimitiveType>().kind == types::PrimitiveKind::Str) {
+            DropInfo di;
+            di.var_name = "__drop_in_place";
+            di.var_reg = ptr_reg;
+            di.type_name = "Str";
+            di.llvm_type = "ptr";
+            di.is_heap_str = true;
+            emit_drop_call(di);
+        }
+        // Every other primitive (I32/F64/Bool/...) is trivially destructible.
+        return;
+    }
+
+    // References and raw pointers are non-owning borrows — dropping the pointee
+    // through them is not our responsibility.
+    if (pointee->is<types::RefType>() || pointee->is<types::PtrType>()) {
+        return;
+    }
+
+    // Named/aggregate types: recover the mangled name and LLVM type, then reuse
+    // the same drop-shape analysis and emission path as scope-exit RAII.
+    std::string type_name = mangled_type_name_for_drop(pointee);
+    if (type_name.empty()) {
+        return;
+    }
+    std::string llvm_type = llvm_type_for_drop(pointee);
+
+    bool has_drop = false;
+    bool needs_field_drops = false;
+    bool needs_enum_drop = false;
+    if (!analyze_drop_shape(type_name, has_drop, needs_field_drops, needs_enum_drop)) {
+        // Trivially destructible aggregate — nothing to do.
+        return;
+    }
+    (void)has_drop;
+
+    DropInfo di;
+    di.var_name = "__drop_in_place";
+    di.var_reg = ptr_reg;
+    di.type_name = type_name;
+    di.llvm_type = llvm_type;
+    di.needs_field_drops = needs_field_drops;
+    di.needs_enum_drop = needs_enum_drop;
+    emit_drop_call(di);
 }
 
 void LLVMIRGen::register_heap_str_for_drop(const std::string& var_name,
@@ -457,18 +637,21 @@ void LLVMIRGen::emit_field_level_drops(const DropInfo& info) {
             }
         }
 
-        // Skip field-level drops for heap-owning container types.
-        // TML doesn't have move semantics, so these types are copied (not moved)
-        // when assigned to another variable. Auto-dropping the field frees the
-        // internal heap allocation while the copy still references it →
-        // use-after-free / heap corruption.
-        if (field_has_drop) {
-            std::string base = field_base_type.empty() ? field_type_name : field_base_type;
-            if (base == "Heap" || base == "List" || base == "HashMap" || base == "Buffer" ||
-                base == "BinaryWriter" || base == "BinaryReader") {
-                continue;
-            }
-        }
+        // NOTE (phase26f 1.4): the container field-drop leak special-case that
+        // used to SKIP field drops for Heap/List/HashMap/Buffer/BinaryWriter/
+        // BinaryReader fields is REMOVED. It existed because, pre-move-semantics,
+        // a struct assigned to another variable was bitwise-copied (not moved),
+        // so dropping a container field freed a heap buffer still aliased by the
+        // copy = double-free. With fact-driven drop suppression (phase26f 1.3),
+        // a struct moved via a tracked site (let-init, by-value call arg, struct
+        // literal init, return, `..base`) has its SOURCE drop suppressed, so the
+        // surviving copy's field drop is the ONLY one — dropping the container
+        // field is now sound and closes the F-022-style leak. Remaining untracked
+        // copy shapes are covered: container read-outs/iterator yields are
+        // balanced clones (phase26b Step 3), raw `ptr_read` in lib only yields
+        // primitives, and by-value method args are covered by the syntactic
+        // `consumed_vars_` set (the fact side's method-arg safe-fallback blind
+        // spot, phase26f 1.2b/1.3 union).
         bool field_needs_recursive = false;
         if (!field_has_drop) {
             field_needs_recursive = env_.type_needs_drop(field_type_name);
@@ -1023,87 +1206,13 @@ void LLVMIRGen::ensure_enum_drop_function(const std::string& enum_type_name) {
                      env_.type_implements(mangled.substr(0, mangled.find("__")), "Drop"));
 
                 if (has_drop_impl) {
-                    // For Heap[T] where T needs drop: drop inner before free
-                    if (mangled.starts_with("Heap__")) {
-                        std::string inner = mangled.substr(6);
-                        bool inner_is_this_enum = (inner == enum_type_name);
-                        bool inner_needs = env_.type_needs_drop(inner);
-                        if (!inner_needs) {
-                            auto ie = env_.lookup_enum(inner);
-                            if (ie.has_value())
-                                inner_needs = true;
-                        }
-                        if (inner_is_this_enum || inner_needs) {
-                            // Load Heap.ptr (field 0)
-                            std::string hp = fr();
-                            e("  " + hp + " = getelementptr inbounds %struct." + mangled +
-                              ", ptr " + field_ptr + ", i32 0, i32 0");
-                            std::string rp = fr();
-                            e("  " + rp + " = load ptr, ptr " + hp);
-                            std::string nn = fr();
-                            e("  " + nn + " = icmp ne ptr " + rp + ", null");
-                            std::string idb = "edf_hi" + std::to_string(lc);
-                            std::string aib = "edf_hd" + std::to_string(lc++);
-                            e("  br i1 " + nn + ", label %" + idb + ", label %" + aib);
-                            e(idb + ":");
-                            // Recursive call to THIS function for self-ref enums
-                            if (inner_is_this_enum) {
-                                e("  call void @" + func_name + "(ptr " + rp + ")");
-                            } else {
-                                // Different inner type. Three cases:
-                                //   (a) inner is an enum — pre-emit its drop body
-                                //       via `ensure_enum_drop_function` so the
-                                //       emitted call resolves at link time.
-                                //   (b) inner is a struct with an EXPLICIT user
-                                //       Drop impl — that impl was (or will be)
-                                //       emitted elsewhere, so just reference it.
-                                //   (c) inner is a struct with only auto-synthesised
-                                //       drop (droppable fields but no user impl).
-                                //       `mangle_impl_method(inner, "drop")` names a
-                                //       function that the pending-impl pipeline
-                                //       can't actually synthesise for a non-generic
-                                //       library struct without an impl block, so
-                                //       emitting the call would dangle. Skip the
-                                //       nested drop in that case and rely on
-                                //       `Heap::drop` below to at least reclaim the
-                                //       outer allocation — losing inner-field
-                                //       cleanup is a leak, not a miscompile.
-                                auto ienum = env_.lookup_enum(inner);
-                                bool inner_is_enum =
-                                    ienum.has_value() ||
-                                    pending_generic_enums_.count(inner) > 0;
-                                bool inner_has_explicit_drop =
-                                    env_.type_implements(inner, "Drop");
-                                if (inner_is_enum) {
-                                    ensure_enum_drop_function(inner);
-                                }
-                                bool should_call_inner_drop =
-                                    inner_is_enum || inner_has_explicit_drop;
-                                if (should_call_inner_drop) {
-                                    auto inner_dk = inner + "_drop";
-                                    auto inner_it = functions_.find(inner_dk);
-                                    std::string inner_fn;
-                                    if (inner_it != functions_.end()) {
-                                        inner_fn = inner_it->second.llvm_name;
-                                    } else {
-                                        inner_fn =
-                                            "@" + mangle_impl_method(inner, "drop");
-                                    }
-                                    e("  call void " + inner_fn + "(ptr " + rp +
-                                      ")");
-                                } else {
-                                    // Struct without explicit Drop — skip nested
-                                    // drop, note the leak in the IR comment.
-                                    e("  ; skipped drop for inner struct '" +
-                                      inner +
-                                      "' (no explicit Drop impl; fields may leak)");
-                                }
-                            }
-                            e("  br label %" + aib);
-                            e(aib + ":");
-                        }
-                    }
-
+                    // Handle/owning types (Heap[T], Shared[T], ...) now recursively
+                    // drop their payload inside their OWN drop method (via the
+                    // `drop_in_place` intrinsic) before reclaiming their allocation.
+                    // So we simply call the type's drop here — the old hardcoded
+                    // `Heap__` inner pre-drop was removed because, combined with the
+                    // payload drop now emitted inside `Heap::drop`, it double-freed
+                    // the inner value (L-022 / phase0b).
                     // Now call the Heap/type drop (e.g., mem_free)
                     std::string dfk = mangled + "_drop";
                     auto dit = functions_.find(dfk);
@@ -1156,6 +1265,34 @@ void LLVMIRGen::ensure_enum_drop_function(const std::string& enum_type_name) {
     enum_drop_output_ << fn.str();
 }
 
+void LLVMIRGen::debug_prove_drop_join(const DropInfo& info, const char* site) const {
+    if (!drop_facts_debug_enabled()) {
+        return;
+    }
+    // Current syntactic verdict: would this drop be suppressed today?
+    const bool consumed = consumed_vars_.find(info.var_name) != consumed_vars_.end();
+    const uint64_t key = span_join_key(info.def_span);
+    const auto it = ownership_by_span_.find(key);
+    if (it == ownership_by_span_.end()) {
+        // No fact for this span. Distinguish "no span recorded" (temp/when/const
+        // sites that don't thread let.span) from a genuine lookup miss.
+        const bool has_span = !(info.def_span.start.offset == 0 && info.def_span.end.offset == 0);
+        std::fprintf(stderr,
+                     "[DROP-JOIN] site=%s var=%s span=%u..%u %s consumed=%d\n", site,
+                     info.var_name.c_str(), info.def_span.start.offset, info.def_span.end.offset,
+                     has_span ? "MISS-no-fact" : "MISS-no-span", consumed ? 1 : 0);
+        return;
+    }
+    const PlaceOwnershipFact& fact = it->second;
+    const bool agree = (fact.moved_out == consumed);
+    std::fprintf(stderr,
+                 "[DROP-JOIN] site=%s var=%s span=%u..%u MATCH fact_name=%s moved_out=%d "
+                 "cond_moved=%d consumed=%d init=%d %s\n",
+                 site, info.var_name.c_str(), info.def_span.start.offset, info.def_span.end.offset,
+                 fact.name.c_str(), fact.moved_out ? 1 : 0, fact.conditionally_moved ? 1 : 0,
+                 consumed ? 1 : 0, fact.initialized ? 1 : 0, agree ? "AGREE" : "DISAGREE-payoff");
+}
+
 void LLVMIRGen::emit_scope_drops() {
     if (drop_scopes_.empty()) {
         return;
@@ -1166,11 +1303,22 @@ void LLVMIRGen::emit_scope_drops() {
     // Also skip variables that have partial moves (some fields consumed)
     const auto& current_scope = drop_scopes_.back();
     for (auto it = current_scope.rbegin(); it != current_scope.rend(); ++it) {
-        // Skip if the whole variable was consumed
-        if (consumed_vars_.find(it->var_name) != consumed_vars_.end()) {
+        // phase26b Step 2 join proof (debug-only, does NOT change the decision).
+        debug_prove_drop_join(*it, "scope");
+        // phase26f 1.5: conditionally-moved binding → runtime-flag-guarded drop.
+        if (it->has_drop_flag) {
+            emit_conditional_drop(*it);
             continue;
         }
-        // Partial move: some fields consumed, drop remaining fields individually
+        // Skip if the whole variable was consumed OR moved out (phase26f 1.3 union).
+        if (drop_suppressed_by_move(*it)) {
+            continue;
+        }
+        // Partial move: some fields consumed, drop remaining fields individually.
+        // Partial (projection) moves stay on the syntactic "var.field" prefix
+        // scan: the exported PlaceOwnershipFact carries only the monotonic
+        // whole-place moved_out (granularity (i)); moved_projections is deferred
+        // to phase26b Step 4, so there is no fact-side partial signal to union in.
         if (has_consumed_fields(it->var_name)) {
             TML_DEBUG_LN("[DROP] Partial move for " << it->var_name
                                                     << ", dropping non-consumed fields");
@@ -1187,11 +1335,19 @@ void LLVMIRGen::emit_all_drops() {
     for (auto scope_it = drop_scopes_.rbegin(); scope_it != drop_scopes_.rend(); ++scope_it) {
         // Within each scope, drop in reverse declaration order
         for (auto it = scope_it->rbegin(); it != scope_it->rend(); ++it) {
-            // Skip if the whole variable was consumed
-            if (consumed_vars_.find(it->var_name) != consumed_vars_.end()) {
+            // phase26b Step 2 join proof (debug-only, does NOT change the decision).
+            debug_prove_drop_join(*it, "all");
+            // phase26f 1.5: conditionally-moved binding → runtime-flag-guarded drop.
+            if (it->has_drop_flag) {
+                emit_conditional_drop(*it);
+                continue;
+            }
+            // Skip if the whole variable was consumed OR moved out (phase26f 1.3 union).
+            if (drop_suppressed_by_move(*it)) {
                 continue;
             }
             // Partial move: some fields consumed, drop remaining fields individually
+            // (syntactic prefix scan only — see emit_scope_drops for the rationale).
             if (has_consumed_fields(it->var_name)) {
                 TML_DEBUG_LN("[DROP] Partial move for "
                              << it->var_name << " in emit_all_drops, dropping non-consumed fields");

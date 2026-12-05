@@ -15,6 +15,9 @@ pub type U8x32 {
     e24: U8, e25: U8, e26: U8, e27: U8, e28: U8, e29: U8, e30: U8, e31: U8
 }
 
+// phase0a: SIMD vectors are POD Copy value types (Rust-faithful).
+impl Copy for U8x32 {}
+
 impl U8x32 {
     /// Broadcast a single value to all 32 lanes.
     pub func splat(v: U8) -> U8x32 {

@@ -16,8 +16,8 @@ TML has a static and strong type system:
 |------|------|-------|-----|
 | `I8` | 8 | -128 to 127 | Signed bytes |
 | `I16` | 16 | -32768 to 32767 | Short |
-| `I32` | 32 | -2³¹ to 2³¹-1 | Default for integers |
-| `I64` | 64 | -2⁶³ to 2⁶³-1 | Timestamps, IDs |
+| `I32` | 32 | -2³¹ to 2³¹-1 | Graphics, small counts |
+| `I64` | 64 | -2⁶³ to 2⁶³-1 | **Default for integer literals**, timestamps, IDs, indices |
 | `I128` | 128 | -2¹²⁷ to 2¹²⁷-1 | Crypto, big numbers |
 | `U8` | 8 | 0 to 255 | Bytes, ASCII |
 | `U16` | 16 | 0 to 65535 | Ports, small counts |
@@ -27,11 +27,45 @@ TML has a static and strong type system:
 
 **Literals:**
 ```tml
-let a: I32 = 42          // I32 (default)
-let b: I64 = 42i64       // I64 with suffix
-let c: U8 = 255u8        // U8 with suffix
-let d: U32 = 0xFF_u32    // U32 hex with suffix
+let a = 42               // I64 (the unsuffixed default)
+let b: I32 = 42          // I32 (annotation drives the width — see coercion below)
+let c: I64 = 42i64       // I64 with suffix
+let d: U8 = 255u8        // U8 with suffix
+let e: U32 = 0xFF_u32    // U32 hex with suffix
 ```
+
+### 2.1.1 Integer-literal defaulting (single rule)
+
+There is **one** integer-literal defaulting rule, applied identically by the
+type checker, HIR lowering, and both codegen paths:
+
+1. **Suffix wins.** A suffixed literal (`42i32`, `7u8`, …) has exactly that type.
+2. **Context drives width.** An unsuffixed literal used where an integer type is
+   expected — a typed `let`/`var`, a struct/enum field, a function/method
+   parameter, the target of an `as` cast, or the other operand of an
+   arithmetic/comparison expression — takes that expected type. This is the
+   "implicit coercion for typed contexts" below, and it also applies to
+   generic calls via return-type-directed inference (e.g. a
+   `let x: Once[I32] = once(42)` types `42` as `I32`).
+3. **Otherwise the default is `I64`.** An unsuffixed literal with no expected
+   integer context defaults to `I64` (e.g. `let a = 42`). `I64` is deliberately
+   the widest common signed integer so that index/length/arithmetic code needs
+   no `:I64` annotation and small constants never silently truncate.
+
+The checker records each literal's resolved type once and is the single source
+of truth; downstream stages consume that resolved type rather than
+re-defaulting. Consequences:
+
+- **No silent truncation across stages.** A binding's resolved width is fixed
+  once (e.g. `let a = 5` is `I64`); every use and every codegen path agrees on
+  it. A single literal can never be `I32` in one stage and `I64` in another.
+- **Out-of-range fires `T051`.** An unsuffixed literal whose value does not fit
+  its resolved width is a compile error (`let x = 10000000000000000000`
+  overflows the `I64` default). A literal that fits — e.g. `4294967296` fits
+  `I64` — is accepted and preserved exactly, not truncated.
+- **`as` is explicit.** A numeric literal operand of a cast takes the cast's
+  target type directly (`0xCAFEBABE12345678 as U64`), so the default-width
+  overflow check does not fire for an intentional reinterpret/truncation.
 
 **Implicit Coercion for Typed Contexts:**
 

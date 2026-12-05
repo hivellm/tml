@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-05T08-00-20-code-verified-compiler-facts-2026-12-05-generator-chosen-per-file-struct-layout-rebuilt-in-5-places-contracts-half-built-decorator-quote-are-reserved-words-only",
+  "title": "Code-verified compiler facts (2026-12-05): generator chosen per file, struct layout rebuilt in 5+ places, contracts half-built, decorator/quote are reserved words only",
+  "content": "Read in code on 2026-12-05 at 95994ff3 + uncommitted phase0f work. Full record: docs/analysis/general-review-2026-12/07-active-generator-and-layout-authority.md (G-110..G-115); corrections of earlier claims are dated in files 03 and 04 of the same folder.\n\nGENERATOR IS CHOSEN PER FILE: provide_codegen_unit (compiler/src/query/query_core.cpp) is shared by build, run and test. The MIR pipeline is used only when the file has no library import needing code generation, no local generic and no `impl Drop` (MIR has no move tracking: BuildContext::mark_moved has zero call sites); otherwise the AST generator (LLVMIRGen). By import lines, at least 1,997 of 2,007 test files take the AST generator, as does any program that imports a library module with function bodies or public constants (the usual case). A green suite therefore says nothing about the MIR path. Name the generator when you claim coverage.\n\nSTRUCT LAYOUT HAS NO SINGLE OWNER: identity is name-keyed (TypeEnv::structs_); layout is rebuilt from the parser's StructDecl (codegen/llvm/decl/llvm_struct_decl.cpp), emitted a second time for imported structs from the checker's StructDef, always unpacked (codegen/llvm/core/llvm_types.cpp), sized by a hand calculator with no packed case (same file), looked up by stripped name on field access with index 0 for unknown fields (expr/struct_field.cpp), and destructors are found by name or by substring search in library source text (core/drop.cpp). The MIR side has its own (codegen/mir_codegen.cpp emit_struct_def, always unpacked). The uncommitted @packed/@repr/@inline(never) work covers the AST generator only. NO WRONG RESULT WAS OBSERVED: nobody ran the check (hypotheses H1/H2 in file 07). Treat as risk, not as a known bug.\n\nFEATURES vs CLAIMS: contracts are partly implemented and unadvertised: `pre:` is parsed, type-checked and enforced by a run-time panic in plain functions on the AST generator only; `post(r):` is parsed and type-checked, then ignored; no consumer under mir/, thir/, hir/ or decl/impl.cpp. `decorator` and `quote` are lexer keywords with no parser rule, although docs/specs/25-DECORATORS.md describes them as native and README.md says every feature is implemented. `@simd` on functions has no consumer (type-level @simd does). `lowlevel` only changes how & / &mut are typed; nothing in the checker or borrow checker refuses anything outside it. No stable-ID or effects mechanism was found.\n\nHISTORY: CI ran C++ tests and a `test-tml` job until commit d105a640 (2026-03-30), which removed them; \"no automated gate ever ran the suite\" is wrong. src/mir/hir_mir_builder.cpp is on disk but in no CMake list; MirBuilder (AST->MIR) is compiled and referenced only by unit tests that nothing builds.\n\nWITHDRAWN CLAIMS (do not repeat): \"contracts were never built\"; \"two dead MIR builders are still compiled\"; \"a missing keyword proves a missing mechanism\".",
+  "source": "manual",
+  "tags": [
+    "analysis:general-review-2026-12",
+    "codegen",
+    "mir",
+    "layout",
+    "contracts",
+    "decorators",
+    "premise",
+    "era0"
+  ],
+  "createdAt": "2026-12-05T08:00:20.129Z",
+  "occurrences": 1,
+  "lastSeenAt": "2026-12-05T08:00:20.129Z"
+}

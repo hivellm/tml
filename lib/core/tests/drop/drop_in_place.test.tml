@@ -1,9 +1,68 @@
-// drop_in_place is blocked by ACCESS_VIOLATION (-1073741819) codegen bug.
-// The lowlevel { drop_in_place(value) } intrinsic generates invalid code.
-use test::{assert}
+// Tests for drop_in_place wiring in core owning containers (L-022 fix).
+//
+// These pin the container- and enum-payload paths that rely on drop_in_place to
+// destroy the payload instead of leaking it. Drops are observed deterministically
+// via a nested `Shared[I64]` refcount (see ops/drop_in_place.test.tml).
+use test::{assert_eq}
+use core::alloc::shared::Shared
+use core::alloc::heap::Heap
+
+// A struct carrying an owning handle, dropped via field-level drop glue.
+type Cell {
+    handle: Shared[I64]
+}
+
+// A struct's field-level drop must run drop_in_place on each droppable field.
+@test
+func test_struct_field_drops() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    {
+        let c: Cell = Cell { handle: counter.duplicate() }
+        assert_eq(counter.strong_count(), 2, "cell holds a duplicate: count = 2")
+        // c drops here -> field-level drop of `handle` -> count = 1
+    }
+    assert_eq(counter.strong_count(), 1, "cell field dropped: count = 1")
+    return 0
+}
+
+// Heap[Cell] drops the boxed struct (which in turn drops its handle field).
+@test
+func test_heap_struct_payload_drops() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    {
+        let boxed: Heap[Cell] = Heap::new(Cell { handle: counter.duplicate() })
+        assert_eq(counter.strong_count(), 2, "boxed cell holds a duplicate: count = 2")
+    }
+    assert_eq(counter.strong_count(), 1, "Heap dropped the boxed cell: count = 1")
+    return 0
+}
+
+// Enum variant payloads containing an owning Heap are dropped transitively.
+enum Boxed {
+    One(Heap[Shared[I64]]),
+    Empty
+}
 
 @test
-func test_drop_in_place_blocked() -> I32 {
-    assert(true, "drop_in_place blocked by ACCESS_VIOLATION codegen bug")
+func test_enum_payload_drops() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    {
+        let b: Boxed = Boxed::One(Heap::new(counter.duplicate()))
+        assert_eq(counter.strong_count(), 2, "enum holds a duplicate: count = 2")
+        // b drops here -> enum drop -> Heap::drop -> drop_in_place -> count = 1
+    }
+    assert_eq(counter.strong_count(), 1, "enum payload dropped: count = 1")
+    return 0
+}
+
+// The Empty variant owns nothing: dropping it is a no-op.
+@test
+func test_enum_empty_variant_no_op() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    {
+        let b: Boxed = Boxed::Empty
+        assert_eq(counter.strong_count(), 1, "empty variant owns nothing: count = 1")
+    }
+    assert_eq(counter.strong_count(), 1, "dropping Empty is a no-op: count = 1")
     return 0
 }

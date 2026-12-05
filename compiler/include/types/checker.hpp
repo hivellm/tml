@@ -231,6 +231,13 @@ private:
     // Pattern binding
     void bind_pattern(const parser::Pattern& pattern, TypePtr type);
 
+    // Pattern exhaustiveness (phase0d). Runs the THIR exhaustiveness engine at
+    // check time so a non-exhaustive `when` over an enum or bool scrutinee is a
+    // real error (T087) rather than a THIR-only log line. Scoped to finite
+    // constructor types (enums / bool) so integer/string/struct scrutinees keep
+    // their existing rules and the check does not over-fire.
+    void check_when_exhaustiveness(const parser::WhenExpr& when, TypePtr scrutinee_type);
+
     // Type resolution
     auto resolve_type(const parser::Type& type) -> TypePtr;
     auto resolve_type_path(const parser::TypePath& path) -> TypePtr;

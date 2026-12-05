@@ -143,6 +143,13 @@ static bool is_ref_expr(const parser::Expr& expr) {
 }
 
 void LLVMIRGen::gen_let_stmt(const parser::LetStmt& let) {
+    // phase26f 1.5: a plain `let b = a` where `a` is a conditionally-moved binding
+    // is a runtime move site — clear a's drop flag in the current block (no-op if
+    // `a` has no flag). Emitted before the copy so it lands on the taken path.
+    if (let.init.has_value() && let.init.value()->is<parser::IdentExpr>()) {
+        note_move_for_flag(let.init.value()->as<parser::IdentExpr>().name);
+    }
+
     // Handle tuple pattern destructuring: let (a, b): (T1, T2) = expr
     if (let.pattern->is<parser::TuplePattern>()) {
         if (!let.init.has_value()) {
@@ -419,7 +426,7 @@ void LLVMIRGen::gen_let_stmt(const parser::LetStmt& let) {
 
         // Register for drop if type implements Drop
         std::string type_name = extract_type_name_for_drop(var_type);
-        register_for_drop(var_name, init_ptr, type_name, var_type);
+        register_for_drop(var_name, init_ptr, type_name, var_type, let.span);
         return;
     }
 
@@ -439,7 +446,7 @@ void LLVMIRGen::gen_let_stmt(const parser::LetStmt& let) {
 
                 // Register for drop if type implements Drop
                 std::string type_name = extract_type_name_for_drop(class_type);
-                register_for_drop(var_name, init_ptr, type_name, class_type);
+                register_for_drop(var_name, init_ptr, type_name, class_type, let.span);
                 return;
             }
         }
@@ -556,7 +563,7 @@ void LLVMIRGen::gen_let_stmt(const parser::LetStmt& let) {
 
                     // Register for drop if type implements Drop
                     std::string type_name = extract_type_name_for_drop(var_type);
-                    register_for_drop(var_name, alloca_reg, type_name, var_type);
+                    register_for_drop(var_name, alloca_reg, type_name, var_type, let.span);
                     return;
                 }
             }
@@ -654,7 +661,7 @@ void LLVMIRGen::gen_let_stmt(const parser::LetStmt& let) {
             locals_[var_name] = VarInfo{alloca_reg, expr_type, semantic_type, std::nullopt};
             // Register for drop if type implements Drop
             std::string type_name = extract_type_name_for_drop(expr_type);
-            register_for_drop(var_name, alloca_reg, type_name, expr_type);
+            register_for_drop(var_name, alloca_reg, type_name, expr_type, let.span);
             return;
         }
 
@@ -701,7 +708,7 @@ void LLVMIRGen::gen_let_stmt(const parser::LetStmt& let) {
                     }
                 }
                 if (!drop_type_name.empty() && !env_.is_trivially_destructible(drop_type_name)) {
-                    register_for_drop(var_name, alloca_reg, drop_type_name, "ptr");
+                    register_for_drop(var_name, alloca_reg, drop_type_name, "ptr", let.span);
                 }
             }
         }
@@ -904,7 +911,7 @@ void LLVMIRGen::gen_let_stmt(const parser::LetStmt& let) {
         locals_[var_name] = VarInfo{alloca_reg, struct_type, semantic_var_type, std::nullopt};
         // Register for drop if type implements Drop
         std::string type_name = extract_type_name_for_drop(struct_type);
-        register_for_drop(var_name, alloca_reg, type_name, struct_type);
+        register_for_drop(var_name, alloca_reg, type_name, struct_type, let.span);
         return;
     }
 
@@ -1261,19 +1268,37 @@ void LLVMIRGen::gen_let_stmt(const parser::LetStmt& let) {
         // Only register direct Drop impl (not field-level drops)
         bool has_direct_drop = env_.type_implements(type_name, "Drop");
         // For generic types (List__I64), also check base type (List)
+        std::string base_type;
         if (!has_direct_drop) {
             auto sep = type_name.find("__");
             if (sep != std::string::npos) {
-                std::string base = type_name.substr(0, sep);
-                has_direct_drop = env_.type_implements(base, "Drop");
+                base_type = type_name.substr(0, sep);
+                has_direct_drop = env_.type_implements(base_type, "Drop");
             }
         }
-        if (has_direct_drop) {
-            register_for_drop(var_name, alloca_reg, type_name, var_type);
+        // phase27a: a by-value read-out of a handle-bearing aggregate (a struct
+        // with no direct Drop impl but with fields that own refcounted handles,
+        // e.g. `type BoxedCounter { inner: Shared[I64], tag: I64 }`) is now a
+        // balanced CLONE: `ptr_read_clone` synthesizes field-wise duplicate glue
+        // that bumps every nested handle. Its field-level drops MUST therefore
+        // run at scope exit to restore the counts the clone bumped — symmetric
+        // with the read-out clone synthesis. Without this the copy leaks and the
+        // source's strong-count is never restored (the count stays inflated).
+        // Genuinely handle-free PODs and primitive read-outs need no drop, so
+        // the conservative suppression is preserved for them.
+        bool needs_field_drops = false;
+        if (!has_direct_drop) {
+            needs_field_drops = env_.type_needs_drop(type_name) ||
+                                (!base_type.empty() && env_.type_needs_drop(base_type)) ||
+                                struct_has_droppable_field(type_name);
         }
-        // Skip registration — no field drops for non-owning let bindings
+        if (has_direct_drop || needs_field_drops) {
+            register_for_drop(var_name, alloca_reg, type_name, var_type, let.span);
+        }
+        // Otherwise skip registration — no field drops for non-owning,
+        // handle-free let bindings.
     } else {
-        register_for_drop(var_name, alloca_reg, type_name, var_type);
+        register_for_drop(var_name, alloca_reg, type_name, var_type, let.span);
     }
 
     // Register heap-allocated Str variables for automatic free at scope exit.

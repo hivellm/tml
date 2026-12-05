@@ -1,12 +1,70 @@
-// Tests for core::ops::drop — drop_in_place
-// BLOCKED: drop_in_place[T] generates infinite recursion (stack overflow).
-// The lowlevel block calls drop_in_place(value) which resolves to itself
-// instead of being handled as a compiler intrinsic.
-// Exit code -1073741571 (0xC00000FD) = STATUS_STACK_OVERFLOW
-use test::{assert}
+// Tests for core::ops::drop_in_place (L-022 fix).
+//
+// `drop_in_place[T](mut ref T)` is a compiler intrinsic: it runs T's destructor
+// on the pointed-to value without moving it. It is the machinery that lets
+// owning containers (Heap, Shared, Sync, List) destroy their payload before
+// reclaiming storage.
+//
+// Drops are observed DETERMINISTICALLY through a nested `Shared[I64]`'s strong
+// count: a value that owns a *duplicated* `Shared[I64]` decrements that count
+// exactly once when its destructor runs. If the payload were NOT dropped (the
+// pre-fix behavior) the count would stay elevated — so these assertions fail
+// loudly on a regression.
+use test::{assert_eq}
+use core::alloc::heap::Heap
+use core::alloc::shared::Shared
 
+// Heap[T] must run T's destructor before freeing its allocation.
 @test
-func test_drop_in_place_blocked() -> I32 {
-    assert(true, "drop_in_place blocked by recursive codegen — stack overflow")
+func test_heap_drops_payload() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    assert_eq(counter.strong_count(), 1, "initial count = 1")
+    {
+        let boxed: Heap[Shared[I64]] = Heap::new(counter.duplicate())
+        assert_eq(counter.strong_count(), 2, "boxed holds a duplicate: count = 2")
+        // boxed drops here -> Heap::drop -> drop_in_place(Shared[I64]) -> count = 1
+    }
+    assert_eq(counter.strong_count(), 1, "Heap dropped its payload: count = 1")
     return 0
+}
+
+// Shared[T] must run T's destructor when the last strong reference is released.
+@test
+func test_shared_drops_payload() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    assert_eq(counter.strong_count(), 1, "initial count = 1")
+    {
+        let holder: Shared[Shared[I64]] = Shared::new(counter.duplicate())
+        assert_eq(counter.strong_count(), 2, "holder holds a duplicate: count = 2")
+        // holder drops -> strong 1->0 -> drop_in_place(payload) -> count = 1
+    }
+    assert_eq(counter.strong_count(), 1, "Shared dropped its payload: count = 1")
+    return 0
+}
+
+// A struct carrying an owning handle, for the nested-container test.
+type Cell {
+    handle: Shared[I64]
+}
+
+// Nested owning containers drop transitively: Heap[Heap[Cell]] must destroy
+// the innermost Cell (whose field-level drop releases the Shared handle).
+@test
+func test_nested_heap_drops_payload() -> I32 {
+    let counter: Shared[I64] = Shared::new(0 as I64)
+    {
+        let nested: Heap[Heap[Cell]] = Heap::new(Heap::new(Cell { handle: counter.duplicate() }))
+        assert_eq(counter.strong_count(), 2, "nested holds a duplicate: count = 2")
+    }
+    assert_eq(counter.strong_count(), 1, "nested Heap chain dropped payload: count = 1")
+    return 0
+}
+
+// Trivially-destructible payloads are a no-op (Heap[I64] still frees cleanly).
+@test
+func test_heap_pod_payload_no_op() -> I32 {
+    let boxed: Heap[I64] = Heap::new(123 as I64)
+    assert_eq(boxed.get(), 123 as I64, "POD payload readable")
+    return 0
+    // boxed drops here: drop_in_place(I64) is a no-op, then mem_free.
 }

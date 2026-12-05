@@ -74,9 +74,16 @@ auto LLVMIRGen::try_gen_intrinsic_extended(const std::string& intrinsic_name,
         return "0";
     }
 
-    // fence()
+    // fence(order?) — honor the Ordering argument when present (phase0c).
+    // The no-arg core::sync::fence() falls back to seq_cst.
     if (intrinsic_name == "fence") {
-        emit_line("  fence seq_cst");
+        if (!call.args.empty()) {
+            std::string order_reg = gen_expr(*call.args[0]);
+            std::string order_ty = last_expr_type_;
+            emit_atomic_ordering_op("fence", "", "", "", "", order_reg, order_ty);
+        } else {
+            emit_line("  fence seq_cst");
+        }
         last_expr_type_ = "void";
         return "0";
     }
@@ -323,12 +330,21 @@ auto LLVMIRGen::try_gen_intrinsic_extended(const std::string& intrinsic_name,
                               store_type);
                 }
             } else {
-                // Legacy [N x i64] layout: extend to i64
-                store_type = "i64";
-                if (target_type != "i64") {
+                // Payload type not registered for this Maybe instantiation
+                // (enum_payload_type_ population is fragmented across emission
+                // paths, and gen_enum_instantiation early-returns when the
+                // struct was already emitted elsewhere). The struct produced by
+                // require_enum_instantiation above uses the COMPACT layout, so
+                // mirror gen_enum_instantiation's slot rule: a payload of
+                // <= 4 bytes occupies an i32 slot, otherwise an i64 slot.
+                // Blindly storing i64 into a compact { i32, i32 } Maybe would
+                // overflow the 4-byte payload slot and corrupt adjacent memory
+                // (a Maybe[I32]/I16/I8 checked-arithmetic segfault).
+                store_type = (compute_llvm_type_byte_size(target_type, "") <= 4) ? "i32" : "i64";
+                if (store_type != target_type) {
                     store_value = fresh_reg();
-                    emit_line("  " + store_value + " = sext " + target_type + " " + value +
-                              " to i64");
+                    emit_line("  " + store_value + " = sext " + target_type + " " + value + " to " +
+                              store_type);
                 }
             }
 
@@ -439,11 +455,16 @@ auto LLVMIRGen::try_gen_intrinsic_extended(const std::string& intrinsic_name,
                               " to " + div_store_type);
                 }
             } else {
-                div_store_type = "i64";
-                if (target_type != "i64") {
+                // See the checked_add fallback above: mirror the compact enum
+                // slot rule (<= 4 bytes -> i32 slot, else i64) so the store
+                // width matches the payload slot instead of always using i64,
+                // which would corrupt a compact { i32, i32 } Maybe.
+                div_store_type =
+                    (compute_llvm_type_byte_size(target_type, "") <= 4) ? "i32" : "i64";
+                if (div_store_type != target_type) {
                     store_val = fresh_reg();
                     emit_line("  " + store_val + " = sext " + target_type + " " + div_result +
-                              " to i64");
+                              " to " + div_store_type);
                 }
             }
             std::string tag_ptr_ok = fresh_reg();

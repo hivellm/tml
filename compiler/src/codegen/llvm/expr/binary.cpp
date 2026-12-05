@@ -52,12 +52,16 @@ auto LLVMIRGen::gen_binary(const parser::BinaryExpr& bin) -> std::string {
                 if (llvm_type.starts_with("%struct.")) {
                     expected_enum_type_ = llvm_type;
                 }
-                // Set expected_literal_type_ for integer fields
+                // Set expected_literal_type_ for integer fields (i32 explicit:
+                // bare literals now default to I64 — L-001).
                 if (llvm_type == "i8") {
                     expected_literal_type_ = "i8";
                     expected_literal_is_unsigned_ = false;
                 } else if (llvm_type == "i16") {
                     expected_literal_type_ = "i16";
+                    expected_literal_is_unsigned_ = false;
+                } else if (llvm_type == "i32") {
+                    expected_literal_type_ = "i32";
                     expected_literal_is_unsigned_ = false;
                 } else if (llvm_type == "i64") {
                     expected_literal_type_ = "i64";
@@ -65,6 +69,11 @@ auto LLVMIRGen::gen_binary(const parser::BinaryExpr& bin) -> std::string {
                 }
             }
         } else if (bin.left->is<parser::IdentExpr>()) {
+            // phase26f 1.5: reassigning a conditionally-moved binding re-arms its
+            // drop flag — the fresh value is live and must be dropped at scope
+            // exit even if a prior conditional move cleared the flag. Emitted in
+            // the current block (unconditional at this assignment point).
+            note_reinit_for_flag(bin.left->as<parser::IdentExpr>().name);
             // For variable assignments, also set expected type
             auto it = locals_.find(bin.left->as<parser::IdentExpr>().name);
             if (it != locals_.end()) {
@@ -74,6 +83,9 @@ auto LLVMIRGen::gen_binary(const parser::BinaryExpr& bin) -> std::string {
                     expected_literal_is_unsigned_ = false;
                 } else if (target_type == "i16") {
                     expected_literal_type_ = "i16";
+                    expected_literal_is_unsigned_ = false;
+                } else if (target_type == "i32") {
+                    expected_literal_type_ = "i32";
                     expected_literal_is_unsigned_ = false;
                 } else if (target_type == "i64") {
                     expected_literal_type_ = "i64";
@@ -135,6 +147,9 @@ auto LLVMIRGen::gen_binary(const parser::BinaryExpr& bin) -> std::string {
         }
 
         std::string right = gen_expr(*bin.right);
+        // Capture the RHS LLVM type now — subsequent LHS codegen (e.g. index
+        // materialization) clobbers last_expr_type_.
+        std::string right_type = last_expr_type_;
 
         // Restore expected types
         expected_enum_type_ = saved_expected_enum_type;
@@ -844,6 +859,17 @@ auto LLVMIRGen::gen_binary(const parser::BinaryExpr& bin) -> std::string {
         } else if (bin.left->is<parser::IndexExpr>()) {
             // Array index assignment: arr[i] = value
             const auto& idx_expr = bin.left->as<parser::IndexExpr>();
+
+            // Named collection types (List, Buffer, ...) express mutable element
+            // assignment through `IndexMut`: `container[idx] = v` lowers to
+            // `let slot = container.index_mut(idx); *slot = v`. index_mut returns
+            // a `mut ref T` (a raw ptr, computed via list_get_mut for List), so
+            // the store writes straight into the container's backing storage.
+            if (auto slot = gen_container_index_via_method(idx_expr, "index_mut")) {
+                emit_line("  store " + right_type + " " + right + ", ptr " + *slot);
+                last_expr_type_ = right_type;
+                return right;
+            }
 
             // Get the array pointer
             std::string arr_ptr;

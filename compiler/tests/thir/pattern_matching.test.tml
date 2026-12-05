@@ -4,8 +4,9 @@ use test
 // THIR Pattern Matching Tests
 //
 // Tests that THIR correctly lowers `when` expressions with various patterns.
-// The THIR layer also checks exhaustiveness — missing patterns should produce
-// warnings (but not errors, so tests still compile).
+// Exhaustiveness is enforced at the type-check phase (error T087), so every
+// `when` over an enum/bool below is total — it covers all variants or ends in
+// an `_` catch-all.
 // ============================================================================
 
 // ============ Type Definitions ============

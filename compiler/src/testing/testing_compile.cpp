@@ -20,11 +20,13 @@ TML_MODULE("test")
 #include "cli/builder/compiler_setup.hpp"
 #include "cli/builder/native_lib_resolver.hpp"
 #include "cli/builder/object_compiler.hpp"
+#include "cli/commands/cmd_cache.hpp" // F-031: enforce_cache_caps() at run teardown
 #include "codegen/llvm/llvm_ir_gen.hpp"
 #include "common.hpp"
 #include "log/log.hpp"
 #include "query/query_context.hpp"
 #include "query/query_fingerprint.hpp"
+#include "query/query_incr.hpp"
 #include "query/query_key.hpp"
 #include "testing/testing_compile_internal.hpp"
 #include "testing/testing_dispatcher_gen.hpp"
@@ -35,6 +37,7 @@ TML_MODULE("test")
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <llvm/Support/ErrorHandling.h>
 #include <mutex>
 #include <set>
@@ -120,6 +123,23 @@ fs::path get_test_exe_cache_dir() {
     std::error_code ec;
     fs::create_directories(cache_dir, ec);
     return cache_dir;
+}
+
+// phase42a: incremental-cache run boundaries (F-019 telemetry, F-021/F-022/F-025
+// teardown). Called once each by the coordinator's run_tests().
+void incr_test_run_begin() {
+    query::reset_incr_telemetry();
+}
+
+void incr_test_run_end() {
+    auto build_dir = cli::build::get_build_dir(false);
+    auto incr_dir = build_dir / "cache" / "incr";
+    query::incr_run_teardown(incr_dir);
+    TML_LOG_INFO("incr", query::incr_telemetry_report());
+    // F-031: bound the obj_cache / suite-EXE / run caches after every full test
+    // run (separate from phase42a's incr/ir GC above). Reusable EXEs referenced
+    // by tests.json survive longest; unreferenced orphans are evicted first.
+    cli::enforce_cache_caps();
 }
 
 /// Ensure required vcpkg DLLs are next to compiled test executables.
@@ -275,69 +295,23 @@ std::string build_runtime_archive(const CompileConfig& config) {
 // Stdlib pre-compiled object cache
 // ============================================================================
 
-/// Build a pre-compiled stdlib object containing all TML library function
-/// definitions. This runs the AST codegen path with library_ir_only=true
-/// on a minimal test file, then compiles the resulting IR to a .obj file.
-/// The captured CodegenLibraryState is stored globally so compile_suite()
-/// workers can skip emit_module_pure_tml_functions() entirely.
+/// Run the stdlib bootstrap codegen pass and capture `CodegenLibraryState`
+/// globally, so compile_suite() workers can skip emit_module_pure_tml_functions()
+/// entirely.
 ///
-/// Returns the path to the cached .obj file, or empty string on failure.
+/// phase43a Option B: this pass emits ZERO function bodies. It runs with
+/// `library_skip_user_code`, which keeps lazy deferral active, so its whole job
+/// is to build the semantic index plus the two pending-body maps. There is no
+/// longer any stdlib `.obj`: unified suite mode links `library_decls_only=false`
+/// per-test objects that carry their own internal-linkage library definitions
+/// (see testing_compile_parallel.cpp), so the object was written and never read.
+///
+/// Returns a non-empty marker on success, or empty string on failure. The return
+/// value is only used as a success flag — `g_stdlib_obj_path` has no reader.
 std::string build_stdlib_object(const CompileConfig& config) {
     init_compile_env();
 
-    fs::path cache_dir =
-        fs::absolute(fs::path("build") / (config.optimization_level > 0 ? "release" : "debug") /
-                     "cache" / "tests");
-    fs::create_directories(cache_dir);
-
-    // Cache key includes coverage mode (coverage instruments functions differently)
-    std::string suffix = config.coverage ? "_cov" : "";
-    fs::path obj_path = cache_dir / ("stdlib_precompiled" + suffix + ".obj");
-
-    // Check if cached .obj is up-to-date: newer than all lib/ .meta files and compiler binary
-    bool cache_valid = false;
-    if (fs::exists(obj_path)) {
-        auto obj_time = fs::last_write_time(obj_path);
-        cache_valid = true;
-
-        // Check all library .meta files
-        for (const auto& lib_dir : {"lib/core/src", "lib/std/src", "lib/test/src"}) {
-            if (!fs::exists(lib_dir))
-                continue;
-            for (const auto& entry : fs::recursive_directory_iterator(lib_dir)) {
-                if (entry.is_regular_file()) {
-                    auto ext = entry.path().extension().string();
-                    if (ext == ".meta" || ext == ".tml") {
-                        if (entry.last_write_time() > obj_time) {
-                            cache_valid = false;
-                            break;
-                        }
-                    }
-                }
-            }
-            if (!cache_valid)
-                break;
-        }
-
-        // Check compiler binary
-        if (cache_valid) {
-            auto exe_path = fs::path("build") /
-                            (config.optimization_level > 0 ? "release" : "debug") / "bin" /
-                            "tml.exe";
-            if (fs::exists(exe_path) && fs::last_write_time(exe_path) > obj_time) {
-                cache_valid = false;
-            }
-        }
-    }
-
-    if (cache_valid) {
-        // We still need the CodegenLibraryState even with a cached .obj.
-        // We have to regenerate it (can't serialize/deserialize easily).
-        // But this is fast compared to compiling to .obj.
-        TML_LOG_INFO("test", "Stdlib .obj is up-to-date, regenerating codegen state...");
-    } else {
-        TML_LOG_INFO("test", "Building pre-compiled stdlib object...");
-    }
+    TML_LOG_INFO("test", "Capturing stdlib codegen state (no bodies emitted)...");
 
     auto start = Clock::now();
 
@@ -411,19 +385,28 @@ std::string build_stdlib_object(const CompileConfig& config) {
         return "";
     }
 
-    // Generate library IR using the AST codegen path with library_ir_only=true.
+    // Generate library IR using the AST codegen path.
     codegen::LLVMGenOptions lib_opts;
     lib_opts.coverage_enabled = config.coverage;
     lib_opts.library_ir_only = true;
-    // Use lazy mode to avoid the hang that occurs when emitting all 5000+ functions
-    // from 287 stdlib modules at once (lazy_library_defs=false hung for minutes).
-    // With library_decls_only=false in unified mode, the stdlib.obj is no longer
-    // linked for symbol resolution — each test .obj has its own internal-linkage
-    // library definitions. The primary purpose of build_stdlib_object() is now to
-    // capture CodegenLibraryState (via capture_library_state()) for fast per-file
-    // codegen. Lazy mode produces the complete set of function signatures needed for
-    // state capture without hanging on full-body emission.
     lib_opts.lazy_library_defs = true;
+    // phase43a Option B: emit ZERO function bodies.
+    //
+    // `library_ir_only` alone ALSO disabled lazy deferral (see decl/impl.cpp and
+    // decl/func.cpp), which made this pass eagerly compile ~5000 library bodies
+    // that nothing had ever exercised — surfacing latent codegen defects in
+    // never-compiled code (an unfixable treadmill: each patched body exposed the
+    // next), and doing so with `in_library_body_ == false`, which enables Phase 4b
+    // Str-temp auto-free inside library bodies (use-after-free hazard).
+    //
+    // `library_skip_user_code` decouples the two meanings: user code is still
+    // skipped, but deferral stays ON, so every library method/function lands in
+    // pending_library_{methods,funcs}_ and is captured into CodegenLibraryState.
+    // Each worker then restores those maps and emits ONLY the bodies it actually
+    // references, via the already-wired emit_referenced_library_definitions() —
+    // the same reference-driven set the normal non-cached path emits, and it runs
+    // with in_library_body_ == true.
+    lib_opts.library_skip_user_code = true;
     lib_opts.emit_comments = config.verbose;
 #ifdef _WIN32
     lib_opts.target_triple = "x86_64-pc-windows-msvc";
@@ -459,31 +442,14 @@ std::string build_stdlib_object(const CompileConfig& config) {
                                                              << " (IR: " << lib_ir.size() / 1024
                                                              << "KB)");
 
-    if (cache_valid) {
-        // .obj is up-to-date, we only needed the codegen state
-        return obj_path.string();
-    }
-
-    // Compile the library IR to a .obj file
-    cli::ObjectCompileOptions obj_opts;
-    obj_opts.optimization_level = config.optimization_level;
-    obj_opts.verbose = config.verbose;
-    obj_opts.coverage = config.coverage;
-
-    auto obj_result = cli::compile_ir_string_to_object(lib_ir, obj_path, g_clang_path, obj_opts);
-
-    if (!obj_result.success) {
-        TML_LOG_ERROR("test",
-                      "Failed to compile stdlib IR to object: " << obj_result.error_message);
-        return "";
-    }
-
-    auto end = Clock::now();
-    auto total_us = std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
-    TML_LOG_INFO("test", "Pre-compiled stdlib object built in " << (total_us / 1000)
-                                                                << "ms: " << obj_path.string());
-
-    return obj_path.string();
+    // phase43a Option B: no stdlib .obj is produced any more. Under
+    // `library_skip_user_code` the bootstrap emits zero bodies, so the object
+    // would contain nothing linkable — and unified suite mode never linked it
+    // anyway (`library_decls_only=false`: each test object carries its own
+    // internal-linkage library definitions). `g_stdlib_obj_path`, the only
+    // consumer of this return value, is assigned once and never read; the value
+    // below is a success marker, not a path.
+    return "stdlib-codegen-state";
 }
 
 // ============================================================================
@@ -592,10 +558,28 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
 
     std::vector<FileCompileResult> file_results(suite.tests.size());
     std::atomic<int> next_file{0};
-    // Force single-threaded per-file compilation to avoid LLVM global state corruption.
-    // Each file gets its own QueryContext/LLVMContext, but shared LLVM globals
-    // (target registry, pass managers) are not thread-safe in all configurations.
-    int num_compile_threads = 1;
+
+    // phase41c / F-010: per-suite incremental-cache accumulator. Instead of each
+    // file doing a global-mutex load-merge-write of the whole incr.bin (which
+    // serialized every suite worker on g_incr_cache_mutex), each file folds its
+    // recorded entries into this shared accumulator under a cheap suite-local
+    // lock, and the suite flushes incr.bin ONCE after the file loop. The heavy
+    // IR/link payloads are still written per file during codegen_unit(); only the
+    // lightweight entry metadata is accumulated here.
+    query::IncrCacheWriter suite_incr_accumulator;
+    std::mutex suite_incr_mtx;
+    uint32_t suite_incr_opts_hash = 0;
+    bool suite_incr_has_entries = false;
+    // Per-file codegen threads within this suite. Historically hardcoded to 1
+    // ("avoid LLVM global state corruption"), but suite-LEVEL parallelism has
+    // always run up to 8 concurrent codegen threads (one per suite worker),
+    // so per-file concurrency inside one suite is the same safety regime as
+    // long as the GLOBAL thread envelope is unchanged. compile_suites_parallel
+    // distributes its idle worker budget here (full runs: 8 workers x 1 thread,
+    // unchanged; targeted runs with few aggregated suites: fewer workers with
+    // multiple intra-suite threads). Each file gets its own QueryContext.
+    int num_compile_threads =
+        std::max(1, std::min(config.intra_suite_threads, static_cast<int>(suite.tests.size())));
 
     auto file_worker = [&]() {
         while (true) {
@@ -642,29 +626,46 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
 
             // Run codegen with a timeout to avoid hangs from LLVM global state
             // corruption after compiling many files in the same process.
+            //
+            // phase41c / F-009: wait on a condition_variable instead of polling a
+            // flag every 100 ms. Codegen almost always finishes in well under the
+            // deadline, and the old poll added up to 100 ms of dead latency per
+            // file (× thousands of files) between completion and the next poll
+            // tick. The cv wakes the worker the instant codegen signals done, and
+            // wait_until still enforces the hard deadline. The codegen still runs
+            // on its own thread: LLVM cannot be safely interrupted, so on timeout
+            // we abandon (detach) that thread — a shared timer wheel would not
+            // remove this per-file thread, only the (now-eliminated) polling.
             constexpr int CODEGEN_TIMEOUT_SECONDS = 60;
-            std::atomic<bool> codegen_done{false};
+            std::mutex cg_mtx;
+            std::condition_variable cg_cv;
+            bool codegen_done = false;
             query::CodegenUnitResult codegen_result;
 
             std::thread codegen_thread([&]() {
-                codegen_result = qctx.codegen_unit(file_path, module_name);
-                codegen_done.store(true, std::memory_order_release);
+                auto local_result = qctx.codegen_unit(file_path, module_name);
+                {
+                    std::lock_guard<std::mutex> lk(cg_mtx);
+                    codegen_result = std::move(local_result);
+                    codegen_done = true;
+                }
+                cg_cv.notify_one();
             });
 
             bool timed_out = false;
             {
                 const auto deadline = std::chrono::steady_clock::now() +
                                       std::chrono::seconds(CODEGEN_TIMEOUT_SECONDS);
-                while (!codegen_done.load(std::memory_order_acquire)) {
-                    if (std::chrono::steady_clock::now() >= deadline) {
-                        codegen_thread.detach();
-                        timed_out = true;
-                        break;
-                    }
-                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                std::unique_lock<std::mutex> lk(cg_mtx);
+                if (!cg_cv.wait_until(lk, deadline, [&] { return codegen_done; })) {
+                    timed_out = true;
                 }
-                if (!timed_out && codegen_thread.joinable())
+                lk.unlock();
+                if (timed_out) {
+                    codegen_thread.detach();
+                } else if (codegen_thread.joinable()) {
                     codegen_thread.join();
+                }
             }
 
             if (timed_out) {
@@ -702,12 +703,17 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
                 continue;
             }
 
-            // Save incremental cache (mutex protects concurrent suite workers
-            // from corrupting the shared incr.bin file)
+            // phase41c / F-010: fold this file's incremental entries into the
+            // per-suite accumulator (cheap, in-memory) instead of doing a
+            // per-file global-mutex load-merge-write of incr.bin. The suite
+            // flushes once after the file loop. suite_incr_mtx is suite-local, so
+            // concurrent intra-suite file workers no longer serialize on the
+            // global g_incr_cache_mutex during compilation.
             if (qopts.incremental) {
-                std::lock_guard<std::mutex> lock(g_incr_cache_mutex);
-                auto build_dir = cli::build::get_build_dir(false);
-                qctx.save_incremental_cache(build_dir);
+                std::lock_guard<std::mutex> lock(suite_incr_mtx);
+                qctx.merge_incremental_into(suite_incr_accumulator);
+                suite_incr_opts_hash = qctx.incremental_options_hash();
+                suite_incr_has_entries = true;
             }
 
             // Compile IR string to object
@@ -816,6 +822,30 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
         }
     }
 
+    // phase41c / F-010: single per-suite incremental-cache flush. One
+    // load-merge-write of incr.bin per suite (under the global mutex, held once)
+    // replaces the previous per-file writes. This is the only point where a suite
+    // touches g_incr_cache_mutex, so cross-suite serialization collapses from
+    // O(files) to O(suites).
+    if (suite_incr_has_entries) {
+        std::lock_guard<std::mutex> lock(g_incr_cache_mutex);
+        auto build_dir = cli::build::get_build_dir(false);
+        auto incr_cache_dir = build_dir / "cache" / "incr";
+        // F-025: config-partitioned cache file (incr.<opts>.bin).
+        auto cache_file = query::incr_cache_file_for(incr_cache_dir, suite_incr_opts_hash);
+        std::error_code ec;
+        fs::create_directories(incr_cache_dir, ec);
+        // Merge existing on-disk entries (same session key) so parallel suites
+        // don't clobber each other's contributions, then write once (F-021 cap).
+        // The IR store GC runs ONCE at run teardown (incr_run_teardown), not
+        // here — parallel suites must not delete each other's ir/ files mid-run.
+        query::PrevSessionCache existing;
+        if (existing.load(cache_file) && existing.options_hash() == suite_incr_opts_hash) {
+            suite_incr_accumulator.merge_from(existing);
+        }
+        suite_incr_accumulator.write(cache_file, suite_incr_opts_hash, query::MAX_INCR_ENTRIES);
+    }
+
     // Merge results from parallel compilation
     std::vector<fs::path> all_object_files;
     std::set<std::string> all_link_libs;
@@ -823,9 +853,47 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
     std::shared_ptr<parser::Module> parsed_module_holder;
     std::set<size_t> compiled_indices;
 
+    // phase41a pre-link validation helper: every compiled object must define
+    // its `tml_test_<i>` entry symbol. A pre-existing codegen entry-emission
+    // bug can produce an object WITHOUT the entry; linking it into an
+    // aggregated EXE fails the WHOLE suite with "undefined symbol:
+    // tml_test_<i>" (and per-file linking of that same file fails
+    // identically). Excluding the offender up front keeps sibling files
+    // aggregated at zero extra link cost. Detection is a byte search for the
+    // NUL-terminated symbol name: `tml_test_N` is always >8 chars, so on COFF
+    // it lives NUL-terminated in the string table (ELF symbol names likewise).
+    auto object_defines_symbol = [](const fs::path& obj_path, const std::string& name) -> bool {
+        std::ifstream in(obj_path, std::ios::binary);
+        if (!in) {
+            return false;
+        }
+        std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string needle = name;
+        needle.push_back('\0');
+        return data.find(needle) != std::string::npos;
+    };
+
     for (size_t i = 0; i < file_results.size(); ++i) {
         auto& fr = file_results[i];
         if (fr.success) {
+            // F-023: the object exports its entry as tml_test_<stable-id>, not
+            // tml_test_<suite-position>.
+            std::string entry_name =
+                "tml_test_" + std::to_string(query::stable_test_symbol_id(fr.file_path));
+            if (!object_defines_symbol(fr.object_file, entry_name)) {
+                fr.success = false;
+                fr.error_message = "Linking failed: compiled object does not define its test "
+                                   "entry '" +
+                                   entry_name +
+                                   "' (codegen entry-emission bug — this file fails to link in "
+                                   "per-file mode too)";
+                TML_LOG_ERROR("test", "  [compile] SKIP " << fr.file_path << ": "
+                                                          << fr.error_message);
+                result.per_file_errors.push_back({fr.file_path, fr.error_message});
+                result.loaded_source_files.insert(fr.loaded_source_files.begin(),
+                                                  fr.loaded_source_files.end());
+                continue;
+            }
             all_object_files.push_back(fr.object_file);
             all_link_libs.insert(fr.link_libs.begin(), fr.link_libs.end());
             compiled_indices.insert(i);
@@ -872,8 +940,13 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
     std::vector<DispatcherTestInfo> dispatcher_infos;
     dispatcher_infos.reserve(compiled_indices.size());
     for (size_t i : compiled_indices) {
-        dispatcher_infos.push_back(
-            {suite.tests[i].test_name, suite.tests[i].file_path, static_cast<int>(i)});
+        DispatcherTestInfo info;
+        info.name = suite.tests[i].test_name;
+        info.file = suite.tests[i].file_path;
+        info.index = static_cast<int>(i);
+        // F-023: entry symbol is file-stable, matching codegen's tml_test_<id>.
+        info.symbol_id = query::stable_test_symbol_id(suite.tests[i].file_path);
+        dispatcher_infos.push_back(info);
     }
     std::string dispatcher_ir = generate_ndjson_dispatcher_ir(dispatcher_infos, suite.name);
 
@@ -890,6 +963,9 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
     if (!disp_result.success) {
         result.success = false;
         result.error_message = "[X001] Dispatcher compilation failed: " + disp_result.error_message;
+        // Per-file codegen succeeded — treat like a link-stage failure so the
+        // coordinator can fall back to per-file compilation.
+        result.link_stage_failure = true;
         auto end = Clock::now();
         result.compile_time_us =
             std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
@@ -900,6 +976,46 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
     // Get runtime objects
     if (!registry) {
         registry = std::make_shared<types::ModuleRegistry>();
+    }
+
+    // phase41c / F-013: scan each test file's `use` imports EXACTLY ONCE and
+    // reuse the result below for both (a) conditional-runtime registry synthesis
+    // and (b) external-package build.tml detection. Previously each test file was
+    // reopened and re-read 2-3× (first 30 lines for std-import synthesis, then the
+    // whole file for `use <pkg>::`). One pass over the file's lines feeds both.
+    struct TestImportScan {
+        std::vector<std::string> use_lines;  // full text of non-comment lines containing "use "
+        std::set<std::string> package_names; // first segment of non-std/core/test/compiler `use`
+    };
+    std::vector<TestImportScan> import_scans(suite.tests.size());
+    for (size_t ti = 0; ti < suite.tests.size(); ++ti) {
+        std::ifstream ifs(suite.tests[ti].file_path);
+        if (!ifs.is_open())
+            continue;
+        auto& scan = import_scans[ti];
+        std::string line;
+        while (std::getline(ifs, line)) {
+            // Skip comment/preprocessor lines (matches the old package scan).
+            if (line.empty() || line[0] == '/' || line[0] == '#')
+                continue;
+            auto upos = line.find("use ");
+            if (upos == std::string::npos)
+                continue;
+            scan.use_lines.push_back(line);
+            // Extract the first path segment for external-package detection.
+            std::string rest = line.substr(upos + 4);
+            size_t s = 0;
+            while (s < rest.size() && (rest[s] == ' ' || rest[s] == '\t'))
+                ++s;
+            auto sep = rest.find("::", s);
+            if (sep == std::string::npos)
+                continue;
+            std::string pkg = rest.substr(s, sep - s);
+            if (pkg.empty() || pkg == "core" || pkg == "std" || pkg == "test" ||
+                pkg == "compiler")
+                continue;
+            scan.package_names.insert(std::move(pkg));
+        }
     }
 
     // When the registry is empty (e.g., due to incremental cache hits where typecheck
@@ -939,25 +1055,19 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
             {"use std::crypto", "std::crypto"}, {"use std::file", "std::file"},
             {"use std::glob", "std::glob"},     {"use std::net::tls", "std::net::tls"},
         };
-        for (const auto& test : suite.tests) {
-            try {
-                std::ifstream file(test.file_path);
-                if (!file.is_open())
-                    continue;
-                std::string line;
-                int line_count = 0;
-                while (std::getline(file, line) && line_count < 30) {
-                    ++line_count;
-                    for (const auto& [import_prefix, mod_name] : import_module_map) {
-                        if (line.find(import_prefix) != std::string::npos &&
-                            !registry->has_module(mod_name)) {
-                            types::Module synth;
-                            synth.name = mod_name;
-                            registry->register_module(mod_name, synth);
-                        }
+        // phase41c / F-013: reuse the single up-front import scan instead of
+        // reopening each test file and re-reading its first 30 lines.
+        for (const auto& scan : import_scans) {
+            for (const auto& line : scan.use_lines) {
+                for (const auto& [import_prefix, mod_name] : import_module_map) {
+                    if (line.find(import_prefix) != std::string::npos &&
+                        !registry->has_module(mod_name)) {
+                        types::Module synth;
+                        synth.name = mod_name;
+                        registry->register_module(mod_name, synth);
                     }
                 }
-            } catch (...) {}
+            }
         }
     }
 
@@ -1167,41 +1277,16 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
     link_opts.link_flags.push_back("/STACK:67108864");
 #endif
 
-    // Run build.tml scripts for external packages (e.g., postgresql)
-    // Scan source files for "use <pkg>::" imports to detect non-standard packages.
-    // This approach works on both the first run and subsequent cached runs because it
-    // reads from the source files directly, bypassing the registry (which may be null
-    // when the incremental cache GREEN path is taken).
+    // Run build.tml scripts for external packages (e.g., postgresql).
+    // phase41c / F-013: reuse the single up-front import scan (external package
+    // names already extracted from each test file's `use <pkg>::` lines) instead
+    // of reopening and re-reading every test file here. Works on both the first
+    // run and cached runs because the scan reads source directly, independent of
+    // the registry (which may be null on the incremental GREEN path).
     {
         std::set<std::string> packages_checked;
-        for (const auto& test : suite.tests) {
-            std::ifstream ifs(test.file_path);
-            if (!ifs.is_open())
-                continue;
-            std::string line;
-            while (std::getline(ifs, line)) {
-                // Skip empty lines and comments
-                if (line.empty() || line[0] == '/' || line[0] == '#')
-                    continue;
-                // Look for "use <pkg>::" pattern
-                auto pos = line.find("use ");
-                if (pos == std::string::npos)
-                    continue;
-                std::string rest = line.substr(pos + 4);
-                // Trim leading whitespace
-                while (!rest.empty() && (rest[0] == ' ' || rest[0] == '\t')) {
-                    rest = rest.substr(1);
-                }
-                // Extract package name (before first "::")
-                auto sep = rest.find("::");
-                if (sep == std::string::npos)
-                    continue;
-                std::string pkg_name = rest.substr(0, sep);
-                // Skip standard packages
-                if (pkg_name == "core" || pkg_name == "std" || pkg_name == "test" ||
-                    pkg_name == "compiler") {
-                    continue;
-                }
+        for (const auto& scan : import_scans) {
+            for (const auto& pkg_name : scan.package_names) {
                 if (packages_checked.count(pkg_name))
                     continue;
                 packages_checked.insert(pkg_name);
@@ -1300,6 +1385,10 @@ CompileResult compile_suite(const Suite& suite, const CompileConfig& config) {
     if (!link_result.success) {
         result.success = false;
         result.error_message = "Linking failed: " + link_result.error_message;
+        // Codegen succeeded for the surviving files — the failure is confined to
+        // the link stage. Signal the coordinator so it can fall back to per-file
+        // compilation for this suite (offender isolation) instead of dropping it.
+        result.link_stage_failure = true;
         return result;
     }
 

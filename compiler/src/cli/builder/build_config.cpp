@@ -244,10 +244,15 @@ void SimpleTomlParser::skip_whitespace() {
 }
 
 void SimpleTomlParser::skip_comment() {
-    if (peek() == '#') {
+    // A comment runs to the end of its line. Consume every consecutive comment
+    // line and the whitespace between them: callers pair skip_whitespace() with
+    // skip_comment() and expect to land on the next token, however many comment
+    // lines precede it.
+    while (peek() == '#') {
         while (!is_eof() && peek() != '\n') {
             advance();
         }
+        skip_whitespace();
     }
 }
 
@@ -338,17 +343,27 @@ std::vector<std::string> SimpleTomlParser::parse_string_array() {
     skip_whitespace();
 
     while (!is_eof() && peek() != ']') {
+        size_t iter_start = pos_;
         skip_whitespace();
+        skip_comment();
 
         if (peek() == '"') {
             result.push_back(parse_string());
         }
 
         skip_whitespace();
+        skip_comment();
 
         if (peek() == ',') {
             advance();
             skip_whitespace();
+        }
+
+        // Any character we cannot consume (stray token, lone '#'-less junk)
+        // must not stall the loop forever.
+        if (pos_ == iter_start && !is_eof() && peek() != ']') {
+            set_error("Unexpected character in array");
+            return result;
         }
     }
 

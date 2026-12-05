@@ -105,7 +105,7 @@ impl[K, V] HashMap[K, V] {
 
     /// Inserts a key-value pair into the hashmap.
     /// If the key already exists, the value is updated.
-    pub func set(this, key: K, value: V) {
+    pub func set(mut this, key: K, value: V) {
         let hdr: I64 = this.handle as I64
         let p_len: *I64 = (hdr + 16) as *I64
         let p_cap: *I64 = (hdr + 24) as *I64
@@ -297,6 +297,94 @@ impl[K, V] HashMap[K, V] {
         }
     }
 
+    /// Returns a zero-copy borrow of the value for `key`, or `Nothing`.
+    ///
+    /// Unlike `get` / `get_opt` (which clone-read the value), this forwards a
+    /// pointer into the map's entry slot (a pure GEP), so no refcount is
+    /// bumped and no drop-glue runs. Fields are readable through the borrow.
+    ///
+    /// # Invalidation
+    ///
+    /// The returned reference is valid ONLY until the next mutating operation
+    /// on the map (`insert` / `remove` / `clear` or any rehash/resize). Using
+    /// it afterward is undefined behavior; compile-time enforcement lands in a
+    /// later cluster.
+    pub func get_ref(this, key: K) -> Maybe[ref V] {
+        let hdr: I64 = this.handle as I64
+        let cur_len: I64 = lowlevel { ptr_read[I64]((hdr + 16) as *I64) }
+        if cur_len == 0 {
+            return Nothing
+        }
+
+        let cur_cap: I64 = lowlevel { ptr_read[I64]((hdr + 24) as *I64) }
+        let esz: I64 = lowlevel { ptr_read[I64]((hdr + 32) as *I64) }
+        let entries_addr: I64 = lowlevel { ptr_read[I64](hdr as *I64) }
+        let ctrl_addr: I64 = lowlevel { ptr_read[I64]((hdr + 8) as *I64) }
+
+        let mask: I64 = cur_cap - 1
+        let hash: I64 = HashMap[K, V].hash_typed(key)
+        var h: I64 = hash & mask
+        let h2: I8 = HashMap[K, V].h2(hash)
+        let start: I64 = h
+
+        loop (true) {
+            let c: I8 = lowlevel { ptr_read[I8]((ctrl_addr + h) as *I8) }
+            if c == (-1 as I8) { return Nothing }
+            if c == h2 {
+                let e_key: I64 = lowlevel { ptr_read[I64]((entries_addr + h * esz) as *I64) }
+                if HashMap[K, V].keys_equal(e_key, key) {
+                    let val_ptr: *V = (entries_addr + h * esz + 8) as *V
+                    return Just(lowlevel { ref (*val_ptr) })
+                }
+            }
+            h = (h + 1) & mask
+            if h == start { return Nothing }
+        }
+    }
+
+    /// Returns a zero-copy mutable borrow of the value for `key`, or `Nothing`.
+    ///
+    /// Forwards a pointer into the entry slot via `ptr_as_mut` (pure GEP).
+    /// Writes through the borrow are visible on subsequent reads. No clone,
+    /// no drop-glue.
+    ///
+    /// # Invalidation
+    ///
+    /// Same rule as `get_ref`: the reference is valid only until the next
+    /// mutating operation on the map.
+    pub func get_mut(mut this, key: K) -> Maybe[mut ref V] {
+        let hdr: I64 = this.handle as I64
+        let cur_len: I64 = lowlevel { ptr_read[I64]((hdr + 16) as *I64) }
+        if cur_len == 0 {
+            return Nothing
+        }
+
+        let cur_cap: I64 = lowlevel { ptr_read[I64]((hdr + 24) as *I64) }
+        let esz: I64 = lowlevel { ptr_read[I64]((hdr + 32) as *I64) }
+        let entries_addr: I64 = lowlevel { ptr_read[I64](hdr as *I64) }
+        let ctrl_addr: I64 = lowlevel { ptr_read[I64]((hdr + 8) as *I64) }
+
+        let mask: I64 = cur_cap - 1
+        let hash: I64 = HashMap[K, V].hash_typed(key)
+        var h: I64 = hash & mask
+        let h2: I8 = HashMap[K, V].h2(hash)
+        let start: I64 = h
+
+        loop (true) {
+            let c: I8 = lowlevel { ptr_read[I8]((ctrl_addr + h) as *I8) }
+            if c == (-1 as I8) { return Nothing }
+            if c == h2 {
+                let e_key: I64 = lowlevel { ptr_read[I64]((entries_addr + h * esz) as *I64) }
+                if HashMap[K, V].keys_equal(e_key, key) {
+                    let val_addr: I64 = entries_addr + h * esz + 8
+                    return Just(lowlevel { ptr_as_mut[V](val_addr) })
+                }
+            }
+            h = (h + 1) & mask
+            if h == start { return Nothing }
+        }
+    }
+
     /// Returns `true` if the hashmap contains the given key.
     pub func has(this, key: K) -> Bool {
         let hdr: I64 = this.handle as I64
@@ -330,7 +418,7 @@ impl[K, V] HashMap[K, V] {
 
     /// Removes a key-value pair from the hashmap.
     /// Returns `true` if the key was found and removed.
-    pub func remove(this, key: K) -> Bool {
+    pub func remove(mut this, key: K) -> Bool {
         let hdr: I64 = this.handle as I64
         let p_len: *I64 = (hdr + 16) as *I64
         let cur_len: I64 = lowlevel { ptr_read[I64](p_len) }
@@ -372,7 +460,7 @@ impl[K, V] HashMap[K, V] {
     }
 
     /// Removes all key-value pairs from the hashmap.
-    pub func clear(this) {
+    pub func clear(mut this) {
         let hdr: I64 = this.handle as I64
         let cur_cap: I64 = lowlevel { ptr_read[I64]((hdr + 24) as *I64) }
         let ctrl_addr: I64 = lowlevel { ptr_read[I64]((hdr + 8) as *I64) }
@@ -392,12 +480,29 @@ impl[K, V] HashMap[K, V] {
         }
         let hdr: I64 = this.handle as I64
 
-        // Free entries array
         let entries_addr: I64 = lowlevel { ptr_read[I64](hdr as *I64) }
+        let ctrl_addr: I64 = lowlevel { ptr_read[I64]((hdr + 8) as *I64) }
+        let cur_cap: I64 = lowlevel { ptr_read[I64]((hdr + 24) as *I64) }
+        let esz: I64 = lowlevel { ptr_read[I64]((hdr + 32) as *I64) }
+
+        // F-022 (phase26b step 3): release each live entry's key/value handles
+        // before freeing — previously only the arrays were freed, leaking every
+        // stored handle. Occupied slots have ctrl byte >= 0 (empty/tombstone
+        // are negative). Taking ownership into locals runs their drops exactly
+        // once; no-op for primitive K/V.
+        for i in 0 to cur_cap {
+            let c: I8 = lowlevel { ptr_read[I8]((ctrl_addr + i) as *I8) }
+            if c >= (0 as I8) {
+                let base: I64 = entries_addr + i * esz
+                let _key: K = lowlevel { ptr_read[K](base as *K) }
+                let _val: V = lowlevel { ptr_read[V]((base + 8) as *V) }
+            }
+        }
+
+        // Free entries array
         lowlevel { mem_free(entries_addr as *Unit) }
 
         // Free ctrl array
-        let ctrl_addr: I64 = lowlevel { ptr_read[I64]((hdr + 8) as *I64) }
         lowlevel { mem_free(ctrl_addr as *Unit) }
 
         // Free header
@@ -471,7 +576,7 @@ impl[K, V] HashMap[K, V] {
 
     /// Returns the value for the given key. If the key does not exist,
     /// inserts `default` and returns it.
-    pub func get_or_set(this, key: K, default: V) -> V {
+    pub func get_or_set(mut this, key: K, default: V) -> V {
         if this.has(key) {
             return this.get(key)
         }
@@ -481,7 +586,7 @@ impl[K, V] HashMap[K, V] {
 
     /// Retains only the key-value pairs for which the predicate returns `true`.
     /// Entries for which `pred(key, value)` returns `false` are removed.
-    pub func retain(this, pred: func(K, V) -> Bool) {
+    pub func retain(mut this, pred: func(K, V) -> Bool) {
         let hdr: I64 = this.handle as I64
         let cur_cap: I64 = lowlevel { ptr_read[I64]((hdr + 24) as *I64) }
         let esz: I64 = lowlevel { ptr_read[I64]((hdr + 32) as *I64) }
@@ -508,7 +613,7 @@ impl[K, V] HashMap[K, V] {
 
     /// Removes all entries from the hashmap, returning keys and values as separate lists.
     /// The hashmap is left empty.
-    pub func drain_keys(this) -> List[K] {
+    pub func drain_keys(mut this) -> List[K] {
         let k = this.keys()
         this.clear()
         k
@@ -516,7 +621,7 @@ impl[K, V] HashMap[K, V] {
 
     /// Removes all entries from the hashmap, returning values as a list.
     /// The hashmap is left empty.
-    pub func drain_values(this) -> List[V] {
+    pub func drain_values(mut this) -> List[V] {
         let v = this.values()
         this.clear()
         v
@@ -524,7 +629,9 @@ impl[K, V] HashMap[K, V] {
 
     /// Inserts all key-value pairs from the given parallel lists.
     /// `keys` and `values` must have the same length.
-    pub func extend_from(this, keys: List[K], values: List[V]) {
+    /// Borrows both lists (F-020): the caller keeps ownership — previously the
+    /// by-value params' drop-glue freed the caller's lists on return.
+    pub func extend_from(mut this, keys: ref List[K], values: ref List[V]) {
         let count: I64 = keys.len()
         for i in 0 to count {
             this.set(keys.get(i), values.get(i))
@@ -621,6 +728,13 @@ impl[K, V] HashMapIter[K, V] {
     }
 
     /// Returns the value of the current entry.
+    /// Returns the current value by value (clone-read).
+    ///
+    /// This is the sound, documented default: the map keeps owning the stored
+    /// value, so `ptr_read_clone` gives the returned value fresh refcounts for
+    /// handle-bearing V (identity for primitive V). For zero-copy iteration
+    /// over handle-bearing values use `value_ref()`, which borrows the slot
+    /// and bumps no refcounts.
     pub func value(this) -> V {
         let iter_addr: I64 = this.handle as I64
         let cur_idx: I64 = lowlevel { ptr_read[I64]((iter_addr + 8) as *I64) }
@@ -633,7 +747,29 @@ impl[K, V] HashMapIter[K, V] {
         let esz: I64 = lowlevel { ptr_read[I64]((map_handle_addr + 32) as *I64) }
 
         let val_ptr: *V = (entries_addr + cur_idx * esz + 8) as *V
-        return lowlevel { ptr_read[V](val_ptr) }
+        // clone-read: the map retains ownership of the stored value.
+        return lowlevel { ptr_read_clone[V](val_ptr) }
+    }
+
+    /// Zero-copy sibling of `value()`: returns a borrow of the current value
+    /// instead of clone-reading it. No refcount bump, no drop-glue.
+    ///
+    /// Panics if the iterator is exhausted (guard with `has_next()`). The
+    /// returned reference is valid only until the next mutating operation on
+    /// the map.
+    pub func value_ref(this) -> ref V {
+        let iter_addr: I64 = this.handle as I64
+        let cur_idx: I64 = lowlevel { ptr_read[I64]((iter_addr + 8) as *I64) }
+        if cur_idx < 0 {
+            panic("HashMapIter::value_ref: iterator exhausted")
+        }
+
+        let map_handle_addr: I64 = lowlevel { ptr_read[I64](iter_addr as *I64) }
+        let entries_addr: I64 = lowlevel { ptr_read[I64](map_handle_addr as *I64) }
+        let esz: I64 = lowlevel { ptr_read[I64]((map_handle_addr + 32) as *I64) }
+
+        let val_ptr: *V = (entries_addr + cur_idx * esz + 8) as *V
+        return lowlevel { ref (*val_ptr) }
     }
 
     /// Destroys the iterator and frees all associated memory.

@@ -141,7 +141,7 @@ Legacy HIR→MIR was removed. All MIR fixes go in:
 ## T6. Known Critical Gotchas
 
 - `base` is a reserved keyword (`KwBase`) — never use as a variable name.
-- Integer literals `0`/`1` infer as `I32` — annotate `:I64` in index code.
+- Integer literals now default to **I64** (one rule across checker/HIR/codegen, phase0e). A bare `0`/`1`/`5` with no typed context is `I64`, so index/length/arithmetic code no longer needs `:I64` annotations. Typed contexts still coerce (a bare literal for an `I32` field/param/annotation is `I32`); suffixes still win. Out-of-range-for-the-resolved-width fires `T051`. See `docs/specs/04-TYPES.md#211-integer-literal-defaulting-single-rule`.
 - `bool`/`i1` struct fields must be `I64` to avoid layout bugs.
 - `as RawPtr` in `lowlevel` blocks causes LLVM alloca error — remove; use pointer types directly.
 - `type_implements` has false positives (workaround: `safe_types` whitelist for primitives only).

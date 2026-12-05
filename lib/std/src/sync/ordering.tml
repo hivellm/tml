@@ -272,6 +272,80 @@ impl Ordering {
 @intrinsic("llvm.fence")
 pub func fence(order: Ordering) -> Unit
 
+// ============================================================================
+// Real atomic intrinsics (phase0c)
+//
+// These generic intrinsics lower to real LLVM atomic instructions
+// (`load atomic` / `store atomic` / `atomicrmw` / `cmpxchg`) in the compiler
+// codegen (`compiler/src/codegen/llvm/builtins/atomic.cpp`). The `order`
+// argument is honored end-to-end: codegen switches on the `Ordering`
+// discriminant at runtime and emits the atomic with the matching LLVM ordering
+// keyword, so a constant ordering folds to a single instruction after inlining.
+//
+// The `std::sync::atomic` wrapper types (`AtomicI64`, `AtomicU64`, …) are
+// implemented on these — no plain `lowlevel` reads/writes remain.
+// ============================================================================
+
+/// Atomically loads the value at `ptr` with the given memory ordering.
+@intrinsic
+pub func atomic_load_ord[T](ptr: ref T, order: Ordering) -> T
+
+/// Atomically stores `value` at `ptr` with the given memory ordering.
+@intrinsic
+pub func atomic_store_ord[T](ptr: mut ref T, value: T, order: Ordering) -> Unit
+
+/// Atomically swaps in `value`, returning the previous value.
+@intrinsic
+pub func atomic_swap_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic fetch-and-add. Returns the previous value. Wraps on overflow.
+@intrinsic
+pub func atomic_add_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic fetch-and-subtract. Returns the previous value. Wraps on overflow.
+@intrinsic
+pub func atomic_sub_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic fetch-and-and. Returns the previous value.
+@intrinsic
+pub func atomic_and_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic fetch-and-or. Returns the previous value.
+@intrinsic
+pub func atomic_or_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic fetch-and-xor. Returns the previous value.
+@intrinsic
+pub func atomic_xor_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic signed maximum. Returns the previous value.
+@intrinsic
+pub func atomic_max_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic signed minimum. Returns the previous value.
+@intrinsic
+pub func atomic_min_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic unsigned maximum. Returns the previous value.
+@intrinsic
+pub func atomic_umax_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic unsigned minimum. Returns the previous value.
+@intrinsic
+pub func atomic_umin_ord[T](ptr: mut ref T, value: T, order: Ordering) -> T
+
+/// Atomic compare-and-exchange. If `*ptr == expected`, stores `desired`.
+/// Returns the previous value regardless of success. Compare the returned
+/// value against `expected` to determine whether the exchange happened.
+@intrinsic
+pub func atomic_cas_ord[T](
+    ptr: mut ref T,
+    expected: T,
+    desired: T,
+    success: Ordering,
+    failure: Ordering
+) -> T
+
 /// Issues a compiler fence with the specified ordering.
 ///
 /// A compiler fence prevents the *compiler* from reordering memory

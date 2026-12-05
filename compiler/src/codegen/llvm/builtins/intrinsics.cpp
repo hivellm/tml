@@ -119,6 +119,8 @@ auto LLVMIRGen::try_gen_intrinsic(const std::string& fn_name, const parser::Call
         "transmute", "size_of", "align_of", "alignof_type", "sizeof_type", "type_name", "type_id",
         "unchecked_mul", "unchecked_add", "unchecked_sub",
         "ptr_offset", "ptr_read", "ptr_read_clone", "ptr_write", "ptr_copy", "store_byte",
+        // Reference-from-address conversions (zero-copy borrow accessors)
+        "ptr_as_ref", "ptr_as_mut",
         "volatile_read",
         "volatile_write", "ptr_read_volatile", "ptr_write_volatile", "ptr_read_unaligned",
         "ptr_write_unaligned", "memcpy", "memmove", "memset", "atomic_load", "atomic_store",
@@ -126,6 +128,9 @@ auto LLVMIRGen::try_gen_intrinsic(const std::string& fn_name, const parser::Call
         "atomic_xor", "fence", "compiler_fence", "black_box", "spin_loop_hint",
         // Slice intrinsics
         "slice_get", "slice_get_mut", "slice_set", "slice_swap", "slice_offset",
+        // List zero-copy mutable element access (IndexMut) — element math from the
+        // 32-byte List header {data@0, len@8, cap@16, stride@24}.
+        "list_get_mut",
         // Math intrinsics
         "sqrt", "sin", "cos", "log", "exp", "pow", "floor", "ceil", "round", "trunc", "fma", "fabs",
         "copysign", "minnum", "maxnum",
@@ -133,6 +138,8 @@ auto LLVMIRGen::try_gen_intrinsic(const std::string& fn_name, const parser::Call
         "ctlz", "cttz", "ctpop", "bswap", "bitreverse",
         // Drop intrinsic - for explicit destruction
         "drop",
+        // drop_in_place[T](mut ref T) - run T's destructor in place (no move)
+        "drop_in_place",
         // Checked arithmetic intrinsics
         "checked_add", "checked_sub", "checked_mul", "checked_div",
         // Saturating arithmetic intrinsics
@@ -816,12 +823,40 @@ auto LLVMIRGen::try_gen_intrinsic(const std::string& fn_name, const parser::Call
                 }
             }
 
+            // Whether we must synthesize a structural clone below (a
+            // needs-drop aggregate with no explicit Duplicate impl/derive).
+            bool synthesize_structural_clone = false;
             if (!has_duplicate_impl) {
-                // T is a pure POD aggregate — bitwise read is correct.
-                return raw;
+                // No explicit Duplicate. A bitwise read is only sound when T is
+                // GENUINELY handle-free. If T's drop-glue would decrement nested
+                // refcounted handles (Shared/Heap/Str/nested aggregate), then a
+                // bitwise read aliases those handles and the copy's later drop
+                // double-frees — the exact phase24 class this intrinsic exists
+                // to prevent. Detect this SYMMETRICALLY with the drop-glue
+                // predicate (mode-independent: no reliance on suite packing or
+                // restored library state) and synthesize a field-wise clone.
+                bool needs_clone = env_.type_needs_drop(type_name) ||
+                                   env_.type_needs_drop(base_type_for_lookup) ||
+                                   struct_has_droppable_field(type_name);
+                if (!needs_clone) {
+                    // T is a genuinely handle-free POD aggregate — bitwise read
+                    // is correct. (Conservative fallback preserved.)
+                    return raw;
+                }
+                synthesize_structural_clone = true;
             }
 
             std::string dup_func = "@" + mangle_impl_method(type_name, "duplicate");
+
+            // Synthesize the structural duplicate now so `dup_func` resolves at
+            // the call emitted below. If no field layout is available we cannot
+            // build a sound clone — fall back to a bitwise read rather than emit
+            // a call to an undefined symbol.
+            if (synthesize_structural_clone) {
+                if (!gen_structural_duplicate(type_name)) {
+                    return raw;
+                }
+            }
 
             // 4a-bis. For non-generic local/library structs and enums with
             //     @derive(Duplicate) / @auto(duplicate), drive the derive
@@ -978,6 +1013,45 @@ auto LLVMIRGen::try_gen_intrinsic(const std::string& fn_name, const parser::Call
         return "0";
     }
 
+    // ptr_as_ref[T](addr: I64) -> ref T
+    // ptr_as_mut[T](addr: I64) -> mut ref T
+    //
+    // Zero-copy borrow accessors: reinterpret a raw integer address as a
+    // reference. A `ref T` / `mut ref T` lowers to a plain `ptr` in LLVM, so the
+    // only work is `inttoptr` when the argument is an i64 (the common case —
+    // callers pass `this.ptr.addr()` / `this.ptr as I64`). If the argument is
+    // already a `ptr` (e.g. a pointer field), pass it through unchanged. The
+    // result is tagged `ptr` so downstream field/deref codegen treats it as a
+    // reference, NOT the silent i32-default the generic-call path would produce.
+    if (intrinsic_name == "ptr_as_ref" || intrinsic_name == "ptr_as_mut") {
+        if (!call.args.empty()) {
+            std::string addr = gen_expr(*call.args[0]);
+            std::string addr_type = last_expr_type_;
+            if (addr_type == "ptr") {
+                // Already a pointer — reference is the same value.
+                last_expr_type_ = "ptr";
+                return addr;
+            }
+            // Normalize any integer width to i64, then inttoptr.
+            if (addr_type != "i64") {
+                std::string ext = fresh_reg();
+                if (addr_type == "i32" || addr_type == "i16" || addr_type == "i8" ||
+                    addr_type == "i1") {
+                    emit_line("  " + ext + " = sext " + addr_type + " " + addr + " to i64");
+                    addr = ext;
+                } else if (addr_type == "i128") {
+                    emit_line("  " + ext + " = trunc i128 " + addr + " to i64");
+                    addr = ext;
+                }
+            }
+            std::string result = fresh_reg();
+            emit_line("  " + result + " = inttoptr i64 " + addr + " to ptr");
+            last_expr_type_ = "ptr";
+            return result;
+        }
+        return "null";
+    }
+
     // ptr_write[T](ptr: Ptr[T], val: T)
     if (intrinsic_name == "ptr_write") {
         if (call.args.size() >= 2) {
@@ -999,6 +1073,65 @@ auto LLVMIRGen::try_gen_intrinsic(const std::string& fn_name, const parser::Call
             return "0";
         }
         return "0";
+    }
+
+    // drop_in_place[T](value: mut ref T)
+    //
+    // Compiler intrinsic (L-022 fix): runs T's destructor on the value the
+    // pointer addresses, WITHOUT moving it. The library body of
+    // `core::ops::drop_in_place` is `lowlevel { drop_in_place(value) }`; that
+    // inner self-call is intercepted here and lowered to the monomorphized drop
+    // glue for the concrete pointee type T, instead of a (recursive) function
+    // call. No-op when T is trivially destructible.
+    if (intrinsic_name == "drop_in_place") {
+        if (!call.args.empty()) {
+            std::string ptr = gen_expr(*call.args[0]);
+            std::string ptr_type = last_expr_type_;
+            // The argument is a `mut ref T` / `*T`, which lowers to `ptr`. If it
+            // materialized as an integer address, normalize with inttoptr.
+            if (ptr_type == "i64") {
+                std::string conv = fresh_reg();
+                emit_line("  " + conv + " = inttoptr i64 " + ptr + " to ptr");
+                ptr = conv;
+            }
+
+            // Recover the concrete pointee type T at this monomorphized site.
+            types::TypePtr pointee;
+            // 1. Explicit generic argument: drop_in_place[T](...)
+            if (call.callee->is<parser::PathExpr>()) {
+                const auto& path_expr = call.callee->as<parser::PathExpr>();
+                if (path_expr.generics && !path_expr.generics->args.empty() &&
+                    path_expr.generics->args[0].is_type()) {
+                    pointee = resolve_parser_type_with_subs(*path_expr.generics->args[0].as_type(),
+                                                            current_type_subs_);
+                }
+            }
+            // 2. Otherwise infer from the argument: `mut ref T` / `*T` → pointee T,
+            //    then substitute any active generic params (T → concrete).
+            if (!pointee) {
+                types::TypePtr arg_type = infer_expr_type(*call.args[0]);
+                if (arg_type) {
+                    if (arg_type->is<types::RefType>()) {
+                        pointee = arg_type->as<types::RefType>().inner;
+                    } else if (arg_type->is<types::PtrType>()) {
+                        pointee = arg_type->as<types::PtrType>().inner;
+                    } else {
+                        // Fallback: the arg was already a value place of type T.
+                        pointee = arg_type;
+                    }
+                }
+                if (pointee) {
+                    pointee = apply_type_substitutions(pointee, current_type_subs_);
+                }
+            }
+
+            if (pointee) {
+                emit_drop_in_place_glue(ptr, pointee);
+            }
+            last_expr_type_ = "void";
+            return std::string("0");
+        }
+        return std::string("0");
     }
 
     // store_byte(ptr: *U8, offset: I64, byte: I32) - store byte at ptr+offset

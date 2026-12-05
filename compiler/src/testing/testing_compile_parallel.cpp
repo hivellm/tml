@@ -10,6 +10,8 @@ TML_MODULE("test")
 #include "cli/builder/native_lib_resolver.hpp"
 #include "testing/testing_compile_internal.hpp"
 
+#include <cstdlib>
+
 namespace tml::testing {
 
 // ============================================================================
@@ -30,17 +32,67 @@ std::vector<CompileResult> compile_suites_parallel(const std::vector<Suite>& sui
         TML_LOG_INFO("test", "All suites will link against cached runtime archive");
     }
 
-    // Pre-build stdlib codegen state once (skips emit_module_pure_tml_functions per file).
+    // Pre-build stdlib codegen state once, so each per-file compile can skip
+    // emit_module_pure_tml_functions() (~9s of library scanning per file).
+    //
+    // ENABLED as of phase43a Option B. The bootstrap pass now emits ZERO function
+    // bodies: it runs with `library_skip_user_code`, which keeps lazy deferral
+    // active while skipping user code. Its output is the semantic index plus the
+    // two pending-body maps (pending_library_methods_/funcs_), both captured into
+    // CodegenLibraryState. Each worker restores them and calls the already-wired
+    // emit_referenced_library_definitions(), which emits ONLY the bodies that
+    // worker actually references — the same reference-driven set the normal
+    // non-cached path emits, and it runs with in_library_body_ == true.
+    //
+    // This is what unblocked the fast path. Previously the bootstrap set
+    // `library_ir_only`, which ALSO disabled the deferral guards, so it eagerly
+    // compiled ~5000 library bodies that nothing had ever exercised. That surfaced
+    // latent codegen defects in never-compiled code as an unfixable treadmill —
+    // each patched body exposed the next (three runs, three different K001s in
+    // three different unexercised bodies) — and it ran with in_library_body_ ==
+    // false, enabling Phase 4b Str-temp auto-free inside library bodies (a
+    // use-after-free hazard). Emitting nothing eliminates the entire class:
+    // a body that is never referenced is never compiled.
+    //
+    // Also fixed under phase43a and required for this to work:
+    //   - generic module free-function monomorphization (un-monomorphized `T`
+    //     template symbols escaping from library bodies);
+    //   - dedup keyspace: generated_impl_methods_ / generated_impl_methods_output_
+    //     are captured and restored, not just generated_functions_, so a restored
+    //     worker does not re-emit library-instantiated methods (I32::duplicate);
+    //   - test_bootstrap.tml import paths (12 modules named by non-existent paths
+    //     aborted the bootstrap typecheck, leaving g_stdlib_codegen_state null);
+    //   - private-method visibility for non-generic, non-behavior impl blocks.
+    //
+    // TRAP (still true): state capture is independent of any object compilation,
+    // so "fast path enabled" below only means the state exists.
+    //
     // Skip for coverage: coverage instrumentation makes stdlib codegen very slow.
-    // DISABLED: cached state causes codegen issues:
-    //   - I32::duplicate redefinition (local impls conflict with cached library impls)
-    //   - i64/i32 type mismatches in range iterators
-    //   Needs: supplemental module processing that properly deduplicates against cached state.
-    //   The obj_cache hash has been fixed (full 32-char hash, no truncation).
-    //   The processed_module_paths tracking is in place for future supplemental pass.
-    // if (!g_stdlib_codegen_state && !config.coverage) {
-    //     build_stdlib_object(config);
-    // }
+    //
+    // AMORTIZATION HEURISTIC: the bootstrap costs ~30s per PROCESS and its state
+    // cannot be persisted to disk (the pending-body maps hold AST pointers into
+    // the in-process GlobalASTCache). A small targeted run (one short suite)
+    // would pay 30s to save less than that, so only bootstrap when the run has
+    // enough files to amortize. TML_STDLIB_FASTPATH=1 forces it on (used by the
+    // zero-divergence gate); =0 forces it off.
+    {
+        int total_files_for_fastpath = 0;
+        for (const auto& s : suites) {
+            total_files_for_fastpath += static_cast<int>(s.tests.size());
+        }
+        const char* fp_env = std::getenv("TML_STDLIB_FASTPATH");
+        bool force_on = fp_env && std::string(fp_env) == "1";
+        bool force_off = fp_env && std::string(fp_env) == "0";
+        bool want_fastpath =
+            !config.coverage && !force_off && (force_on || total_files_for_fastpath >= 32);
+        if (!g_stdlib_codegen_state && want_fastpath) {
+            build_stdlib_object(config);
+        } else if (!g_stdlib_codegen_state) {
+            TML_LOG_INFO("test", "Stdlib fast-path skipped ("
+                                     << total_files_for_fastpath
+                                     << " files < 32; set TML_STDLIB_FASTPATH=1 to force)");
+        }
+    }
     if (g_stdlib_codegen_state) {
         TML_LOG_INFO("test", "All suites will use cached stdlib codegen state");
         // Clear obj_cache to prevent stale .obj files from runs without cached state.
@@ -65,6 +117,16 @@ std::vector<CompileResult> compile_suites_parallel(const std::vector<Suite>& sui
     }
     num_threads = std::min(num_threads, static_cast<int>(suites.size()));
 
+    // phase41a: with aggregated suites a targeted run may have fewer suites
+    // than the 8-thread budget. Hand the idle budget to per-file codegen
+    // threads inside each suite so `tml test --suite=X` keeps its parallelism.
+    // Global concurrency stays <= 8 (num_threads * intra <= 8), the same
+    // envelope suite-level parallelism has always used. Full runs keep the
+    // historical 8 workers x 1 intra thread.
+    CompileConfig effective_config = config;
+    effective_config.intra_suite_threads =
+        std::max(1, std::min(4, 8 / std::max(1, num_threads)));
+
     std::atomic<int> next_suite{0};
 
     int total_suites = static_cast<int>(suites.size());
@@ -84,7 +146,7 @@ std::vector<CompileResult> compile_suites_parallel(const std::vector<Suite>& sui
             TML_LOG_INFO("test", "[compile] Building " << suite_name << ".exe (" << (idx + 1) << "/"
                                                        << total_suites << ")");
 
-            results[idx] = compile_suite_safe(suites[idx], config);
+            results[idx] = compile_suite_safe(suites[idx], effective_config);
 
             int done = completed.fetch_add(1, std::memory_order_relaxed) + 1;
             if (results[idx].success) {
@@ -101,8 +163,13 @@ std::vector<CompileResult> compile_suites_parallel(const std::vector<Suite>& sui
                 on_complete(idx, results[idx]);
             }
 
-            if (config.fail_fast &&
-                (!results[idx].success || !results[idx].per_file_errors.empty())) {
+            // Fail-fast on real compile errors. Link-stage failures of aggregated
+            // suites are recoverable (the coordinator splits the suite per-file),
+            // so they must not abort the whole run.
+            bool recoverable_link_failure =
+                results[idx].link_stage_failure && suites[idx].tests.size() > 1;
+            if (config.fail_fast && ((!results[idx].success && !recoverable_link_failure) ||
+                                     !results[idx].per_file_errors.empty())) {
                 should_stop.store(true, std::memory_order_relaxed);
             }
         }
@@ -383,7 +450,13 @@ CompileResult compile_unified_binary(const std::vector<Suite>& suites, const Com
         }
         if (!had_error) {
             compiled_indices.insert(i);
-            dispatcher_infos.push_back({out_mapping[i].test_name, out_mapping[i].file_path, i});
+            DispatcherTestInfo info;
+            info.name = out_mapping[i].test_name;
+            info.file = out_mapping[i].file_path;
+            info.index = i;
+            // F-023: entry symbol is file-stable, matching codegen's tml_test_<id>.
+            info.symbol_id = query::stable_test_symbol_id(out_mapping[i].file_path);
+            dispatcher_infos.push_back(info);
         }
     }
 

@@ -1,0 +1,49 @@
+Project documents worth reading (paths from the repository root; a read returns at most 24,000 characters per file, up to 4 files per step):
+
+Facts gathered for this cycle (start here):
+- docs/analysis/general-review-2026-12/README.md — summary and index of the December 2026 review
+- docs/analysis/general-review-2026-12/01-where-test-time-goes.md — measured test timings, stage by stage (G-001..)
+- docs/analysis/general-review-2026-12/02-execution-paths-and-linker-free-options.md — how tests are compiled, linked and run; JIT/VM/interpreter options (G-020..)
+- docs/analysis/general-review-2026-12/03-premise-then-and-now.md — the founding premise against the current state (G-040..)
+- docs/analysis/general-review-2026-12/04-how-earlier-models-built-it.md — habits of the earlier AI-driven work (G-060..)
+- docs/analysis/general-review-2026-12/05-workspace-discovery-regression.md — the manifest the compiler cannot read since 2026-07-20, what it costs per test file, experiment E1 and its results, the repair of the manifest reader made on 2026-12-05 and the review of that repair (G-080..G-087); file 01 gained G-009..G-011 on the same day
+- docs/analysis/general-review-2026-12/06-cpp-unit-tests-do-not-build.md — the compiler's C++ unit tests cannot be configured or compiled, and the hook skips them silently (G-100..G-102)
+- docs/analysis/general-review-2026-12/07-active-generator-and-layout-authority.md — the read-only inspection for Question B: the per-file choice of code generator, one struct's layout followed through five places, contracts partly implemented, two specified features that exist only as reserved words, what `lowlevel` restricts, where classes are used (G-110..G-115); files 03 and 04 carry corrections dated 2026-12-05
+- docs/analysis/general-review-2026-12/08-stable-core-compiled-once.md — written after cycle 1, by voice B alone: the owner's purpose behind the VM idea (a stable core that is not recompiled at every run), what is already shared and what is not, four forms of such a core, the boundary problems common to all of them, and an order of work for after the repairs (G-120..G-125); no new measurement
+- llm-council/bench/2026-12-05-e1-results.md — complete record of experiment E1 (16 cold runs, commands, hashes, gates, scored predictions, restoration)
+- llm-council/bench/2026-12-05-voice-b-predictions.md — voice B's predictions, recorded before each measurement, with outcomes (E1 and the parser repair)
+- llm-council/active_judge/queue/007-reply.md — the parser repair: gates, changed files, build identity, measurements, deviations
+- llm-council/active_judge/queue/008-reply.md — review of the parser repair: exact diff, old and repaired binaries on 86 manifests, findings, build-system scoping, what was not run, residual risks
+- llm-council/active_judge/queue/011-reply.md — voice B's adversarial review of Question B with the code inspection. One statement there is weaker than the record: it calls the suite's use of the AST generator a hypothesis "not counted", while file 02, G-020, counts it (at least 1,997 of 2,007 test files)
+
+Earlier analyses (written by models in 2026; treat as claims, not facts):
+- docs/analysis/tooling-performance/01-measurements.md — July 2026 timings
+- docs/analysis/tooling-performance/04-test-framework-performance.md — test aggregation, stdlib fast-path
+- docs/analysis/compiler-internals/jit-execution-analysis.md — March 2026 scoring of VM / MIR interpreter / ORC JIT / incremental link
+- docs/analysis/compiler-internals/single-binary-test-compilation.md — single-binary test design
+- docs/analysis/architecture-performance-review/README.md and 02-test-speed-architecture.md — July 2026 architecture review
+- docs/analysis/language-deep-review/09-consolidated-priorities.md — July 2026 priorities, tiers and the four decisions left with the owner (D1-D4)
+- docs/analysis/language-deep-review/06-runtime-concurrency.md — runtime, panic and test-process facts
+- docs/papers/llm-ir-debugging/sections/05-results.md — April 2026 usage data (test = 52.7% of tool calls, ~37 s each)
+
+Plans and state:
+- .rulebook/PLANS.md — project state as of July 2026
+- .rulebook/tasks/phase0l_inprocess-parallel-tests-megabinary/proposal.md and tasks.md — the pending July plan for test speed
+- docs/adr/ADR-009-memory-model-soundness.md — the memory-model decision and its same-day reversal
+- scripts/known-failures.txt — catalogue of known failing tests
+
+Code entry points (large files; a read shows only the first 24,000 characters, so ask voice B for a specific range instead):
+- compiler/src/backend/lld_linker.cpp — linker lookup and command line
+- compiler/src/backend/jit_engine.cpp — the existing ORC JIT engine (compiled out)
+- compiler/src/testing/testing_compile.cpp — per-suite compile and link
+- compiler/src/query/query_core.cpp — the AST/MIR gate
+- compiler/runtime/core/essential.c — panic, watchdog, crash capture
+
+Cycle 1 (closed 2026-12-05; the owner has not answered its recommendations):
+- llm-council/active_judge/docs/02-test-loop-decision.md — the decision on the test loop
+- llm-council/active_judge/docs/03-next-cycle-plan.md — the plan for Cycle 2, the layout check
+- llm-council/active_judge/docs/owner-pending-*.md — eleven recommendations waiting for the owner (listed in 00-compiled.md)
+- llm-council/STATUS.md — the whole cycle in plain language, with the table of pending decisions
+
+Method:
+- llm-council/README.md — how this structure works, with the lessons of Cycle 1

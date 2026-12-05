@@ -491,7 +491,11 @@ pub func random[T: Random]() -> T {
 ///     Nothing => println("empty")
 /// }
 /// ```
-pub func choose_i64(list: List[I64], rng: mut ref Rng) -> Maybe[I64] {
+// phase0a: choose_* only READ the list (len + get) — they must BORROW it,
+// not consume it. By-value params moved the list on the first call, so under
+// strict moves a caller could not select twice from the same list or free it
+// afterwards. Take `ref List[T]`.
+pub func choose_i64(list: ref List[I64], rng: mut ref Rng) -> Maybe[I64] {
     let n: I64 = list.len()
     if n == 0 {
         return Nothing
@@ -501,7 +505,7 @@ pub func choose_i64(list: List[I64], rng: mut ref Rng) -> Maybe[I64] {
 }
 
 /// Returns a random element from a `List[I32]`, or `Nothing` if the list is empty.
-pub func choose_i32(list: List[I32], rng: mut ref Rng) -> Maybe[I32] {
+pub func choose_i32(list: ref List[I32], rng: mut ref Rng) -> Maybe[I32] {
     let n: I64 = list.len()
     if n == 0 {
         return Nothing
@@ -511,7 +515,7 @@ pub func choose_i32(list: List[I32], rng: mut ref Rng) -> Maybe[I32] {
 }
 
 /// Returns a random element from a `List[Str]`, or `Nothing` if the list is empty.
-pub func choose_str(list: List[Str], rng: mut ref Rng) -> Maybe[Str] {
+pub func choose_str(list: ref List[Str], rng: mut ref Rng) -> Maybe[Str] {
     let n: I64 = list.len()
     if n == 0 {
         return Nothing

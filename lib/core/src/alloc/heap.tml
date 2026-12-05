@@ -27,7 +27,7 @@
 //! - Both can be dereferenced to access the underlying value
 
 use core::runtime::mem::{mem_alloc, mem_free, size_of}
-use core::ops::{Deref, DerefMut}
+use core::ops::{Deref, DerefMut, drop_in_place}
 use core::traits::clone::Duplicate
 use core::fmt::{Display, Debug}
 use core::traits::default::Default
@@ -114,7 +114,8 @@ impl[T] Heap[T] {
         if this.ptr == null {
             panic("Heap::get: null pointer")
         }
-        return lowlevel { *this.ptr }
+        // ptr_read_clone: the box keeps owning the value; nested handles in the copy get fresh refcounts (plain load for primitive T).
+        return lowlevel { ptr_read_clone[T](this.ptr) }
     }
 
     /// Replaces the value in the box.
@@ -264,6 +265,10 @@ impl[T] Drop for Heap[T] {
     @inline
     func drop(mut this) {
         if this.ptr != null {
+            // Run the payload's destructor in place before reclaiming the
+            // allocation — otherwise any handles it owns (Str/Heap/Shared/...)
+            // would leak. No-op for trivially-destructible T.
+            lowlevel { drop_in_place(mut ref (*this.ptr)) }
             mem_free(this.ptr as *Unit)
         }
     }
@@ -280,7 +285,9 @@ impl[T] Duplicate for Heap[T] where T: Duplicate {
     /// assert_eq(copy.get(), 42)
     /// ```
     pub func duplicate(this) -> Heap[T] {
-        return Heap::new(this.get().duplicate())
+        // `get` already clones (ptr_read_clone), so re-boxing its result yields
+        // a deep copy without cloning twice.
+        return Heap::new(this.get())
     }
 }
 

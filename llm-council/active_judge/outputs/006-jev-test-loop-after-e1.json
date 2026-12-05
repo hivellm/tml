@@ -1,0 +1,69 @@
+{
+ "request": {
+  "label": "test-loop-after-e1",
+  "state": {
+   "evidence": {
+    "file": "llm-council/bench/2026-12-05-e1-results.md"
+   },
+   "mechanism": {
+    "file": "docs/analysis/general-review-2026-12/05-workspace-discovery-regression.md"
+   },
+   "choice_context": "Recommendation: prioritize native-path manifest/parser repair and regression checks, then measure current optimized compiler and persistent library reuse. Do not start VM/interpreter replacement for test speed. Preserve native tests, process isolation and content-based cache invalidation. E1 establishes local repair benefit, not full-suite gain. Existing fast-path loses at 33 files; no evidence establishes larger-run default. A/E reject hybrid as present intervention; D prefers postponing supplementary hybrid; F rejects replacement while postponing architecture. D receives no special weight. No subsystem retirement or weeks-long project authorized. Optimized compiler gains remain unmeasured at current revision."
+  },
+  "questions": {
+   "direction": {
+    "type": "choice",
+    "instructions": "Choose best immediate direction from measured bottleneck, correctness, effort and preservation of production-codegen coverage. Treat future engine capabilities as hypotheses.",
+    "criteria": {
+     "native_repair_first": "Repair manifest discovery/parser with regression coverage; keep native test execution; measure remaining costs before architectural work.",
+     "hybrid_first": "Recommend starting VM/interpreter hybrid as primary test-speed intervention before native repair and follow-up measurement.",
+     "jit_first": "Prioritize enabling ORC for tests before native repair and follow-up measurement.",
+     "defer_all": "Make no repair request because E1 evidence is insufficient."
+    }
+   },
+   "repair_causality": {
+    "type": "noul",
+    "instructions": "Assess claim: E1 supports manifest-discovery failure as cause of lost library-cache admission and observed undefined-library-value failures, sufficient to justify bounded repair plus regression tests; it does not prove all test failures fixed."
+   },
+   "fastpath_scope": {
+    "type": "noul",
+    "instructions": "Assess claim: repaired fast-path is slower for measured 33-file suite, but available evidence does not justify extrapolating its break-even point or changing default for every suite size."
+   },
+   "hybrid_bottleneck": {
+    "type": "noul",
+    "instructions": "Assess claim: replacing native test execution with VM/interpreter is not presently justified as primary speed intervention, given dominant IR-generation costs, absent interpreter, semantic duplication and lost production-codegen coverage; supplementary future use remains open."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "direction": {
+    "type": "choice",
+    "choice": "native_repair_first",
+    "confidence": 1.0,
+    "probabilities": {
+     "native_repair_first": 1.0,
+     "hybrid_first": 0.0,
+     "jit_first": 0.0,
+     "defer_all": 0.0
+    }
+   },
+   "repair_causality": {
+    "type": "noul",
+    "noul": 0.92
+   },
+   "fastpath_scope": {
+    "type": "noul",
+    "noul": 0.94
+   },
+   "hybrid_bottleneck": {
+    "type": "noul",
+    "noul": 0.91
+   }
+  },
+  "usage": {
+   "input_tokens": 10341,
+   "output_tokens": 117
+  }
+ }
+}

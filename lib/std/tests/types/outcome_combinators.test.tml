@@ -48,10 +48,16 @@ func test_map_ok_on_ok() -> I32 {
 
 @test
 func test_map_ok_on_err() -> I32 {
-    let x: Outcome[I32, I32] = Err(42)
-    let y: Outcome[I32, I32] = map_ok(x, do(val: I32) val * 2)
+    // phase0a: is_err / unwrap_or_err each consume the Outcome (moved by
+    // value under strict moves), so build a second typed Outcome for the
+    // second assertion instead of reusing one binding. The `: Outcome[I32,I32]`
+    // annotations pin the error type (a bare `Err(42)` would infer E = Unit).
+    let x1: Outcome[I32, I32] = Err(42)
+    let y: Outcome[I32, I32] = map_ok(x1, do(val: I32) val * 2)
     assert(is_err(y) == true, "map_ok(Err(42), *2) should be Err")
-    assert(unwrap_or_err(y, 0) == 42, "map_ok(Err(42), *2) should preserve error value")
+    let x2: Outcome[I32, I32] = Err(42)
+    let y2: Outcome[I32, I32] = map_ok(x2, do(val: I32) val * 2)
+    assert(unwrap_or_err(y2, 0) == 42, "map_ok(Err(42), *2) should preserve error value")
     return 0
 }
 
@@ -69,10 +75,13 @@ func test_map_err_on_err() -> I32 {
 
 @test
 func test_map_err_on_ok() -> I32 {
-    let a: Outcome[I32, I32] = Ok(42)
-    let b: Outcome[I32, I32] = map_err(a, do(err: I32) err * 2)
+    // phase0a: is_ok / unwrap_or_ok each consume the Outcome; recompute.
+    let a1: Outcome[I32, I32] = Ok(42)
+    let b: Outcome[I32, I32] = map_err(a1, do(err: I32) err * 2)
     assert(is_ok(b) == true, "map_err(Ok(42), *2) should be Ok")
-    assert(unwrap_or_ok(b, 0) == 42, "map_err(Ok(42), *2) should preserve ok value")
+    let a2: Outcome[I32, I32] = Ok(42)
+    let b2: Outcome[I32, I32] = map_err(a2, do(err: I32) err * 2)
+    assert(unwrap_or_ok(b2, 0) == 42, "map_err(Ok(42), *2) should preserve ok value")
     return 0
 }
 
@@ -90,19 +99,25 @@ func test_and_then_ok_returns_ok() -> I32 {
 
 @test
 func test_and_then_ok_returns_err() -> I32 {
-    let d: Outcome[I32, I32] = Ok(5)
-    let e: Outcome[I32, I32] = and_then_ok(d, do(val: I32) if val > 10 then Ok(val * 2) else Err(999))
+    // phase0a: is_err / unwrap_or_err each consume the Outcome; recompute.
+    let d1: Outcome[I32, I32] = Ok(5)
+    let e: Outcome[I32, I32] = and_then_ok(d1, do(val: I32) if val > 10 then Ok(val * 2) else Err(999))
     assert(is_err(e) == true, "and_then_ok(Ok(5), check>10) should be Err")
-    assert(unwrap_or_err(e, 0) == 999, "and_then_ok(Ok(5), check>10) should be Err(999)")
+    let d2: Outcome[I32, I32] = Ok(5)
+    let e2: Outcome[I32, I32] = and_then_ok(d2, do(val: I32) if val > 10 then Ok(val * 2) else Err(999))
+    assert(unwrap_or_err(e2, 0) == 999, "and_then_ok(Ok(5), check>10) should be Err(999)")
     return 0
 }
 
 @test
 func test_and_then_ok_on_err() -> I32 {
-    let d: Outcome[I32, I32] = Err(100)
-    let e: Outcome[I32, I32] = and_then_ok(d, do(val: I32) Ok(val * 2))
+    // phase0a: is_err / unwrap_or_err each consume the Outcome; recompute.
+    let d1: Outcome[I32, I32] = Err(100)
+    let e: Outcome[I32, I32] = and_then_ok(d1, do(val: I32) Ok(val * 2))
     assert(is_err(e) == true, "and_then_ok(Err(100), f) should be Err")
-    assert(unwrap_or_err(e, 0) == 100, "and_then_ok(Err(100), f) should preserve Err(100)")
+    let d2: Outcome[I32, I32] = Err(100)
+    let e2: Outcome[I32, I32] = and_then_ok(d2, do(val: I32) Ok(val * 2))
+    assert(unwrap_or_err(e2, 0) == 100, "and_then_ok(Err(100), f) should preserve Err(100)")
     return 0
 }
 
@@ -112,18 +127,24 @@ func test_and_then_ok_on_err() -> I32 {
 
 @test
 func test_or_else_ok_on_err() -> I32 {
-    let h: Outcome[I32, I32] = Err(5)
-    let i: Outcome[I32, I32] = or_else_ok(h, do(err: I32) Ok(0))
+    // phase0a: is_ok / unwrap_or_ok each consume the Outcome; recompute.
+    let h1: Outcome[I32, I32] = Err(5)
+    let i: Outcome[I32, I32] = or_else_ok(h1, do(err: I32) Ok(0))
     assert(is_ok(i) == true, "or_else_ok(Err(5), Ok(0)) should be Ok")
-    assert(unwrap_or_ok(i, -1) == 0, "or_else_ok(Err(5), Ok(0)) should be Ok(0)")
+    let h2: Outcome[I32, I32] = Err(5)
+    let i2: Outcome[I32, I32] = or_else_ok(h2, do(err: I32) Ok(0))
+    assert(unwrap_or_ok(i2, -1) == 0, "or_else_ok(Err(5), Ok(0)) should be Ok(0)")
     return 0
 }
 
 @test
 func test_or_else_ok_on_ok() -> I32 {
-    let j: Outcome[I32, I32] = Ok(42)
-    let k: Outcome[I32, I32] = or_else_ok(j, do(err: I32) Ok(0))
+    // phase0a: is_ok / unwrap_or_ok each consume the Outcome; recompute.
+    let j1: Outcome[I32, I32] = Ok(42)
+    let k: Outcome[I32, I32] = or_else_ok(j1, do(err: I32) Ok(0))
     assert(is_ok(k) == true, "or_else_ok(Ok(42), Ok(0)) should be Ok")
-    assert(unwrap_or_ok(k, -1) == 42, "or_else_ok(Ok(42), Ok(0)) should preserve Ok(42)")
+    let j2: Outcome[I32, I32] = Ok(42)
+    let k2: Outcome[I32, I32] = or_else_ok(j2, do(err: I32) Ok(0))
+    assert(unwrap_or_ok(k2, -1) == 42, "or_else_ok(Ok(42), Ok(0)) should preserve Ok(42)")
     return 0
 }

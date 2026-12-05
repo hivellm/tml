@@ -26,6 +26,7 @@ TML_MODULE("test")
 
 #include "testing/testing_dispatcher_gen.hpp"
 
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -49,6 +50,34 @@ size_t cstr_len(const std::string& s) {
         len++;
     }
     return len;
+}
+
+// Escape a string so it is safe inside a JSON string literal (RFC 8259).
+// Test `file` fields are absolute Windows paths full of backslashes; emitting
+// them raw produced unparseable NDJSON such as "file":"E:\HiveLLM\...".
+std::string json_escape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        unsigned char u = static_cast<unsigned char>(c);
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (c == '\n') {
+            out += "\\n";
+        } else if (c == '\r') {
+            out += "\\r";
+        } else if (c == '\t') {
+            out += "\\t";
+        } else if (u < 0x20) {
+            char buf[8];
+            snprintf(buf, sizeof(buf), "\\u%04X", u);
+            out += buf;
+        } else {
+            out += c;
+        }
+    }
+    return out;
 }
 
 // Escape a string for use inside LLVM IR string constants.
@@ -111,6 +140,18 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
     std::ostringstream ir;
     int total_tests = static_cast<int>(tests.size());
 
+    // These are interpolated into JSON string fields, so they must be JSON-escaped
+    // once here and used consistently for both the constant definition and every
+    // GEP that references it (gep_str recomputes the byte length from the content).
+    std::string json_suite_name = json_escape(suite_name);
+    std::vector<std::string> json_names, json_files;
+    json_names.reserve(tests.size());
+    json_files.reserve(tests.size());
+    for (const auto& t : tests) {
+        json_names.push_back(json_escape(t.name));
+        json_files.push_back(json_escape(t.file));
+    }
+
     // ========================================================================
     // Module header
     // ========================================================================
@@ -136,7 +177,7 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
                          "ERROR: --run-all, --test-index=N, or --list required\n");
 
     // Suite name
-    emit_string_constant(ir, ".str.suite_name", suite_name);
+    emit_string_constant(ir, ".str.suite_name", json_suite_name);
 
     // NDJSON event format strings (each is a printf format)
     // suite_start: {"event":"suite_start","name":"<suite>","test_count":<N>,"file_count":<M>}
@@ -165,11 +206,13 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
         fmt += '\n';
         emit_string_constant(ir, ".fmt.test_pass", fmt);
     }
-    // test_fail: {"event":"test_fail","index":<I>,"name":"<name>","error":"non-zero
-    // exit","file":"<file>","line":0,"exit_code":<E>,"duration_us":<D>}
+    // test_fail: {"event":"test_fail","index":<I>,"name":"<name>","error":"<msg>",
+    // "file":"<file>","line":0,"exit_code":<E>,"duration_us":<D>}
+    // The error string comes from tml_test_error_json() so a panicking body
+    // reports its actual panic message rather than a generic "non-zero exit".
     {
         std::string fmt =
-            R"({"event":"test_fail","index":%d,"name":"%s","error":"non-zero exit","file":"%s","line":0,"exit_code":%d,"duration_us":%lld})";
+            R"({"event":"test_fail","index":%d,"name":"%s","error":"%s","file":"%s","line":0,"exit_code":%d,"duration_us":%lld})";
         fmt += '\n';
         emit_string_constant(ir, ".fmt.test_fail", fmt);
     }
@@ -179,8 +222,8 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
 
     // Per-test name and file string constants
     for (int i = 0; i < total_tests; ++i) {
-        emit_string_constant(ir, ".str.test_name_" + std::to_string(i), tests[i].name);
-        emit_string_constant(ir, ".str.test_file_" + std::to_string(i), tests[i].file);
+        emit_string_constant(ir, ".str.test_name_" + std::to_string(i), json_names[i]);
+        emit_string_constant(ir, ".str.test_file_" + std::to_string(i), json_files[i]);
     }
 
     // List mode string constants (must be global, not inside function bodies)
@@ -199,9 +242,18 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
     // External function declarations
     // ========================================================================
 
-    // Test functions (use original test indices, not sequential)
-    for (int i = 0; i < total_tests; ++i) {
-        ir << "declare i32 @tml_test_" << tests[i].index << "()\n";
+    // Test functions. F-023: the entry symbol is `tml_test_<symbol_id>` where
+    // symbol_id is the file-stable id (falls back to the suite index when unset,
+    // e.g. legacy callers). Declared once, deduplicated defensively.
+    {
+        std::set<uint32_t> declared;
+        for (int i = 0; i < total_tests; ++i) {
+            uint32_t sym = tests[i].symbol_id != 0 ? tests[i].symbol_id
+                                                   : static_cast<uint32_t>(tests[i].index);
+            if (declared.insert(sym).second) {
+                ir << "declare i32 @tml_test_" << sym << "()\n";
+            }
+        }
     }
     ir << "\n";
 
@@ -214,6 +266,7 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
     ir << "declare i64 @clock() nounwind\n";
     ir << "declare i8* @getenv(i8*) nounwind\n";
     ir << "declare void @tml_coverage_write_file(i8*) nounwind\n";
+    ir << "declare i8* @tml_test_error_json() nounwind\n";
     ir << "\n";
 
     // ========================================================================
@@ -251,9 +304,9 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
     auto gep_test_fail = gep_str(
         ".fmt.test_fail",
         std::string(
-            R"({"event":"test_fail","index":%d,"name":"%s","error":"non-zero exit","file":"%s","line":0,"exit_code":%d,"duration_us":%lld})") +
+            R"({"event":"test_fail","index":%d,"name":"%s","error":"%s","file":"%s","line":0,"exit_code":%d,"duration_us":%lld})") +
             '\n');
-    auto gep_suite_name = gep_str(".str.suite_name", suite_name);
+    auto gep_suite_name = gep_str(".str.suite_name", json_suite_name);
 
     // ========================================================================
     // list_tests() — Emit test metadata as JSON array
@@ -277,8 +330,8 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
         auto gep_rest = gep_str(".fmt.list_rest", entry_fmt_rest);
 
         for (int i = 0; i < total_tests; ++i) {
-            auto gep_name = gep_str(".str.test_name_" + std::to_string(i), tests[i].name);
-            auto gep_file = gep_str(".str.test_file_" + std::to_string(i), tests[i].file);
+            auto gep_name = gep_str(".str.test_name_" + std::to_string(i), json_names[i]);
+            auto gep_file = gep_str(".str.test_file_" + std::to_string(i), json_files[i]);
 
             if (i == 0) {
                 ir << "  %lfmt_" << i << " = " << gep_first << "\n";
@@ -317,9 +370,11 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
         ir << "  ]\n\n";
 
         for (int i = 0; i < total_tests; ++i) {
-            int tidx = tests[i].index; // Original test index for tml_test_N
-            auto gep_name = gep_str(".str.test_name_" + std::to_string(i), tests[i].name);
-            auto gep_file = gep_str(".str.test_file_" + std::to_string(i), tests[i].file);
+            int tidx = tests[i].index; // suite position — NDJSON event index
+            uint32_t sym = tests[i].symbol_id != 0 ? tests[i].symbol_id
+                                                   : static_cast<uint32_t>(tests[i].index);
+            auto gep_name = gep_str(".str.test_name_" + std::to_string(i), json_names[i]);
+            auto gep_file = gep_str(".str.test_file_" + std::to_string(i), json_files[i]);
 
             ir << "test_" << i << ":\n";
 
@@ -334,8 +389,8 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
             // Record start time
             ir << "  %t0_" << i << " = call i64 @clock()\n";
 
-            // Call test function (use original index for tml_test_N)
-            ir << "  %rc_" << i << " = call i32 @tml_test_" << tidx << "()\n";
+            // Call test function (F-023: stable per-file symbol id)
+            ir << "  %rc_" << i << " = call i32 @tml_test_" << sym << "()\n";
 
             // Record end time
             ir << "  %t1_" << i << " = call i64 @clock()\n";
@@ -356,22 +411,25 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
             ir << "  %ok_" << i << " = icmp eq i32 %rc_" << i << ", 0\n";
             ir << "  br i1 %ok_" << i << ", label %pass_" << i << ", label %fail_" << i << "\n\n";
 
-            // Pass
+            // Pass — event index MUST be the original test index (tidx), matching
+            // test_start: when files are skipped (compile failure) the dispatcher
+            // list has gaps, and the coordinator maps event indices to suite slots.
             ir << "pass_" << i << ":\n";
             ir << "  %tp_fmt_" << i << " = " << gep_test_pass << "\n";
-            ir << "  call i32 (i8*, ...) @printf(i8* %tp_fmt_" << i << ", i32 " << i << ", i64 %us_"
-               << i << ")\n";
+            ir << "  call i32 (i8*, ...) @printf(i8* %tp_fmt_" << i << ", i32 " << tidx
+               << ", i64 %us_" << i << ")\n";
             ir << "  call void @fflush(i8* null)\n";
             ir << "  br label %exit_pass\n\n";
 
-            // Fail
+            // Fail — same original-index rule as pass
             ir << "fail_" << i << ":\n";
             ir << "  %tf_fmt_" << i << " = " << gep_test_fail << "\n";
             ir << "  %tf_name_" << i << " = " << gep_name << "\n";
             ir << "  %tf_file_" << i << " = " << gep_file << "\n";
-            ir << "  call i32 (i8*, ...) @printf(i8* %tf_fmt_" << i << ", i32 " << i
-               << ", i8* %tf_name_" << i << ", i8* %tf_file_" << i << ", i32 %rc_" << i
-               << ", i64 %us_" << i << ")\n";
+            ir << "  %tf_err_" << i << " = call i8* @tml_test_error_json()\n";
+            ir << "  call i32 (i8*, ...) @printf(i8* %tf_fmt_" << i << ", i32 " << tidx
+               << ", i8* %tf_name_" << i << ", i8* %tf_err_" << i << ", i8* %tf_file_" << i
+               << ", i32 %rc_" << i << ", i64 %us_" << i << ")\n";
             ir << "  call void @fflush(i8* null)\n";
             ir << "  br label %exit_fail\n\n";
         }
@@ -459,9 +517,11 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
         ir << "  br label %test_0\n\n";
 
         for (int i = 0; i < total_tests; ++i) {
-            int tidx = tests[i].index; // Original test index for tml_test_N
-            auto gep_name = gep_str(".str.test_name_" + std::to_string(i), tests[i].name);
-            auto gep_file = gep_str(".str.test_file_" + std::to_string(i), tests[i].file);
+            int tidx = tests[i].index; // suite position — NDJSON event index
+            uint32_t sym = tests[i].symbol_id != 0 ? tests[i].symbol_id
+                                                   : static_cast<uint32_t>(tests[i].index);
+            auto gep_name = gep_str(".str.test_name_" + std::to_string(i), json_names[i]);
+            auto gep_file = gep_str(".str.test_file_" + std::to_string(i), json_files[i]);
 
             ir << "test_" << i << ":\n";
 
@@ -490,8 +550,8 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
             // Record test start time
             ir << "  %at_t0_" << i << " = call i64 @clock()\n";
 
-            // Call test function (use original index for tml_test_N)
-            ir << "  %at_rc_" << i << " = call i32 @tml_test_" << tidx << "()\n";
+            // Call test function (F-023: stable per-file symbol id)
+            ir << "  %at_rc_" << i << " = call i32 @tml_test_" << sym << "()\n";
 
             // Record test end time
             ir << "  %at_t1_" << i << " = call i64 @clock()\n";
@@ -507,22 +567,27 @@ std::string generate_ndjson_dispatcher_ir(const std::vector<DispatcherTestInfo>&
             ir << "  br i1 %at_ok_" << i << ", label %at_pass_" << i << ", label %at_fail_" << i
                << "\n\n";
 
-            // Pass branch
+            // Pass branch — event index MUST be the original test index (tidx),
+            // matching test_start: when files are skipped (compile failure) the
+            // dispatcher list has gaps and the coordinator maps event indices to
+            // suite slots. Using the sequential position here misattributed
+            // results to the wrong tests.
             ir << "at_pass_" << i << ":\n";
             ir << "  %at_tp_fmt_" << i << " = " << gep_test_pass << "\n";
-            ir << "  call i32 (i8*, ...) @printf(i8* %at_tp_fmt_" << i << ", i32 " << i
+            ir << "  call i32 (i8*, ...) @printf(i8* %at_tp_fmt_" << i << ", i32 " << tidx
                << ", i64 %at_us_" << i << ")\n";
             ir << "  call void @fflush(i8* null)\n";
             ir << "  br label %done_" << i << "\n\n";
 
-            // Fail branch
+            // Fail branch — same original-index rule as pass
             ir << "at_fail_" << i << ":\n";
             ir << "  %at_tf_fmt_" << i << " = " << gep_test_fail << "\n";
             ir << "  %at_tf_name_" << i << " = " << gep_name << "\n";
             ir << "  %at_tf_file_" << i << " = " << gep_file << "\n";
-            ir << "  call i32 (i8*, ...) @printf(i8* %at_tf_fmt_" << i << ", i32 " << i
-               << ", i8* %at_tf_name_" << i << ", i8* %at_tf_file_" << i << ", i32 %at_rc_" << i
-               << ", i64 %at_us_" << i << ")\n";
+            ir << "  %at_tf_err_" << i << " = call i8* @tml_test_error_json()\n";
+            ir << "  call i32 (i8*, ...) @printf(i8* %at_tf_fmt_" << i << ", i32 " << tidx
+               << ", i8* %at_tf_name_" << i << ", i8* %at_tf_err_" << i << ", i8* %at_tf_file_" << i
+               << ", i32 %at_rc_" << i << ", i64 %at_us_" << i << ")\n";
             ir << "  call void @fflush(i8* null)\n";
             ir << "  br label %done_" << i << "\n\n";
 

@@ -288,6 +288,7 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
 
         // Try to find the right overload based on argument types
         auto func = env_.lookup_func_overload(ident.name, arg_types);
+        bool exact_overload = static_cast<bool>(func);
         if (!func) {
             // Fallback to first overload if no exact match
             func = env_.lookup_func(ident.name);
@@ -296,9 +297,25 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
             // Handle generic functions
             if (!func->type_params.empty()) {
                 std::unordered_map<std::string, TypePtr> substitutions;
+                // Seed type-parameter bindings from the expected (return) type
+                // before checking arguments (L-001: return-type-directed
+                // inference). For `let x: Once[I32] = once(42)`, matching the
+                // return type `Once[T]` against the expected `Once[I32]` binds
+                // T=I32, so the literal `42` is then checked against I32 and
+                // does not fall to the unsuffixed default (now I64) — which
+                // would instantiate `Once[I64]` and mismatch the annotation.
+                if (expected_type) {
+                    extract_type_params(func->return_type, expected_type, func->type_params,
+                                        substitutions);
+                }
                 for (size_t i = 0; i < call.args.size() && i < func->params.size(); ++i) {
-                    // Pass expected parameter type for numeric literal coercion
-                    auto arg_type = check_expr(*call.args[i], func->params[i]);
+                    // Pass the (possibly substituted) parameter type as the
+                    // expected type for numeric-literal coercion.
+                    TypePtr expected_param = func->params[i];
+                    if (!substitutions.empty()) {
+                        expected_param = substitute_type(expected_param, substitutions);
+                    }
+                    auto arg_type = check_expr(*call.args[i], expected_param);
                     if (func->params[i]->is<NamedType>()) {
                         const auto& named = func->params[i]->as<NamedType>();
                         for (const auto& tp : func->type_params) {
@@ -381,6 +398,26 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
                 }
 
                 return substitute_type(func->return_type, substitutions);
+            }
+            // Non-generic call: re-check bare-literal arguments against
+            // concrete-primitive parameter types so their width is pinned and
+            // recorded in `expr_types_` (L-001). The overload-resolution walk
+            // above checked args with no expected type, which now records the
+            // unsuffixed default (I64); without this a `20` passed to an `I32`
+            // parameter would stay I64 and emit a mismatched call downstream.
+            //
+            // Only do this when an EXACT overload matched. A first-overload
+            // fallback (no exact match, e.g. an `assert_eq(I64, I64)` call
+            // resolving against the first `assert_eq(I32, I32)` signature) has
+            // guessed parameter widths; pinning a large I64 literal to that
+            // guessed I32 param would fire a spurious T051 overflow.
+            if (exact_overload) {
+                for (size_t i = 0; i < call.args.size() && i < func->params.size(); ++i) {
+                    TypePtr param = env_.resolve(func->params[i]);
+                    if (param && param->is<PrimitiveType>()) {
+                        check_expr(*call.args[i], param);
+                    }
+                }
             }
             return func->return_type;
         }
@@ -589,31 +626,51 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
                 std::string qualified_func = type_name + "::" + method;
                 auto local_func = env_.lookup_func(qualified_func);
                 if (local_func) {
+                    // Apply explicit type arguments to the substitution map BEFORE
+                    // checking arguments (L-001), so a bare-literal argument is
+                    // checked against the substituted (concrete) parameter type.
+                    // For `NonZero::new[I32](-5)` this binds T=I32, and `-5` is
+                    // checked against I32 instead of the unbound `T` — otherwise
+                    // it falls to the unsuffixed default (I64) and emits an i64
+                    // value against the i32 parameter (a mismatched call / K001).
+                    std::unordered_map<std::string, TypePtr> substitutions;
+                    if (!local_func->type_params.empty() && path.generics.has_value()) {
+                        const auto& gen_args = path.generics.value().args;
+                        for (size_t i = 0;
+                             i < local_func->type_params.size() && i < gen_args.size(); ++i) {
+                            if (gen_args[i].is_type()) {
+                                substitutions[local_func->type_params[i]] =
+                                    resolve_type(*gen_args[i].as_type());
+                            }
+                        }
+                    }
+                    // Return-type-directed inference (L-001): when no explicit
+                    // type args are given, bind type params by matching the
+                    // return type against the expected type before checking
+                    // arguments. For `let r: Maybe[NonZero[I32]] = NonZero::new(42)`
+                    // this binds T=I32 from `Maybe[NonZero[T]]`, so `42` is
+                    // checked against I32 instead of falling to the unsuffixed
+                    // default (I64) and instantiating NonZero[I64].
+                    if (expected_type && !local_func->type_params.empty()) {
+                        extract_type_params(local_func->return_type, expected_type,
+                                            local_func->type_params, substitutions);
+                    }
+
                     // Type check arguments and collect their types
                     std::vector<TypePtr> arg_types;
                     for (size_t i = 0; i < call.args.size(); ++i) {
-                        // Pass expected param type for numeric literal coercion
+                        // Pass the (possibly substituted) expected param type for
+                        // numeric-literal coercion.
                         TypePtr expected_param =
                             (i < local_func->params.size()) ? local_func->params[i] : nullptr;
+                        if (expected_param && !substitutions.empty()) {
+                            expected_param = substitute_type(expected_param, substitutions);
+                        }
                         arg_types.push_back(check_expr(*call.args[i], expected_param));
                     }
 
-                    // Handle generic functions - apply explicit type args then infer from arguments
+                    // Handle generic functions - infer remaining type params from arguments
                     if (!local_func->type_params.empty()) {
-                        std::unordered_map<std::string, TypePtr> substitutions;
-
-                        // First: apply explicit type arguments (e.g., mem::zeroed[I32]())
-                        if (path.generics.has_value()) {
-                            const auto& gen_args = path.generics.value().args;
-                            for (size_t i = 0;
-                                 i < local_func->type_params.size() && i < gen_args.size(); ++i) {
-                                if (gen_args[i].is_type()) {
-                                    substitutions[local_func->type_params[i]] =
-                                        resolve_type(*gen_args[i].as_type());
-                                }
-                            }
-                        }
-
                         // For static methods on generic types (like Wrapper[T]::unwrap),
                         // extract type args from arguments that match the type pattern.
                         // E.g., if arg is Wrapper[I64] and param is Wrapper[T], extract T=I64
@@ -681,6 +738,14 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
                                             resolve_type(*gen_args[i].as_type());
                                     }
                                 }
+                            }
+                            // Return-type-directed inference (L-001): seed type
+                            // params from the expected type before checking args,
+                            // so bare-literal arguments take their width from the
+                            // annotated return type instead of the I64 default.
+                            if (expected_type && !func.type_params.empty()) {
+                                extract_type_params(func.return_type, expected_type,
+                                                    func.type_params, substitutions);
                             }
 
                             // Type check arguments and collect their types

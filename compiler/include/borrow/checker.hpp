@@ -611,6 +611,13 @@ struct PlaceState {
 
     /// Location where a move occurred (for error reporting).
     std::optional<Location> move_location;
+
+    /// Whether this place is moved on SOME control-flow paths but not all
+    /// (conditional move). Set at `if`/`when`/`loop` merge points (phase26f 1.5).
+    /// Monotonic once set within a function (a place conditionally moved in any
+    /// construct stays conditional through end-of-function). Drives runtime
+    /// drop-flag elaboration in codegen instead of static drop suppression.
+    bool conditionally_moved = false;
 };
 
 /// The move state of a place with respect to partial moves.
@@ -815,6 +822,36 @@ public:
     /// For variables that exist in the environment, updates their is_initialized flag.
     void apply_init_state(const InitState& state);
 
+    // ========================================================================
+    // Ownership State Tracking at branch merges (phase26f 1.5, drop flags)
+    // ========================================================================
+
+    /// Snapshot of each place's ownership `state` enum. Parallel to `InitState`
+    /// but for `OwnershipState` — needed because moves mutate `state.state` in
+    /// place and it is otherwise monotonic (never reset at branch boundaries).
+    using OwnershipSnapshot = std::unordered_map<PlaceId, OwnershipState>;
+
+    /// Saves the current ownership `state` for all places.
+    auto save_ownership_state() const -> OwnershipSnapshot;
+
+    /// Restores ownership `state` for all places from a snapshot. Only the
+    /// `state` enum is touched (move_location etc. are left intact).
+    void restore_ownership_state(const OwnershipSnapshot& snap);
+
+    /// Merges per-branch ownership snapshots at a control-flow join (phase26f 1.5).
+    /// `pre` is the state before the construct; `branches` are the post-branch
+    /// snapshots (one per if-branch / when-arm; an implicit not-taken path is the
+    /// caller's responsibility to include as `pre`). For each place moved within
+    /// the construct (Moved in a branch but not Moved in `pre`):
+    ///   - moved in ALL branches  → `state.state = Moved`, NOT conditional (static).
+    ///   - moved in SOME branches  → `state.state = Moved`, `conditionally_moved = true`.
+    /// Places not moved in any branch are restored to their `pre` state. The
+    /// monotonic `moved_out` (== Moved) verdict is preserved for every case, so
+    /// existing static suppression (phase26f 1.3) is unchanged; only the new
+    /// `conditionally_moved` bit is added.
+    void merge_ownership_branches(const OwnershipSnapshot& pre,
+                                  const std::vector<OwnershipSnapshot>& branches);
+
 private:
     /// Maps variable names to their PlaceIds (supports shadowing via vector).
     std::unordered_map<std::string, std::vector<PlaceId>> name_to_place_;
@@ -903,6 +940,16 @@ public:
         return warnings_;
     }
 
+    /// Exports per-binding ownership facts (move/init state) from the final
+    /// place environment, keyed by each place's definition `SourceSpan`.
+    ///
+    /// This snapshots `env_.all_places()` after `check_module` has run and
+    /// projects each `PlaceState` into a `PlaceOwnershipFact`
+    /// (`OwnershipState::Moved` -> `moved_out`; `is_initialized` ->
+    /// `initialized`). Must be called after `check_module`. Granularity (i):
+    /// the state is the end-of-function snapshot (phase26b Step 2).
+    [[nodiscard]] auto ownership_facts() const -> std::vector<PlaceOwnershipFact>;
+
 private:
     /// The borrow checking environment.
     BorrowEnv env_;
@@ -918,6 +965,14 @@ private:
 
     /// Current statement index for location tracking.
     size_t current_stmt_ = 0;
+
+    /// Use-after-move policy gate. ON by default since phase0a: use-after-move
+    /// / move-while-borrowed / borrow- and assign-after-move are hard B-class
+    /// errors (Rust-strict). `TML_STRICT_MOVES=0` is a deprecated opt-OUT
+    /// escape hatch (kept for one release) that suppresses every move-derived
+    /// diagnostic while still recording `OwnershipState::Moved` so ownership
+    /// facts carry signal.
+    bool strict_moves_ = true;
 
     /// Current loop nesting depth (for break/continue analysis).
     int loop_depth_ = 0;
@@ -960,8 +1015,38 @@ private:
     /// Determines if a type implements Copy semantics.
     auto is_copy_type(const types::TypePtr& type) const -> bool;
 
+    /// Resolves a named type that is a transparent type alias (e.g. `Ptr =
+    /// *Unit`) to its underlying type, consulting the local alias table, the
+    /// module registry, and the global library-module cache. Returns null when
+    /// the name is not a known alias. Memoized per name (the loaded module set
+    /// is stable for a given `BorrowChecker` run) so the global-cache scan runs
+    /// at most once per distinct alias name. `std::nullopt` mapped value means
+    /// "resolved to: not an alias".
+    auto resolve_named_alias(const std::string& name) const -> types::TypePtr;
+
+    /// Memo table for `resolve_named_alias`.
+    mutable std::unordered_map<std::string, types::TypePtr> alias_resolution_cache_;
+
     /// Gets the move semantics for a type.
     auto get_move_semantics(const types::TypePtr& type) const -> MoveSemantics;
+
+    /// Determines whether a bare use of a value of this type is a MOVE rather
+    /// than a copy (phase26f 1.1). A type moves on by-value use when it is not
+    /// trivially copyable — i.e. NOT a primitive/reference/Copy-derived type. A
+    /// null type (unknown to the checker) is treated as a copy so we never
+    /// fabricate move facts from missing type information.
+    auto is_move_type(const types::TypePtr& type) const -> bool;
+
+    /// If `e` is a bare identifier bound to a move-type place, records the move
+    /// (phase26f 1.1). No-op for copies, references, method-call results,
+    /// literals, and any non-identifier operand. Never applied to method
+    /// receivers (those are borrows). Used at let-init, by-value argument,
+    /// struct-field-init, and return-of-local sites.
+    void move_if_owned_ident(const parser::Expr& e);
+
+    /// If `e` is a projection `base.field` (or deeper) whose leaf field needs
+    /// drop, records a partial move of that projection path (phase26f 1.1.3).
+    void move_if_owned_projection(const parser::Expr& e);
 
     /// Determines if a type has interior mutability (Cell, Mutex, etc.).
     /// Returns false if type_env_ is not available.
@@ -1213,6 +1298,35 @@ private:
 
     /// Maps reference places to the places they borrow from.
     std::unordered_map<PlaceId, PlaceId> ref_to_borrowed_;
+
+    /// phase26e 1.2 — interior-reference lifetime binding.
+    ///
+    /// When `check_method_call` CONFIDENTLY resolves a ref-returning method
+    /// (`c.get_ref(i) -> ref/mut ref T`) over a place receiver, it records the
+    /// receiver place here. The following `check_let` binds a borrow of that
+    /// receiver to the LHS ref so NLL keeps the container borrow live until the
+    /// ref's last use — making a subsequent mutating call (`c.push(x)`) a B009
+    /// conflict. Reset at the start of every `check_let` and `check_method_call`;
+    /// only consumed when the initializer is exactly the ref-returning call.
+    struct PendingRefReturn {
+        PlaceId place;      ///< Receiver base place borrowed by the interior ref.
+        Place full_place;   ///< Full receiver place (with projections).
+        BorrowKind kind;    ///< Shared for `ref T`, Mutable for `mut ref T`.
+    };
+    std::optional<PendingRefReturn> pending_ref_return_;
+
+    /// phase26g 1.2: bind a `Variant(ident)` payload pattern (e.g. `Just(r)`) as a
+    /// place and tie a captured interior-ref receiver borrow to it, so a mutation
+    /// of the receiver while `r` is live is a B009 conflict. No-op unless the
+    /// pattern is exactly an enum variant with a single identifier payload
+    /// (under-borrow on other shapes is the safe direction). Used by `check_when`
+    /// arms and `check_let_else` for `Maybe[ref V]` accessor results.
+    void bind_interior_ref_payload(const parser::Pattern& pattern,
+                                   const PendingRefReturn& pending);
+
+    /// phase26g 1.2: borrow checking for `let Pattern = init else { diverge }`.
+    /// (check_stmt did not visit LetElseStmt at all before this.)
+    void check_let_else(const parser::LetElseStmt& let_else);
 };
 
 } // namespace tml::borrow

@@ -19,6 +19,7 @@
 
 use core::runtime::intrinsics::{ptr_read, ptr_write, mem_free}
 use core::runtime::mem::size_of
+use core::ops::drop_in_place
 
 /// A dynamic array that grows automatically.
 ///
@@ -91,7 +92,7 @@ impl[T] List[T] {
 
     /// Appends an element to the back of the list.
     @inline
-    pub func push(this, value: T) {
+    pub func push(mut this, value: T) {
         let hdr: I64 = this.handle as I64
 
         // Read current len, capacity and stride
@@ -134,7 +135,7 @@ impl[T] List[T] {
 
     /// Removes the last element from the list and returns it.
     @inline
-    pub func pop(this) -> T {
+    pub func pop(mut this) -> T {
         let hdr: I64 = this.handle as I64
         let p_len: *I64 = (hdr + 8) as *I64
         let p_stride: *I64 = (hdr + 24) as *I64
@@ -168,21 +169,65 @@ impl[T] List[T] {
         // Unchecked multiply avoids overflow branch that blocks vectorization
         let byte_offset: I64 = lowlevel { unchecked_mul(index, stride) }
         let elem_ptr: *T = lowlevel { ptr_offset(data, byte_offset) } as *T
-        // ptr_read_clone auto-emits T::duplicate when T contains nested
-        // refcounted handles (Shared / Heap / Str / etc.) — preventing the
-        // bitwise-alias double-free bug. For primitive T it is identity.
+        // clone-read: the list retains ownership of the stored value.
         lowlevel { ptr_read_clone[T](elem_ptr) }
     }
 
     /// Sets the element at the given index.
     @inline
-    pub func set(this, index: I64, value: T) {
+    pub func set(mut this, index: I64, value: T) {
         let stride_ptr: *I64 = lowlevel { ptr_offset(this.handle, 24) } as *I64
         let stride: I64 = lowlevel { ptr_read[I64](stride_ptr) }
         let data: *Unit = lowlevel { ptr_read[*Unit](this.handle as *(*Unit)) }
         let byte_offset: I64 = lowlevel { unchecked_mul(index, stride) }
         let elem_ptr: *T = lowlevel { ptr_offset(data, byte_offset) } as *T
         lowlevel { ptr_write[T](elem_ptr, value) }
+    }
+
+    /// Returns a zero-copy borrow of the element at `index`.
+    ///
+    /// Unlike `get`, this does not clone the element — it forwards a pointer
+    /// into the backing buffer (a pure GEP), so no refcount is bumped and no
+    /// drop-glue runs. Reading fields through the borrow is free.
+    ///
+    /// Panics if `index` is out of bounds (a dangling borrow would be unsafe).
+    ///
+    /// # Invalidation
+    ///
+    /// The returned reference is valid ONLY until the next mutating operation
+    /// on the list (`push` / `insert` / `remove` / `pop` / `retain` / `drain`
+    /// or any resize). Using it afterward is undefined behavior; compile-time
+    /// enforcement lands in a later cluster.
+    @inline
+    pub func get_ref(this, index: I64) -> ref T {
+        if index < 0 or index >= this.len() {
+            panic("List::get_ref: index out of bounds")
+        }
+        let hdr: I64 = this.handle as I64
+        let stride: I64 = lowlevel { ptr_read[I64]((hdr + 24) as *I64) }
+        let data_addr: I64 = lowlevel { ptr_read[I64](hdr as *I64) }
+        let elem_ptr: *T = (data_addr + index * stride) as *T
+        return lowlevel { ref (*elem_ptr) }
+    }
+
+    /// Returns a zero-copy mutable borrow of the element at `index`.
+    ///
+    /// Forwards a pointer into the backing buffer via the `list_get_mut`
+    /// intrinsic (pure GEP). Writes through the borrow are visible on
+    /// subsequent reads. No clone, no drop-glue.
+    ///
+    /// Panics if `index` is out of bounds.
+    ///
+    /// # Invalidation
+    ///
+    /// Same rule as `get_ref`: the reference is valid only until the next
+    /// mutating operation on the list.
+    @inline
+    pub func get_mut(mut this, index: I64) -> mut ref T {
+        if index < 0 or index >= this.len() {
+            panic("List::get_mut: index out of bounds")
+        }
+        return lowlevel { list_get_mut(this.handle, index) }
     }
 
     /// Returns the number of elements in the list.
@@ -225,7 +270,7 @@ impl[T] List[T] {
     }
 
     /// Removes all elements from the list.
-    pub func clear(this) {
+    pub func clear(mut this) {
         let hdr: I64 = this.handle as I64
         let p_len: *I64 = (hdr + 8) as *I64
         lowlevel { ptr_write[I64](p_len, 0 as I64) }
@@ -239,9 +284,23 @@ impl[T] List[T] {
         }
         let hdr: I64 = this.handle as I64
 
-        // Free data buffer
+        // Read layout
         let p_data: *I64 = hdr as *I64
         let data_addr: I64 = lowlevel { ptr_read[I64](p_data) }
+        let cur_len: I64 = lowlevel { ptr_read[I64]((hdr + 8) as *I64) }
+        let stride: I64 = lowlevel { ptr_read[I64]((hdr + 24) as *I64) }
+
+        // F-022 (phase26b step 3): release each live element's handles before
+        // freeing the buffer — previously only the buffer was freed, so every
+        // element handle (Shared/Heap/Str/...) leaked. Taking ownership into a
+        // local runs its drop exactly once; no-op for primitive T.
+        for i in 0 to cur_len {
+            let elem_ptr: *T = (data_addr + i * stride) as *T
+            // Run each element's destructor in place — no owning copy needed.
+            lowlevel { drop_in_place(mut ref (*elem_ptr)) }
+        }
+
+        // Free data buffer
         lowlevel { mem_free(data_addr as *Unit) }
 
         // Free header
@@ -264,7 +323,7 @@ impl[T] List[T] {
     /// list.push(4)
     /// list.retain(do(x: ref I32) *x > 2)  // list is now [3, 4]
     /// ```
-    pub func retain(this, pred: func(ref T) -> Bool) {
+    pub func retain(mut this, pred: func(ref T) -> Bool) {
         let hdr: I64 = this.handle as I64
         let p_len: *I64 = (hdr + 8) as *I64
         let p_stride: *I64 = (hdr + 24) as *I64
@@ -275,18 +334,28 @@ impl[T] List[T] {
         let p_data: *I64 = hdr as *I64
         let data_addr: I64 = lowlevel { ptr_read[I64](p_data) }
 
-        // Two-pointer compaction: write_idx tracks where to write next
+        // Two-pointer compaction: write_idx tracks where to write next. The
+        // predicate borrows each slot (no copy, no drop-glue); kept elements
+        // that shift are moved byte-wise with no typed local; only REMOVED
+        // elements are read into an owning local whose drop releases them once.
         var write_idx: I64 = 0
         for read_idx in 0 to cur_len {
             let elem_ptr: *T = (data_addr + read_idx * stride) as *T
-            let elem: T = lowlevel { ptr_read[T](elem_ptr) }
-            if pred(ref elem) {
-                // Keep this element — write it at write_idx
+            let slot_ref: ref T = lowlevel { ref (*elem_ptr) }
+            if pred(slot_ref) {
+                // Keep this element — move it byte-wise to write_idx (no
+                // typed local, so no spurious drop-glue; the stale source
+                // slot ends up beyond the compacted length and is never
+                // dropped because its bits were moved).
                 if write_idx != read_idx {
-                    let dst_ptr: *T = (data_addr + write_idx * stride) as *T
-                    lowlevel { ptr_write[T](dst_ptr, elem) }
+                    let dst_ptr: *Unit = (data_addr + write_idx * stride) as *Unit
+                    lowlevel { mem_copy(dst_ptr, elem_ptr as *Unit, stride) }
                 }
                 write_idx = write_idx + 1
+            } else {
+                // Removed element: run its destructor in place to release any
+                // handles it owns (otherwise removal would leak them).
+                lowlevel { drop_in_place(mut ref (*elem_ptr)) }
             }
         }
 
@@ -310,7 +379,7 @@ impl[T] List[T] {
     /// list.push(5)
     /// let drained = list.drain(1, 3)  // drained = [2, 3], list = [1, 4, 5]
     /// ```
-    pub func drain(this, start: I64, end: I64) -> List[T] {
+    pub func drain(mut this, start: I64, end: I64) -> List[T] {
         let hdr: I64 = this.handle as I64
         let p_len: *I64 = (hdr + 8) as *I64
         let p_stride: *I64 = (hdr + 24) as *I64
@@ -356,7 +425,8 @@ impl[T] List[T] {
     pub func contains(this, value: T) -> Bool {
         let n: I64 = this.len()
         for i in 0 to n {
-            if this.get(i) == value {
+            // Borrow-read (no clone): compare the element in place.
+            if *this.get_ref(i) == value {
                 return true
             }
         }
@@ -367,7 +437,8 @@ impl[T] List[T] {
     pub func index_of(this, value: T) -> Maybe[I64] {
         let n: I64 = this.len()
         for i in 0 to n {
-            if this.get(i) == value {
+            // Borrow-read (no clone): compare the element in place.
+            if *this.get_ref(i) == value {
                 return Just(i)
             }
         }
@@ -386,11 +457,12 @@ impl[T] List[T] {
         var hi: I64 = n
         loop (lo < hi) {
             let mid: I64 = lo + (hi - lo) / 2
-            let mid_val: T = this.get(mid)
-            if mid_val == value {
+            // Borrow-read (no clone): compare the probed element in place.
+            let mid_val: ref T = this.get_ref(mid)
+            if *mid_val == value {
                 return Ok(mid)
             }
-            if mid_val < value {
+            if *mid_val < value {
                 lo = mid + 1
             } else {
                 hi = mid
@@ -404,14 +476,14 @@ impl[T] List[T] {
     // =========================================================================
 
     /// Swaps the elements at indices `i` and `j`.
-    pub func swap(this, i: I64, j: I64) {
+    pub func swap(mut this, i: I64, j: I64) {
         let tmp: T = this.get(i)
         this.set(i, this.get(j))
         this.set(j, tmp)
     }
 
     /// Reverses the order of elements in the list in place.
-    pub func reverse(this) {
+    pub func reverse(mut this) {
         let n: I64 = this.len()
         var lo: I64 = 0
         var hi: I64 = n - 1
@@ -423,7 +495,7 @@ impl[T] List[T] {
     }
 
     /// Inserts an element at the given index, shifting all elements after it to the right.
-    pub func insert(this, index: I64, value: T) {
+    pub func insert(mut this, index: I64, value: T) {
         // Push to grow (reuses grow logic), then shift
         this.push(value)
         let cur_len: I64 = this.len()
@@ -436,7 +508,7 @@ impl[T] List[T] {
     }
 
     /// Removes and returns the element at the given index, shifting all elements after it to the left.
-    pub func remove(this, index: I64) -> T {
+    pub func remove(mut this, index: I64) -> T {
         let hdr: I64 = this.handle as I64
         let p_len: *I64 = (hdr + 8) as *I64
         let cur_len: I64 = lowlevel { ptr_read[I64](p_len) }
@@ -450,7 +522,7 @@ impl[T] List[T] {
     }
 
     /// Removes the element at `index` by swapping it with the last element. O(1) but doesn't preserve order.
-    pub func swap_remove(this, index: I64) -> T {
+    pub func swap_remove(mut this, index: I64) -> T {
         let hdr: I64 = this.handle as I64
         let p_len: *I64 = (hdr + 8) as *I64
         let cur_len: I64 = lowlevel { ptr_read[I64](p_len) }
@@ -465,7 +537,7 @@ impl[T] List[T] {
     }
 
     /// Appends all elements from another list.
-    pub func extend(this, other: ref List[T]) {
+    pub func extend(mut this, other: ref List[T]) {
         let n: I64 = other.len()
         for i in 0 to n {
             this.push(other.get(i))
@@ -478,7 +550,7 @@ impl[T] List[T] {
 
     /// Ensures the list has capacity for at least `additional` more elements
     /// without reallocating.
-    pub func reserve(this, additional: I64) {
+    pub func reserve(mut this, additional: I64) {
         let cur_len: I64 = this.len()
         let cur_cap: I64 = this.capacity()
         let needed: I64 = cur_len + additional
@@ -512,7 +584,7 @@ impl[T] List[T] {
 
     /// Shortens the list to `new_len` elements. If `new_len` is greater than
     /// or equal to the current length, this has no effect.
-    pub func truncate(this, new_len: I64) {
+    pub func truncate(mut this, new_len: I64) {
         let cur_len: I64 = this.len()
         if new_len < cur_len {
             let hdr: I64 = this.handle as I64
@@ -523,14 +595,16 @@ impl[T] List[T] {
 
     /// Removes consecutive duplicate elements in place.
     /// The list should be sorted first if you want to remove all duplicates.
-    pub func dedup(this) {
+    pub func dedup(mut this) {
         let n: I64 = this.len()
         if n < 2 {
             return
         }
         var write_idx: I64 = 1
         for read_idx in 1 to n {
-            if this.get(read_idx) != this.get(write_idx - 1) {
+            // Borrow-read both operands (no clone) for the equality check; the
+            // compaction `set` below is a genuine move and stays a value copy.
+            if *this.get_ref(read_idx) != *this.get_ref(write_idx - 1) {
                 if write_idx != read_idx {
                     this.set(write_idx, this.get(read_idx))
                 }
@@ -541,7 +615,7 @@ impl[T] List[T] {
     }
 
     /// Sets all elements in the list to `value`.
-    pub func fill(this, value: T) {
+    pub func fill(mut this, value: T) {
         let n: I64 = this.len()
         for i in 0 to n {
             this.set(i, value)
@@ -550,7 +624,7 @@ impl[T] List[T] {
 
     /// Resizes the list to `new_len` elements. If growing, fills new slots with `value`.
     /// If shrinking, truncates the list.
-    pub func resize(this, new_len: I64, value: T) {
+    pub func resize(mut this, new_len: I64, value: T) {
         let cur_len: I64 = this.len()
         if new_len <= cur_len {
             this.truncate(new_len)
@@ -567,7 +641,7 @@ impl[T] List[T] {
     /// Splits the list at position `mid`, returning two new lists.
     /// The first list contains elements `[0, mid)`, the second `[mid, len)`.
     /// The original list is left empty.
-    pub func split_at(this, mid: I64) -> (List[T], List[T]) {
+    pub func split_at(mut this, mid: I64) -> (List[T], List[T]) {
         let n: I64 = this.len()
         let left: List[T] = List[T].new(mid)
         let right: List[T] = List[T].new(n - mid)
@@ -586,7 +660,7 @@ impl[T] List[T] {
     // =========================================================================
 
     /// Sorts the list in ascending order using an in-place quicksort.
-    pub func sort(this) {
+    pub func sort(mut this) {
         let n: I64 = this.len()
         if n > 1 {
             this._quicksort(0, n - 1)
@@ -597,7 +671,7 @@ impl[T] List[T] {
     ///
     /// The comparator should return a negative value if `a < b`, zero if `a == b`,
     /// and a positive value if `a > b`.
-    pub func sort_by(this, cmp: func(ref T, ref T) -> I32) {
+    pub func sort_by(mut this, cmp: func(ref T, ref T) -> I32) {
         let n: I64 = this.len()
         if n > 1 {
             this._quicksort_by(0, n - 1, cmp)
@@ -605,13 +679,16 @@ impl[T] List[T] {
     }
 
     // Internal quicksort with custom comparator
-    func _quicksort_by(this, lo: I64, hi: I64, cmp: func(ref T, ref T) -> I32) {
+    func _quicksort_by(mut this, lo: I64, hi: I64, cmp: func(ref T, ref T) -> I32) {
         if lo < hi {
+            // Pivot is copied once (a stable snapshot: swaps below relocate
+            // elements, so a borrow into slot `hi` would be fragile). The
+            // per-element read is a zero-copy borrow passed straight into
+            // cmp's `ref T` parameter — no `let cur: T = get(j)` clone.
             let pivot_val: T = this.get(hi)
             var i: I64 = lo
             for j in lo to hi {
-                let cur: T = this.get(j)
-                if cmp(ref cur, ref pivot_val) <= 0 {
+                if cmp(this.get_ref(j), ref pivot_val) <= 0 {
                     this.swap(i, j)
                     i = i + 1
                 }
@@ -625,12 +702,14 @@ impl[T] List[T] {
     }
 
     // Internal quicksort (ascending, uses PartialOrd <=)
-    func _quicksort(this, lo: I64, hi: I64) {
+    func _quicksort(mut this, lo: I64, hi: I64) {
         if lo < hi {
+            // Pivot copied once (stable under the swaps below); the per-element
+            // read is a zero-copy borrow compared in place — no get(j) clone.
             let pivot_val: T = this.get(hi)
             var i: I64 = lo
             for j in lo to hi {
-                if this.get(j) <= pivot_val {
+                if *this.get_ref(j) <= pivot_val {
                     this.swap(i, j)
                     i = i + 1
                 }

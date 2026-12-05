@@ -1,6 +1,10 @@
 //! Atomic boolean type.
 
 pub use std::sync::ordering::Ordering
+use std::sync::ordering::{
+    atomic_load_ord, atomic_store_ord, atomic_swap_ord, atomic_cas_ord,
+    atomic_and_ord, atomic_or_ord, atomic_xor_ord
+}
 
 // ============================================================================
 // AtomicBool
@@ -63,9 +67,8 @@ impl AtomicBool {
     /// let flag = AtomicBool::new(true)
     /// assert(flag.load(Ordering::Relaxed))
     /// ```
-    /// Atomically loads the value.
     pub func load(this, order: Ordering) -> Bool {
-        lowlevel { return this.value }
+        lowlevel { return atomic_load_ord[Bool](ref this.value, order) }
     }
 
     /// Stores a value into the atomic boolean.
@@ -87,7 +90,7 @@ impl AtomicBool {
     /// flag.store(true, Ordering::Release)
     /// ```
     pub func store(mut this, val: Bool, order: Ordering) -> Unit {
-        lowlevel { this.value = val }
+        lowlevel { atomic_store_ord[Bool](mut ref this.value, val, order) }
     }
 
     /// Stores a value into the atomic boolean, returning the previous value.
@@ -103,11 +106,7 @@ impl AtomicBool {
     /// assert(not flag.load(Ordering::Relaxed))
     /// ```
     pub func swap(mut this, val: Bool, order: Ordering) -> Bool {
-        lowlevel {
-            let old: Bool = this.value
-            this.value = val
-            return old
-        }
+        lowlevel { return atomic_swap_ord[Bool](mut ref this.value, val, order) }
     }
 
     /// Stores a value into the atomic boolean if the current value is the same
@@ -137,11 +136,11 @@ impl AtomicBool {
         failure: Ordering
     ) -> Outcome[Bool, Bool] {
         lowlevel {
-            if this.value == current {
-                this.value = new
+            let old: Bool = atomic_cas_ord[Bool](mut ref this.value, current, new, success, failure)
+            if old == current {
                 return Ok(current)
             }
-            return Err(this.value)
+            return Err(old)
         }
     }
 
@@ -219,11 +218,7 @@ impl AtomicBool {
     /// assert(not flag.load(Ordering::Relaxed))
     /// ```
     pub func fetch_and(mut this, val: Bool, order: Ordering) -> Bool {
-        lowlevel {
-            let old: Bool = this.value
-            this.value = this.value and val
-            return old
-        }
+        lowlevel { return atomic_and_ord[Bool](mut ref this.value, val, order) }
     }
 
     /// Logical "or" with a boolean value.
@@ -241,11 +236,7 @@ impl AtomicBool {
     /// assert(flag.load(Ordering::Relaxed))
     /// ```
     pub func fetch_or(mut this, val: Bool, order: Ordering) -> Bool {
-        lowlevel {
-            let old: Bool = this.value
-            this.value = this.value or val
-            return old
-        }
+        lowlevel { return atomic_or_ord[Bool](mut ref this.value, val, order) }
     }
 
     /// Logical "xor" with a boolean value.
@@ -263,11 +254,7 @@ impl AtomicBool {
     /// assert(not flag.load(Ordering::Relaxed))
     /// ```
     pub func fetch_xor(mut this, val: Bool, order: Ordering) -> Bool {
-        lowlevel {
-            let old: Bool = this.value
-            this.value = (this.value or val) and not (this.value and val)
-            return old
-        }
+        lowlevel { return atomic_xor_ord[Bool](mut ref this.value, val, order) }
     }
 
     /// Logical "nand" with a boolean value.
@@ -276,11 +263,17 @@ impl AtomicBool {
     ///
     /// `fetch_nand(true)` toggles the value.
     /// `fetch_nand(false)` sets the value to `true`.
+    ///
+    /// A bitwise `atomicrmw nand` would corrupt the boolean byte, so this is
+    /// implemented as a compare-exchange loop (matching Rust's `AtomicBool`).
     pub func fetch_nand(mut this, val: Bool, order: Ordering) -> Bool {
-        lowlevel {
-            let old: Bool = this.value
-            this.value = not (this.value and val)
-            return old
+        var old: Bool = this.load(order)
+        loop (true) {
+            let new: Bool = not (old and val)
+            when this.compare_exchange_weak(old, new, order, order) {
+                Ok(prev) => return prev,
+                Err(actual) => old = actual,
+            }
         }
     }
 

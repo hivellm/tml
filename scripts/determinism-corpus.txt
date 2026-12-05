@@ -1,0 +1,93 @@
+# TML determinism corpus (phase25a) — tracked crash repros.
+#
+# Consumed by scripts/determinism.sh --corpus. One shell command per line,
+# executed from the REPO ROOT with `bash -c`; blank lines and '#' comments
+# are ignored. An optional "name: " prefix sets the display label.
+#
+#   scripts/determinism.sh --corpus scripts/determinism-corpus.txt
+#   TML_ALLOC_POISON=1 TML_ALLOC_QUARANTINE=256 \
+#       scripts/determinism.sh --corpus scripts/determinism-corpus.txt
+#
+# Baseline numbers: docs/analysis/tml-table-analysis/07-determinism-baseline.md
+# Gate: scripts/determinism-gate.sh (compiles the test exes, then runs this).
+#
+# ============================================================================
+# PRIMARY — pure-TML repros (compiler/tests/determinism/*.test.tml)
+# ============================================================================
+# Each is a standard @test-framework suite compiled once by `tml test`
+# (see determinism-gate.sh) and executed here as a standalone exe via the
+# ADR-004 subprocess protocol (--run-all; nonzero exit = failure/crash).
+# These target the C++ compiler's codegen + lib/core stdlib ONLY — no
+# dependency on the frozen compiler-tml/ tree.
+
+# USER-PATH canary (runs via `tml run` on purpose: the AST codegen path that
+# real programs use — the test-framework exes take the query/MIR path and
+# would mask this class; see ADR-009). Detects the F-013 refcount bleed.
+tml_refcount_bleed_userpath: ./build/debug/bin/tml.exe run scripts/fixtures/refcount_bleed_probe.tml
+
+# USER-PATH canary (phase26f 1.3): the let-init MOVE double-drop. A plain
+# `let b = a` is not marked in the syntactic consumed_vars_ set but IS reported
+# moved_out by the borrow checker; before the fact-driven union suppression both
+# `a` and `b` were dropped, decrementing a Shared control block twice under a
+# live independent handle. Correct = witness strong_count stays 1 → exit 0.
+tml_let_move_double_drop: ./build/debug/bin/tml.exe run scripts/fixtures/let_move_double_drop_probe.tml
+
+tml_f002_hashmap: ./build/debug/cache/tests/compiler_determinism_f002_hashmap.exe --run-all
+tml_f002_list: ./build/debug/cache/tests/compiler_determinism_f002_list.exe --run-all
+tml_partial_move_enum: ./build/debug/cache/tests/compiler_determinism_partial_move_enum.exe --run-all
+tml_f013_refcount_cycles: ./build/debug/cache/tests/compiler_determinism_f013_refcount_cycles.exe --run-all
+tml_churn_uzdb_shape: ./build/debug/cache/tests/compiler_determinism_churn_uzdb_shape.exe --run-all
+
+# phase26b step 3 canaries (F-016 read-out soundness + F-022 destroy releases)
+tml_f016_list_iter: ./build/debug/cache/tests/compiler_determinism_f016_list_iter.exe --run-all
+tml_f016_retain: ./build/debug/cache/tests/compiler_determinism_f016_retain.exe --run-all
+tml_f016_arc_makemut: ./build/debug/cache/tests/compiler_determinism_f016_arc_makemut.exe --run-all
+tml_f022_destroy_releases: ./build/debug/cache/tests/compiler_determinism_f022_destroy_releases.exe --run-all
+
+# phase26f 1.4 canary (F-022 container field-drop): removing the drop.cpp
+# container leak special-case now drops container struct fields. This is the
+# DOUBLE-FREE direction — a container-bearing struct passed by value to a METHOD
+# arg (the fact-side safe-fallback blind spot) must NOT double-free the inner
+# List buffer once the field drop fires. Under the gate's poison+quarantine a
+# double-free becomes a crash (nonzero exit); correct = exit 0. (The LEAK
+# direction is verified out-of-band via scripts/fixtures/container_field_leak_probe.tml,
+# whose residual is only observable through the debug leak reporter, not an exit code.)
+tml_container_field_methodarg: ./build/debug/bin/tml.exe run scripts/fixtures/container_field_methodarg_probe.tml
+
+# phase26f 1.5 canaries (conditional-move drop-flag elaboration): a binding moved
+# on SOME control-flow paths but not all is now marked conditionally_moved by the
+# checker and guarded by a runtime drop flag instead of static suppression. Three
+# LEAK-direction shapes (the move's guard is false at runtime, so the binding must
+# still be dropped) + one DOUBLE-FREE-direction shape (the move IS taken, so the
+# binding must NOT be dropped again). All run via `tml run` (AST codegen — where
+# drop flags live). Correct = witness strong_count == 1 → exit 0.
+tml_condmove_branch: ./build/debug/bin/tml.exe run scripts/fixtures/condmove_branch_probe.tml
+tml_condmove_loop: ./build/debug/bin/tml.exe run scripts/fixtures/condmove_loop_probe.tml
+tml_condmove_when: ./build/debug/bin/tml.exe run scripts/fixtures/condmove_when_probe.tml
+tml_condmove_taken: ./build/debug/bin/tml.exe run scripts/fixtures/condmove_taken_probe.tml
+
+# ============================================================================
+# LEGACY (secondary) — cc_driver repros from the phase24 era
+# ============================================================================
+# Kept ONLY because their pass-rates are comparable with the phase24 history
+# (CHANGELOG 0.3.39-0.3.52). They exercise the same C++ codegen bug class
+# through the frozen compiler-tml C frontend. NOT the primary gate; nothing
+# new is built on compiler-tml. Fixtures live in
+# compiler/tests/determinism/legacy-cc/ (except the two committed originals).
+#
+# TEMPORARILY DISABLED: compiler-tml is frozen during era0 stabilization and
+# excluded from all gates/mapping (workspace member also commented out in
+# tml.toml). Uncomment this block when self-hosting work resumes.
+
+# essential.c: ./build/debug/bin/tml.exe cc compiler/runtime/core/essential.c -I compiler/runtime/include/c-stdlib --emit=ast
+# c_essential_repro: ./build/debug/bin/tml.exe cc compiler-tml/tests/native/c_essential_repro.c --emit=ast
+# sig_alone: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/sig_alone.c --emit=ast
+# int_p: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/int_p.c --emit=ast
+# funcptr_typedef: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/funcptr_typedef.c --emit=ast
+# macro_r0: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/macro_r0.c --emit=ast
+# macro_r0a: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/macro_r0a.c --emit=ast
+# macro_r1: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/macro_r1.c --emit=ast
+# macro_r2: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/macro_r2.c --emit=ast
+# macro_r3: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/macro_r3.c --emit=ast
+# macro_r4: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/macro_r4.c --emit=ast
+# macro_r5: ./build/debug/bin/tml.exe cc compiler/tests/determinism/legacy-cc/macro_r5.c --emit=ast

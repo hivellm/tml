@@ -13,6 +13,9 @@ pub type I64x4 {
     e0: I64, e1: I64, e2: I64, e3: I64
 }
 
+// phase0a: SIMD vectors are POD Copy value types (Rust-faithful).
+impl Copy for I64x4 {}
+
 impl I64x4 {
     pub func new(e0: I64, e1: I64, e2: I64, e3: I64) -> I64x4 {
         return I64x4 { e0: e0, e1: e1, e2: e2, e3: e3 }

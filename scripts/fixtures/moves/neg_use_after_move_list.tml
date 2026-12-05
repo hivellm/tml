@@ -1,0 +1,13 @@
+// phase0a negative fixture (L-020): use-after-move on a List must be a
+// B-class "use of moved value" diagnostic BY DEFAULT (strict moves on).
+// Before the flip this passed borrow check and died in codegen with
+// "Unknown variable:" internal errors.
+use std::collections::List
+
+func main() {
+    var a = List[I64]::new()
+    a.push(1)
+    let b = a
+    a.push(2)
+    println(`{b.len()}`)
+}

@@ -30,6 +30,7 @@ TML_MODULE("compiler")
 #include "builder_internal.hpp"
 #include "cli/builder/build_script.hpp"
 #include "cli/builder/native_lib_resolver.hpp"
+#include "cli/commands/cmd_cache.hpp" // F-031: enforce_cache_caps() at build teardown
 #include "codegen/codegen_backend.hpp"
 #include "codegen/codegen_partitioner.hpp"
 #include "package/package_registry.hpp"
@@ -154,6 +155,10 @@ static int run_build_impl(const std::string& path, const BuildOptions& options) 
 
     const auto& env = std::get<types::TypeEnv>(check_result);
 
+    // Borrow-checker ownership facts, captured for the AST codegen below so the
+    // direct `tml build` path gets fact-driven drops too (phase26b Step 2.2).
+    std::vector<PlaceOwnershipFact> ownership_facts;
+
     // Run borrow checker (ownership and borrowing validation)
     // Use Polonius if --polonius flag is set, otherwise use default NLL checker
     if (options.polonius) {
@@ -172,6 +177,8 @@ static int run_build_impl(const std::string& path, const BuildOptions& options) 
             emit_all_borrow_errors(diag, errors);
             return 1;
         }
+        // Capture before the stack-local checker is destroyed.
+        ownership_facts = borrow_checker.ownership_facts();
     }
 
     // Emit HIR if requested (early exit before MIR/LLVM)
@@ -565,6 +572,7 @@ static int run_build_impl(const std::string& path, const BuildOptions& options) 
         llvm_gen_options.dll_export = (output_type == BuildOutputType::DynamicLib);
 #endif
         codegen::LLVMIRGen llvm_gen(env, llvm_gen_options);
+        llvm_gen.set_ownership_facts(ownership_facts); // phase26b Step 2.2
 
         auto gen_result = llvm_gen.generate(module);
         if (std::holds_alternative<std::vector<codegen::LLVMGenError>>(gen_result)) {
@@ -1545,7 +1553,13 @@ int run_build_with_queries(const std::string& path, const BuildOptions& options)
     // Save incremental cache for next session
     if (qopts.incremental) {
         qctx.save_incremental_cache(build_dir);
+        // phase42a: single-context build — prune partitions + GC the ir/ store
+        // (F-021/F-022/F-025) now that this run's entries are flushed.
+        query::incr_run_teardown(build_dir / "cache" / "incr");
     }
+
+    // F-031: bound the run/obj_cache/tests-exe caches after each build.
+    enforce_cache_caps();
 
     TML_LOG_INFO("build", "build: " << to_forward_slashes(exe_output.string()));
     return 0;

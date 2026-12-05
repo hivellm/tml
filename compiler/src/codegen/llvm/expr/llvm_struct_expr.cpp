@@ -146,12 +146,16 @@ auto LLVMIRGen::gen_simd_struct_expr_ptr(const parser::StructExpr& s, const Simd
         const std::string& field_name = s.fields[i].first;
         int field_idx = get_field_index(struct_name_for_lookup, field_name);
 
-        // Set expected literal type for proper coercion
+        // Set expected literal type for proper coercion (i32 explicit: bare
+        // literals now default to I64 — see the general struct path below).
         if (info.element_llvm_type == "i8") {
             expected_literal_type_ = "i8";
             expected_literal_is_unsigned_ = false;
         } else if (info.element_llvm_type == "i16") {
             expected_literal_type_ = "i16";
+            expected_literal_is_unsigned_ = false;
+        } else if (info.element_llvm_type == "i32") {
+            expected_literal_type_ = "i32";
             expected_literal_is_unsigned_ = false;
         } else if (info.element_llvm_type == "i64") {
             expected_literal_type_ = "i64";
@@ -277,12 +281,19 @@ auto LLVMIRGen::gen_struct_expr_ptr(const parser::StructExpr& s) -> std::string 
                 expected_enum_type_ = "ptr";
             }
 
-            // Set expected_literal_type_ for integer fields to allow coercion of literals
+            // Set expected_literal_type_ for integer fields so a bare-literal
+            // field value takes the field's width. The i32 case is explicit
+            // (L-001): a bare literal now defaults to I64, so an i32 field like
+            // `Duration.nanos: I32` initialised with `0` would otherwise emit an
+            // i64 value and disagree with the i32 struct field.
             if (field_type == "i8") {
                 expected_literal_type_ = "i8";
                 expected_literal_is_unsigned_ = false;
             } else if (field_type == "i16") {
                 expected_literal_type_ = "i16";
+                expected_literal_is_unsigned_ = false;
+            } else if (field_type == "i32") {
+                expected_literal_type_ = "i32";
                 expected_literal_is_unsigned_ = false;
             } else if (field_type == "i64") {
                 expected_literal_type_ = "i64";
@@ -374,12 +385,16 @@ auto LLVMIRGen::gen_struct_expr_ptr(const parser::StructExpr& s) -> std::string 
             }
 
             // Set expected_literal_type_ for integer fields to allow coercion of literals
-            // This handles cases like `head: -1` where -1 should be i64 not i32
+            // This handles cases like `head: -1` where -1 should match the field.
+            // The i32 case is explicit (L-001): bare literals now default to I64.
             if (field_type == "i8") {
                 expected_literal_type_ = "i8";
                 expected_literal_is_unsigned_ = false;
             } else if (field_type == "i16") {
                 expected_literal_type_ = "i16";
+                expected_literal_is_unsigned_ = false;
+            } else if (field_type == "i32") {
+                expected_literal_type_ = "i32";
                 expected_literal_is_unsigned_ = false;
             } else if (field_type == "i64") {
                 expected_literal_type_ = "i64";
@@ -811,6 +826,9 @@ auto LLVMIRGen::gen_struct_expr_ptr(const parser::StructExpr& s) -> std::string 
                 expected_literal_is_unsigned_ = false;
             } else if (target_field_type == "i16") {
                 expected_literal_type_ = "i16";
+                expected_literal_is_unsigned_ = false;
+            } else if (target_field_type == "i32") {
+                expected_literal_type_ = "i32";
                 expected_literal_is_unsigned_ = false;
             } else if (target_field_type == "i64") {
                 expected_literal_type_ = "i64";

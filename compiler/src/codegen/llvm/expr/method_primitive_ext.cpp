@@ -23,6 +23,28 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
     (void)receiver_type;
     const std::string& method = call.method;
 
+    // Primitive checked arithmetic builds a `Maybe[Self]` using the COMPACT
+    // enum layout produced by require_enum_instantiation (Maybe[I32] is
+    // { i32, i32 }, Maybe[I64] is { i32, i64 } — see gen_enum_instantiation).
+    // The payload must therefore be stored at the slot's width: mirror the
+    // compact rule (<= 4 bytes -> i32 slot, else i64 slot). Historically every
+    // site here extended the value to i64 and did `store i64`, which overflows
+    // a 4-byte payload slot and corrupts adjacent stack memory — a segfault for
+    // I8/I16/I32 receivers. This helper computes the slot type and emits the
+    // width-correct extension once, so every checked-arithmetic site stores at
+    // the right width.
+    auto payload_slot_store =
+        [&](const std::string& val) -> std::pair<std::string, std::string> {
+        std::string slot_ty = (compute_llvm_type_byte_size(llvm_ty, "") <= 4) ? "i32" : "i64";
+        std::string slot_val = val;
+        if (llvm_ty != slot_ty) {
+            slot_val = fresh_reg();
+            emit_line("  " + slot_val + " = " + (is_signed ? "sext " : "zext ") + llvm_ty + " " +
+                      val + " to " + slot_ty);
+        }
+        return {slot_ty, slot_val};
+    };
+
     // ========================================================================
     // Checked arithmetic (returns Maybe[Self])
     // ========================================================================
@@ -67,16 +89,8 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
         emit_line("  " + value + " = extractvalue " + overflow_type + " " + ov_result + ", 0");
         emit_line("  " + overflow + " = extractvalue " + overflow_type + " " + ov_result + ", 1");
 
-        // Extend value to i64 for enum payload
-        std::string store_value = value;
-        if (llvm_ty != "i64") {
-            store_value = fresh_reg();
-            if (is_signed) {
-                emit_line("  " + store_value + " = sext " + llvm_ty + " " + value + " to i64");
-            } else {
-                emit_line("  " + store_value + " = zext " + llvm_ty + " " + value + " to i64");
-            }
-        }
+        // Extend value to the compact payload slot width (see payload_slot_store)
+        auto [store_ty, store_value] = payload_slot_store(value);
 
         // Build Maybe[T] with alloca/store pattern
         std::string alloca_reg = fresh_reg();
@@ -97,7 +111,7 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
         std::string data_ptr_j = fresh_reg();
         emit_line("  " + data_ptr_j + " = getelementptr inbounds " + maybe_type + ", ptr " +
                   alloca_reg + ", i32 0, i32 1");
-        emit_line("  store i64 " + store_value + ", ptr " + data_ptr_j);
+        emit_line("  store " + store_ty + " " + store_value + ", ptr " + data_ptr_j);
         emit_line("  br label %" + label_end);
 
         // Nothing branch: tag=1
@@ -151,15 +165,7 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
         } else {
             emit_line("  " + div_result + " = udiv " + llvm_ty + " " + receiver + ", " + other);
         }
-        std::string store_val = div_result;
-        if (llvm_ty != "i64") {
-            store_val = fresh_reg();
-            if (is_signed) {
-                emit_line("  " + store_val + " = sext " + llvm_ty + " " + div_result + " to i64");
-            } else {
-                emit_line("  " + store_val + " = zext " + llvm_ty + " " + div_result + " to i64");
-            }
-        }
+        auto [store_ty, store_val] = payload_slot_store(div_result);
         std::string tag_ptr_j = fresh_reg();
         emit_line("  " + tag_ptr_j + " = getelementptr inbounds " + maybe_type + ", ptr " +
                   alloca_reg + ", i32 0, i32 0");
@@ -167,7 +173,7 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
         std::string data_ptr_j = fresh_reg();
         emit_line("  " + data_ptr_j + " = getelementptr inbounds " + maybe_type + ", ptr " +
                   alloca_reg + ", i32 0, i32 1");
-        emit_line("  store i64 " + store_val + ", ptr " + data_ptr_j);
+        emit_line("  store " + store_ty + " " + store_val + ", ptr " + data_ptr_j);
         emit_line("  br label %" + label_end);
 
         // Zero branch: return Nothing
@@ -218,15 +224,7 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
         } else {
             emit_line("  " + rem_result + " = urem " + llvm_ty + " " + receiver + ", " + other);
         }
-        std::string store_val = rem_result;
-        if (llvm_ty != "i64") {
-            store_val = fresh_reg();
-            if (is_signed) {
-                emit_line("  " + store_val + " = sext " + llvm_ty + " " + rem_result + " to i64");
-            } else {
-                emit_line("  " + store_val + " = zext " + llvm_ty + " " + rem_result + " to i64");
-            }
-        }
+        auto [store_ty, store_val] = payload_slot_store(rem_result);
         std::string tag_ptr_j = fresh_reg();
         emit_line("  " + tag_ptr_j + " = getelementptr inbounds " + maybe_type + ", ptr " +
                   alloca_reg + ", i32 0, i32 0");
@@ -234,7 +232,7 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
         std::string data_ptr_j = fresh_reg();
         emit_line("  " + data_ptr_j + " = getelementptr inbounds " + maybe_type + ", ptr " +
                   alloca_reg + ", i32 0, i32 1");
-        emit_line("  store i64 " + store_val + ", ptr " + data_ptr_j);
+        emit_line("  store " + store_ty + " " + store_val + ", ptr " + data_ptr_j);
         emit_line("  br label %" + label_end);
 
         emit_line(label_zero + ":");
@@ -289,15 +287,7 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
         std::string neg_result = fresh_reg();
         emit_line("  " + neg_result + " = sub " + llvm_ty + " 0, " + receiver);
 
-        std::string store_val = neg_result;
-        if (llvm_ty != "i64") {
-            store_val = fresh_reg();
-            if (is_signed) {
-                emit_line("  " + store_val + " = sext " + llvm_ty + " " + neg_result + " to i64");
-            } else {
-                emit_line("  " + store_val + " = zext " + llvm_ty + " " + neg_result + " to i64");
-            }
-        }
+        auto [store_ty, store_val] = payload_slot_store(neg_result);
 
         std::string alloca_reg = fresh_reg();
         emit_line("  " + alloca_reg + " = alloca " + maybe_type);
@@ -317,7 +307,7 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
         std::string data_ptr_j = fresh_reg();
         emit_line("  " + data_ptr_j + " = getelementptr inbounds " + maybe_type + ", ptr " +
                   alloca_reg + ", i32 0, i32 1");
-        emit_line("  store i64 " + store_val + ", ptr " + data_ptr_j);
+        emit_line("  store " + store_ty + " " + store_val + ", ptr " + data_ptr_j);
         emit_line("  br label %" + label_end);
 
         // Overflow branch: return Nothing
@@ -554,14 +544,7 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
 
         // OK branch: return Just(result)
         emit_line(label_ok + ":");
-        std::string store_val = value;
-        if (llvm_ty != "i64") {
-            store_val = fresh_reg();
-            if (is_signed)
-                emit_line("  " + store_val + " = sext " + llvm_ty + " " + value + " to i64");
-            else
-                emit_line("  " + store_val + " = zext " + llvm_ty + " " + value + " to i64");
-        }
+        auto [store_ty, store_val] = payload_slot_store(value);
         std::string tag_ptr_j = fresh_reg();
         emit_line("  " + tag_ptr_j + " = getelementptr inbounds " + maybe_type + ", ptr " +
                   alloca_reg + ", i32 0, i32 0");
@@ -569,7 +552,7 @@ auto LLVMIRGen::gen_primitive_method_ext(const parser::MethodCallExpr& call,
         std::string data_ptr_j = fresh_reg();
         emit_line("  " + data_ptr_j + " = getelementptr inbounds " + maybe_type + ", ptr " +
                   alloca_reg + ", i32 0, i32 1");
-        emit_line("  store i64 " + store_val + ", ptr " + data_ptr_j);
+        emit_line("  store " + store_ty + " " + store_val + ", ptr " + data_ptr_j);
         emit_line("  br label %" + label_end);
 
         // Overflow branch: return Nothing

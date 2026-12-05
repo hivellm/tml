@@ -1,0 +1,331 @@
+# Council status — for the owner
+
+Plain-language tracking document, updated by Claude (voice B) as the cycle
+moves. Details and sources: `llm-council/active_judge/docs/` and
+`docs/analysis/general-review-2026-12/`.
+
+## Cycle 1 — the test loop and the premise (2026-12-05, closed at 04:51)
+
+**Closed by the judge after 40 steps.** Both questions have their documents.
+Nothing was committed. What remains belongs to the owner: the decisions in the
+table below.
+
+**What the cycle was asked.**
+
+- A. What to do so that running tests stops being the slow part of working on
+  TML, including a direct answer to the idea of a VM or interpreter for tests.
+- B. Which decisions about the project's premise, and about the way earlier
+  models built it, need the owner.
+
+### The answer on tests (Question A)
+
+Full text: `llm-council/active_judge/docs/02-test-loop-decision.md`.
+
+- **Repair the native test loop first.** The delay comes from compiler work
+  done before linking, and a defect found in this cycle explains a large part
+  of it.
+- **A VM or interpreter for tests: rejected as a way to make tests faster
+  now.** It would be a second implementation of the language, and tests run on
+  it would stop checking the code generator that builds the user's executable,
+  which is the part being repaired. This is not a permanent ban: adding such
+  an engine later stays a separate decision for the owner. The five voices and
+  Jev agree on this; the voices differ only on "reject" against "postpone".
+- **Order of the next gains.** None of them is measured yet.
+  1. Measure the optimised compiler at today's version, counting the time it
+     takes to build it.
+  2. Profile what remains (about 8 seconds for the smallest test file) and fix
+     what the profile shows.
+  3. Keep compiled library code between test files and between runs.
+  4. Shorten the fixed start-up cost of each call.
+  5. Last: the batch mode's threshold, the linker, the JIT that already exists.
+- **Not for speed:** the July plan that puts all tests in one executable on
+  threads. It aims at the part that costs tenths of a second.
+
+### What the measurements showed
+
+Measured on the owner's machine.
+
+- The linker is not what makes tests slow. A link takes a fraction of a
+  second.
+- Almost all the time of a first run is the compiler producing intermediate
+  code, and it redoes that for every test file.
+- Running the same tests again with nothing changed already takes 2-3 seconds.
+  The slow case is the run after the compiler itself changed.
+- A JIT already exists in the code, switched off. It would save tenths of a
+  second.
+- Editing a single assertion in a test costs as much as the first run of that
+  file (13.5 s against 2.7 s when nothing changed).
+
+### The defect that changed the order of work (experiment E1)
+
+- Since 2026-07-20 the compiler cannot read the project's `tml.toml`: a
+  five-line comment added that day makes its reader give up, with no message.
+- Because of that it re-reads the whole standard library dozens of times for
+  each test file, and runs of 32 test files or more fail: 2 of 33 tests pass
+  in `core/str`.
+- E1 moved those five lines to the top of the file, changed nothing else, did
+  not rebuild, and measured both states side by side:
+
+  | Run (first run, batch mode off) | As it is | Comment moved |
+  |---|---|---|
+  | A tiny test file | 12.6 s | 8.0 s |
+  | One JSON test file | 19.1 s | 13.8 s |
+  | `core/str`, 33 files | 94.0 s | 53.3 s |
+  | `std/json`, 23 files | 108.1 s | 59.4 s |
+
+- With the comment moved, `core/str` in batch mode passes 33 of 33 again.
+- Not as predicted: the batch mode, once it works, is slower than not using
+  it on that suite (81 s against 53 s). No voice predicted that.
+- Still there afterwards: about 8 seconds for the smallest test file, most of
+  it library code generated again for every test file. This is the part the
+  VM, interpreter and shared-library ideas are about.
+- The file and all caches were put back exactly as they were. Details: file 05
+  of the review and `llm-council/bench/2026-12-05-e1-results.md`.
+
+### The repair and its review
+
+**The repair (03:19 to 03:48).**
+
+- The part of the compiler that reads `tml.toml` now accepts any number of
+  comment lines in a row. Three files changed, nothing committed, `tml.toml`
+  untouched.
+- Checked with `tml.toml` as it is: 15 new unit tests (13 of them fail with the
+  old reader, all 15 pass with the new one); `core/str` in batch mode passes 33
+  of 33; library code is kept in memory again. The counts are the same ones E1
+  measured with the comment moved.
+- No speed measurement was taken for the repair itself.
+- What it does not do: a `tml.toml` that cannot be read is still silent, so the
+  next mistake of this kind would hide the same way.
+
+**The review (03:51 to 04:10).** Asked for by the judge; nothing was changed
+or built.
+
+- Two readers went through the change separately (a reviewer agent and voice
+  B). Neither found a reason not to keep it.
+- 86 sample `tml.toml` files were read with the old compiler and with the
+  repaired one. Everything the old one accepted, the repaired one accepts with
+  the same result (41 files). 32 files the old one wrongly refused are now
+  read. Broken files are refused by both (13). No file got worse.
+- What the review did find, none of it serious: the 15 new tests are not run
+  by anything automatic, so today they protect nothing unless someone runs
+  them by hand; they leave a few cases out; two lines added to the build setup
+  reach further than their comments say; and the reader accepts a line that
+  starts with `=` (it did before the repair too).
+
+### The compiler's C++ unit tests do not build
+
+Met while writing the tests for the repair. The 86 C++ test files cannot be
+built: the test program cannot be set up with the project's standard toolchain
+since March 2026, several files no longer compile against today's compiler,
+and the check that runs before a push skips them and still reports success.
+Details: file 06 of the review. For that reason the new tests run in a small
+separate test program.
+
+### What the code inspection found (Question B)
+
+Done by voice B at the judge's request, 04:18 to 04:40. Reading only: nothing
+was built, run or changed. Details: file 07 of the review.
+
+- **Two code generators, chosen file by file.** The older one, which the
+  project's documents call legacy, compiles at least 99.5% of the test files.
+  The newer one gets only files with no library import, no generic and no
+  destructor.
+- **A struct's memory layout is worked out in at least five places** that
+  agree with each other only through the struct's name. No wrong result was
+  observed, because nobody has run the check. That check is the proposed
+  Cycle 2.
+- **Contracts exist in part.** They are one of the three founding ideas that
+  left the README without a recorded decision. A pre-condition is checked when
+  the program runs; a post-condition is accepted, type-checked and then
+  ignored. The README does not mention either.
+- **The README says every language feature is implemented.** Two features the
+  specification describes, user-defined decorators and `quote`, exist only as
+  reserved words: the parser has no rule for either.
+- **`lowlevel` restricts nothing.** The keyword changes how references are
+  typed inside the block; nothing refuses a risky operation outside one. No
+  stable-ID or effects mechanism was found.
+- **Classes are used in two areas of the library** (exceptions and the base
+  object) and in four test files.
+- **Automated test runs on GitHub existed** and were removed by a change on
+  2026-03-30.
+- **Not checked,** among others: whether classes are dispatched and destroyed
+  correctly; the 36 entries in the list of known failures; which generator
+  each test takes when it actually runs (the 99.5% comes from counting import
+  lines).
+
+### Decisions waiting for the owner
+
+The judge may not decide these. Each row gives what the council recommends and
+where the reasoning is. Documents named `owner-pending-*` and the two numbered
+ones are in `llm-council/active_judge/docs/`; "file NN" is in
+`docs/analysis/general-review-2026-12/`.
+
+| # | Decision | The council recommends | Where |
+|---|---|---|---|
+| 1 | Keep the repair of the `tml.toml` reader and commit it | Yes. First the small follow-up from the review: the 15 new tests run automatically, a few more cases, three corrections in the build setup | file 05; `02-test-loop-decision.md` |
+| 2 | A `tml.toml` that cannot be read becomes an error with a message | Yes. Small | file 05 |
+| 3 | `tml test` refuses options it does not know | Yes. Small | file 05 |
+| 4 | The batch mode's default (on from 32 files; slower at 33) | Measure one large run before touching it | file 05 |
+| 5 | Which checks must pass before work counts as done, and whether the runs on GitHub come back | Start small: the 15 new tests run automatically, and a check that was skipped is reported as skipped. Size the repair of the 86 C++ test files separately | `owner-pending-automated-gate.md`; file 06 |
+| 6 | A VM, interpreter or JIT later, as an additional engine | Not now. A separate decision, if the owner still wants it once the native loop is repaired | `02-test-loop-decision.md` |
+| 7 | What the project says about itself | Each claim names what is supported and the evidence. Replace "everything is implemented" by a scoped status | `owner-pending-claim-policy.md` |
+| 8 | The premise | Keep both goals (a language for code written by models; native output in Rust's class) as goals, not as advantages already shown. Do not narrow the project to its toolchain on today's evidence | `owner-pending-project-premise.md` |
+| 9 | What "stable" means | Name a bounded set of programs and suites, the code generator they must go through and the failures tolerated, before more stabilisation work | `owner-pending-acceptance-scope.md` |
+| 10 | One code generator or two (July's D1) | Do not choose yet. Run the one-hour layout check first | `owner-pending-semantic-spine.md` |
+| 11 | Stable IDs | Defer until a concrete use exists | `owner-pending-stable-ids.md` |
+| 12 | Effects and capabilities | Defer. Do not describe `lowlevel` as enforced safety | `owner-pending-effects.md` |
+| 13 | Contracts | Call them partial and keep what exists. No extension until the owner says what they must do | `owner-pending-contracts.md` |
+| 14 | Classes (July's D2) | Keep as they are for now. Decide what they are for before freezing or lowering them | `owner-pending-class-layer.md` |
+| 15 | Decorators, `quote`, `@simd` on functions (July's D3) | Describe them as incomplete. Implement-or-cut stays open | `owner-pending-metaprogramming-scope.md` |
+| 16 | Vocabulary: `Maybe`, `behavior`, `duplicate`, `Heap` (July's D4) | Keep for now. No rename | `owner-pending-vocabulary.md` |
+| 17 | The uncommitted decorator work that was already in the tree (`@packed`, `@repr`, `@inline`) | Keep it; finish or park it as its own task. It covers one of the two generators. Voice B's recommendation only: the judge wrote no document for it | `queue/011-reply.md`, section 6 |
+| 18 | Open Cycle 2 | Yes: a one-hour check on this machine | `03-next-cycle-plan.md` |
+
+**Where the voices disagreed.**
+
+- Premise: voice A would suspend the choice and call the project an
+  experimental platform until the owner decides; voice E prefers "toolchain
+  first".
+- Stabilisation: voices A, E and F want stronger limits on new features until
+  the chosen set passes; C and D oppose an open-ended freeze.
+- Classes: voices A and E would restrict new use of classes; C, D and B oppose
+  restrictions without evidence.
+- Stable IDs: voice E sees IDs kept in metadata as an early candidate; F wants
+  a concrete use first.
+
+**How to read these recommendations (voice B's reading).**
+
+- Three answers unlock work at once: 1 (the repair), 7 (the README) and 18
+  (the next check). 2 and 3 are small and go with 1.
+- Rows 10 to 16 all say "keep it as it is until there is evidence". One yes
+  to the set is enough.
+- The caution in Question B has two sources, and only one of them is
+  evidence. Nothing about the premise was measured in this cycle, so no change
+  is supported by data. And the method leaned the same way: Jev was offered
+  one cautious option against extreme ones each time, and the judge wrote
+  these documents with its step limit reached. Read them as "nothing found
+  forces a change", not as "the alternatives were examined and today's state
+  won".
+
+### The owner's answer (2026-12-05, after the report)
+
+The owner approved this order of work:
+
+1. Commit the repair of the `tml.toml` reader, with the review's follow-up.
+2. Commit the documents (the review, this folder, the notes for the next
+   session).
+3. Finish the decorator task that was already open in the tree, as its own
+   commit.
+4. Run the full test suite once and record the result.
+5. Merge into `main` by pull request and push.
+6. Open a new branch, create the tasks, open Cycle 2.
+
+Rows answered by that: 1 and 18 (yes). Rows 2, 3, the first step of 5, and 7
+become tasks, together with two measurements from the order of next gains (the
+optimised compiler; a profile of what remains). Rows 4, 6 and 8 to 17 were not
+changed: the "keep" and "defer" rows stay as they are and no task exists for
+them.
+
+### The owner's clarification of the VM idea (2026-12-05)
+
+After the answer above, the owner said what the VM idea was for: put what is
+already stable (`core`, `std`, the other standard libraries, the C and C++
+code behind FFI) into a core that is not recompiled all the time, because
+recompiling everything at every run is the daily cost.
+
+- This is not the item the council rejected. The council rejected a VM or
+  interpreter as a replacement for native test runs. The owner's purpose is
+  the fourth option of the same decision, "persistent library artifacts".
+- Voice B wrote the analysis the owner asked for: file 08 of the review
+  (`docs/analysis/general-review-2026-12/08-stable-core-compiled-once.md`,
+  G-120 to G-125). In short: the goal is aimed at the measured cost; it does
+  not need a VM; compiled library code is the one thing that is not shared
+  between test files today; the work is in the boundary between the core and
+  the code compiled later.
+- By the owner's order it comes after the repairs and the two measurements.
+  It is a candidate question for a later cycle. Cycle 2 (layout agreement)
+  answers one of its preconditions.
+- No voice other than B has seen this analysis. Row 6 of the table is not
+  answered by it.
+
+### What was changed on this machine
+
+State when the cycle closed, before the owner's answer:
+
+- Nothing was committed or pushed.
+- Three files carry the repair of the `tml.toml` reader. A commit needs the
+  version step in `CHANGELOG.md`.
+- New and untracked: this folder, and `docs/analysis/general-review-2026-12/`
+  (seven files).
+- For the next session: a summary of this one in `.rulebook/PLANS.md`, and
+  three notes under `.rulebook/learnings/`.
+- The debug compiler was rebuilt for the repair, which made every cached test
+  result stale. The earlier binaries and caches are archived in `.sandbox/`
+  (`r007_prefix_bin.tar`, 431 MB; `r007_prefix_cache.tar`, 212 MB).
+  `e1_quarantine.tar` (67 MB) can be deleted.
+- The uncommitted decorator work that was already in the tree was not touched.
+- The local model gateway now runs as a background task of this Claude session
+  and stops when the session closes.
+
+### What voice B got wrong
+
+- Ran `tml test --help` during E1. The command ignores options it does not
+  know and started the full run, which crashed after 56 seconds. No lasting
+  effect: the caches were restored and checked.
+- Predicted that the defect needs three comment lines in a row. It needs two
+  between settings, three only right after a section title.
+- Predicted, like every other voice, that the batch mode would be faster once
+  repaired. It was slower.
+- Four statements in the review were wrong and are corrected in files 03 and
+  04, with the date: that contracts were never built; that two unused builders
+  were still compiled; that no automated run had ever executed the TML tests;
+  and two titles that claimed more than their evidence.
+- Reply 011 said the share of tests on the older generator was "not counted".
+  File 02 had counted it.
+
+### Limits of the measurements
+
+- The speed figures come from E1, which moved the comment lines. No timing was
+  taken with the repaired reader itself.
+- The two suite rows and the JSON row are single pairs of runs. Nothing here
+  supports a figure for the full run.
+- Every figure in file 01 was measured before E1, in the degraded state: those
+  times are 1.4 to 1.8 times what the same runs take with the manifest
+  readable.
+
+## Proposed Cycle 2 — does the duplicated layout logic give a wrong result?
+
+Not opened. Plan: `llm-council/active_judge/docs/03-next-cycle-plan.md`.
+
+- The voices propose the smallest check that can tell the two answers apart
+  and record their predictions first.
+- Voice B confirms that the check can run and which generator each case goes
+  through, then runs it within one hour, with scratch files in `.sandbox/`.
+- Three possible results: a mismatch that can be reproduced (a local bug to
+  fix), agreement within what was tested, or the exact reason the check could
+  not run.
+- It decides nothing about architecture. Row 10 stays with the owner.
+
+## Log
+
+| Date | Step | What happened |
+|---|---|---|
+| 2026-12-05 | setup | Structure ported to TML; five model voices and Jev answer. |
+| 2026-12-05 | facts | Review written in `docs/analysis/general-review-2026-12/` (files 01-04). |
+| 2026-12-05 | judge steps 1-3 | Five voices proposed, then criticised each other. All reject the VM/interpreter as a test-speed measure; they differ on "reject" against "postpone". |
+| 2026-12-05 | judge step 4 | Judge asked voice B for a feasibility review before authorising experiments. |
+| 2026-12-05 | measurements | Timing run finished: what the per-file time is made of, the edit loop, batch mode on and off (file 01, G-009 to G-011). |
+| 2026-12-05 | finding | Manifest defect dated 2026-07-20 found and written up (file 05); experiment E1 proposed to the judge with predictions recorded first. |
+| 2026-12-05 | judge steps 5-6 | Judge had the five voices record their own predictions for E1, then authorised it: one hour, no rebuild, everything restored afterwards. |
+| 2026-12-05 | experiment E1 | 16 cold runs in 20 minutes. Defect confirmed; first runs 28 to 45% faster with the comment moved; batch mode works again but is slower than without it at 33 files. Manifest and caches restored and checked. One mistake by voice B: `tml test --help` started the full run (it crashed after 56 s); no lasting effect. |
+| 2026-12-05 | judge steps 7-10 | Judge read the E1 results, had Jev choose the next move (repair the defect in the compiler first), and asked voice B for the repair: one hour, narrow, no commit. |
+| 2026-12-05 | repair | Manifest reader repaired in 29 minutes; three files changed, not committed. 15 new tests: 13 fail with the old reader, all pass with the new one. `core/str` in batch mode: 33 of 33 with `tml.toml` untouched. One of the judge's four checks stays open: the existing C++ tests could not be run because they do not build (new finding, file 06). One prediction by voice B was wrong: the defect starts at two comment lines in a row, not three. |
+| 2026-12-05 | judge steps 11-12 | Judge read the repair report and asked voice B for a review of it before going on: review only, one hour, no code change. |
+| 2026-12-05 | review | Review done in 20 minutes by two readers. Nothing that prevents keeping the repair. Old and repaired compiler compared on 86 sample files: no file got worse, 32 wrongly refused files are now read. Found: the new tests are run by nothing automatic; two build lines are wider than their comments; the reader accepts a line that starts with `=` (older than the repair). No code changed. |
+| 2026-12-05 | judge steps 13-14 | Judge read the review and wrote the decision on the test loop. Question A closed at 04:12. |
+| 2026-12-05 | judge steps 15-18 | Question B: five voices said what they would ask the owner to decide, then criticised each other. Judge asked voice B to check the claims against the code. |
+| 2026-12-05 | inspection | Voice B's review of Question B with a read-only code inspection, in 22 minutes (file 07). Four of voice B's own earlier statements corrected in files 03 and 04. |
+| 2026-12-05 | judge steps 19-31 | Jev chose among the recommendations; judge wrote six documents for the owner. |
+| 2026-12-05 | outage | 04:43: the local model gateway stopped and the loop crashed. Gateway started again from this session at 04:45; the loop resumed where it was. |
+| 2026-12-05 | rename | 04:46: this folder got its present name by the owner's order; every path and title rewritten. |
+| 2026-12-05 | judge steps 32-40 | Five more documents for the owner and the plan for Cycle 2. Judge closed the cycle at 04:51. |

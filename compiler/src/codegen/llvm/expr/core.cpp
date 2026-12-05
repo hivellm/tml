@@ -88,16 +88,53 @@ auto LLVMIRGen::gen_literal(const parser::LiteralExpr& lit) -> std::string {
             return std::to_string(val);
         }
 
-        // No expected type - infer type from value magnitude
-        // Check if value fits in signed i32 range (-2^31 to 2^31-1)
-        // For unsigned values, check if it fits in 0 to 2^31-1 (positive i32)
-        constexpr uint64_t MAX_I32 = 2147483647ULL; // 2^31 - 1
-        if (val > MAX_I32) {
-            // Value too large for i32, use i64 directly
-            last_expr_type_ = "i64";
-        } else {
-            last_expr_type_ = "i32";
+        // No local expected-type context: consult the type checker's resolved
+        // type (L-001 single typed truth), then fall back to the unsuffixed
+        // default I64. Defaulting to i32 here made a bare literal receiver emit
+        // e.g. `sub i32 0, 5` for `(-5)` while its method (`.abs()`, via
+        // infer_expr_type) ran the value in i64 — a width-mismatch K001. This
+        // keeps literal *emission* consistent with the checker, HIR, and
+        // infer_expr_type.
+        if (auto tc_type = env_.get_expr_type(&lit)) {
+            if (tc_type->is<types::PrimitiveType>()) {
+                auto kind = tc_type->as<types::PrimitiveType>().kind;
+                switch (kind) {
+                case types::PrimitiveKind::I8:
+                case types::PrimitiveKind::U8:
+                    last_expr_type_ = "i8";
+                    last_expr_is_unsigned_ = (kind == types::PrimitiveKind::U8);
+                    return std::to_string(val);
+                case types::PrimitiveKind::I16:
+                case types::PrimitiveKind::U16:
+                    last_expr_type_ = "i16";
+                    last_expr_is_unsigned_ = (kind == types::PrimitiveKind::U16);
+                    return std::to_string(val);
+                case types::PrimitiveKind::I32:
+                case types::PrimitiveKind::U32:
+                    last_expr_type_ = "i32";
+                    last_expr_is_unsigned_ = (kind == types::PrimitiveKind::U32);
+                    return std::to_string(val);
+                case types::PrimitiveKind::I64:
+                case types::PrimitiveKind::U64:
+                case types::PrimitiveKind::I128:
+                case types::PrimitiveKind::U128:
+                    last_expr_type_ = "i64";
+                    last_expr_is_unsigned_ = (kind == types::PrimitiveKind::U64 ||
+                                              kind == types::PrimitiveKind::U128);
+                    return std::to_string(val);
+                default:
+                    break;
+                }
+            }
         }
+        // No checker entry reachable from the codegen env (e.g. library code
+        // checked in a separate query). Fall back to the value-magnitude rule:
+        // values within signed i32 range stay i32, larger values use i64. This
+        // preserves the historical emission width for library literals (whose
+        // surrounding i32 contexts the codegen relies on) while the checker
+        // consult above pins the L-001 default for reachable (user) code.
+        constexpr uint64_t MAX_I32 = 2147483647ULL; // 2^31 - 1
+        last_expr_type_ = (val > MAX_I32) ? "i64" : "i32";
         return std::to_string(val);
     }
     case lexer::TokenKind::FloatLiteral: {
@@ -223,15 +260,29 @@ auto LLVMIRGen::gen_ident(const parser::IdentExpr& ident) -> std::string {
             std::string reg = fresh_reg();
             emit_line("  " + reg + " = load " + var.type + ", ptr " + var.reg);
 
-            // For mut ref <primitive> parameters, the first load gets us the pointer.
-            // We need a second load to dereference and get the actual primitive value.
-            // e.g., `count: mut ref I64` → alloca holds ptr, ptr points to i64.
+            // For `ref` / `mut ref` <primitive> parameters, the first load gets us the
+            // pointer. We need a second load to dereference and get the actual primitive
+            // value. e.g., `count: mut ref I64` → alloca holds ptr, ptr points to i64.
             //   load ptr, ptr %alloca  → pointer to the i64
             //   load i64, ptr %ptr     → the actual i64 value
+            //
+            // An IMMUTABLE `ref` derefs only when the consumer opts in via
+            // `deref_ref_in_value_context_` (phase27d). Reading `n` as a binary
+            // operand (e.g. `n < 100`, `n * 2` where `n: ref I64`) must load the
+            // pointee to match the type checker's binary-operator auto-deref
+            // (check_binary/deref_ref in types/checker/expr_ops.cpp).
+            //
+            // The opt-in is required because, unlike `mut ref`, a bare `ref` local
+            // is routinely passed straight through to another `ref` parameter — e.g.
+            // PartialEq's default `ne(this, other: ref Self) = not this.eq(other)`.
+            // Those call sites want the POINTER, and the method-call argument path
+            // has no `local_is_ref` bypass (only call_user.cpp's free-function path
+            // does), so an unconditional deref there emits a bogus `inttoptr` for
+            // integers and invalid IR for floats.
             if (var.type == "ptr" && var.semantic_type && var.semantic_type->is<types::RefType>() &&
                 !suppress_mut_ref_auto_deref_) {
                 const auto& ref = var.semantic_type->as<types::RefType>();
-                if (ref.is_mut && ref.inner) {
+                if ((ref.is_mut || deref_ref_in_value_context_) && ref.inner) {
                     std::string inner_type = llvm_type_from_semantic(ref.inner);
                     // Only dereference for primitive types (i8, i16, i32, i64, float, etc.)
                     // Struct/enum refs should stay as ptr (used for GEP field access).

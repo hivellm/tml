@@ -137,6 +137,23 @@ public:
     ///         Empty if the patterns are exhaustive.
     auto check_when(const ThirWhenExpr& when, ThirType scrutinee_type) -> std::vector<std::string>;
 
+    /// Check a set of arm patterns for exhaustiveness against a scrutinee type.
+    ///
+    /// This is the pattern-only entry point used by the type-check phase
+    /// (`TypeChecker::check_when_exhaustiveness`), which builds THIR patterns
+    /// directly from the AST without materializing arm bodies. `check_when`
+    /// delegates here after collecting its arms' patterns.
+    ///
+    /// @param patterns One pattern per arm that participates in coverage.
+    ///                 Guarded arms should be omitted by the caller since a
+    ///                 guard may fail at runtime and therefore cannot be relied
+    ///                 upon to cover its constructor.
+    /// @param scrutinee_type Type of the scrutinee being matched.
+    /// @return List of human-readable descriptions of missing patterns.
+    ///         Empty if the patterns are exhaustive.
+    auto check_patterns(const std::vector<ThirPatternPtr>& patterns, ThirType scrutinee_type)
+        -> std::vector<std::string>;
+
     /// Check if a pattern row is "useful" with respect to a pattern matrix.
     ///
     /// A row is useful if there exists some value that matches the row but

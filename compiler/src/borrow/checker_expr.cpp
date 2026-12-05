@@ -32,8 +32,33 @@ TML_MODULE("compiler")
 //! ```
 
 #include "borrow/checker.hpp"
+#include "types/env.hpp"
 
 namespace tml::borrow {
+
+/// phase26g 1.2: does a method-return type CARRY an interior reference, and if
+/// so, with what borrow kind? A direct `ref T` / `mut ref T` carries it; so does
+/// any generic wrapper whose type-args transitively contain a RefType — the
+/// zero-copy accessors return `Maybe[ref V]` / `Maybe[mut ref V]`. Returns the
+/// innermost RefType's kind (Mutable for `mut ref`, Shared otherwise), or
+/// nullopt when the type carries no reference (e.g. `Maybe[I64]` — a plain
+/// optional value that must NOT manufacture a borrow).
+static auto ref_kind_in_type(const types::TypePtr& t) -> std::optional<BorrowKind> {
+    if (!t) {
+        return std::nullopt;
+    }
+    if (t->is<types::RefType>()) {
+        return t->as<types::RefType>().is_mut ? BorrowKind::Mutable : BorrowKind::Shared;
+    }
+    if (t->is<types::NamedType>()) {
+        for (const auto& ta : t->as<types::NamedType>().type_args) {
+            if (auto k = ref_kind_in_type(ta)) {
+                return k;
+            }
+        }
+    }
+    return std::nullopt;
+}
 
 /// Dispatches expression checking to the appropriate handler.
 ///
@@ -163,6 +188,9 @@ void BorrowChecker::check_binary(const parser::BinaryExpr& binary) {
             check_expr(*binary.left);
         }
         check_expr(*binary.right);
+        // phase26f 1.1: `x = y` moves the RHS identifier by value into the LHS
+        // (compound assignments like `+=` operate on Copy numerics, never moves).
+        move_if_owned_ident(*binary.right);
     } else {
         check_expr(*binary.left);
         check_expr(*binary.right);
@@ -193,6 +221,19 @@ void BorrowChecker::check_binary(const parser::BinaryExpr& binary) {
                             // (This is the initialization, not a re-assignment)
                         }
                         return; // Skip the normal mutation check
+                    }
+                    // phase26f caution (iv): a plain assignment to a variable that
+                    // was moved out RE-INITIALIZES it — ownership returns to the
+                    // place. Revive it (Owned, fully initialized, no stale move /
+                    // partial-move records) instead of erroring on assign-after-move.
+                    if (state.state == OwnershipState::Moved) {
+                        state.state = OwnershipState::Owned;
+                        state.is_initialized = true;
+                        state.move_location = std::nullopt;
+                        state.moved_projections.clear();
+                        // Still enforce mutability of the reassignment target.
+                        check_can_mutate(*place_id, loc);
+                        return;
                     }
                 }
 
@@ -292,8 +333,31 @@ void BorrowChecker::check_unary(const parser::UnaryExpr& unary) {
 /// The callee is also checked (it might be a variable holding a function).
 void BorrowChecker::check_call(const parser::CallExpr& call) {
     check_expr(*call.callee);
-    for (const auto& arg : call.args) {
-        check_expr(*arg);
+
+    // phase26f 1.1: an identifier argument passed BY VALUE is moved. Resolve the
+    // callee's signature so we honour caution (i): a `ref T` / `mut ref T`
+    // parameter takes a borrow (auto-ref of a bare identifier), NOT a move.
+    // When the callee has no resolvable free-function signature — enum-variant
+    // and other constructor-style calls (`Just(x)`, `Node(x)`) — every argument
+    // is by value, so those consume their operands.
+    std::optional<types::FuncSig> sig;
+    if (type_env_ && call.callee->is<parser::IdentExpr>()) {
+        sig = type_env_->lookup_func(call.callee->as<parser::IdentExpr>().name);
+    }
+
+    for (size_t i = 0; i < call.args.size(); ++i) {
+        check_expr(*call.args[i]);
+
+        bool by_value = true;
+        if (sig.has_value() && i < sig->params.size()) {
+            const auto& param = sig->params[i];
+            if (param && param->is<types::RefType>()) {
+                by_value = false; // borrow, not move (auto-ref)
+            }
+        }
+        if (by_value) {
+            move_if_owned_ident(*call.args[i]);
+        }
     }
 }
 
@@ -325,6 +389,140 @@ void BorrowChecker::check_method_call(const parser::MethodCallExpr& call) {
         check_expr(*arg);
     }
     end_two_phase_borrow();
+
+    // phase26e 1.2: interior-reference lifetime binding (borrow-checker side of
+    // the zero-copy accessors). Narrow method resolution — under-borrow is the
+    // safe direction, so we act ONLY on a CONFIDENTLY resolved method and do
+    // nothing otherwise (an unresolved method must never manufacture a borrow, or
+    // legit code gets false B-errors).
+    pending_ref_return_.reset();
+    if (type_env_) {
+        auto recv_place = extract_place(*call.receiver);
+        // The receiver's static type: prefer the type recorded by the type
+        // checker on the expression node; fall back to the borrow env's place
+        // type (set from the binding's annotation) for a plain place receiver,
+        // which is the common `var c: List[T]` shape where the node type is not
+        // separately recorded.
+        types::TypePtr recv_type = type_env_->get_expr_type(call.receiver.get());
+        if (!recv_type && recv_place && recv_place->projections.empty()) {
+            recv_type = env_.get_state(recv_place->base).type;
+        }
+        if (recv_type && recv_type->is<types::RefType>()) {
+            recv_type = recv_type->as<types::RefType>().inner;
+        }
+        if (recv_type && recv_type->is<types::NamedType>()) {
+            const std::string& base = recv_type->as<types::NamedType>().name;
+            auto sig = type_env_->lookup_func(base + "::" + call.method);
+            if (sig && recv_place) {
+                // The return carries an interior ref when it is a `ref T` OR a
+                // generic wrapper carrying one (`Maybe[ref V]` from get_ref/get_mut
+                // on HashMap/BTreeMap). The borrow kind is the innermost ref's.
+                auto ret_ref_kind = ref_kind_in_type(sig->return_type);
+                bool ret_is_ref = ret_ref_kind.has_value();
+                bool recv_is_mut_this = !sig->params.empty() && sig->params[0] &&
+                                        sig->params[0]->is<types::RefType>() &&
+                                        sig->params[0]->as<types::RefType>().is_mut;
+
+                if (ret_is_ref) {
+                    // An interior reference borrows the receiver (Shared for `ref T`,
+                    // Mutable for `mut ref T`). Conflict detection is deliberately
+                    // narrow: we only flag against a LIVE interior-ref borrow that
+                    // THIS wiring itself created (its `ref_place` is the bound ref
+                    // variable, i.e. non-zero). Transient `ref`-argument borrows
+                    // (created by check_unary with ref_place == 0) and other
+                    // machinery are intentionally excluded — the pre-existing NLL
+                    // does not release those precisely, so counting them would
+                    // produce false positives on long-legal code (e.g.
+                    // `f(ref x); x.mutate()`). Two `mut ref`s, or a `mut ref` while
+                    // a shared interior ref is live, conflict (B009); two shared
+                    // interior refs coexist. We then record the borrow so check_let
+                    // (or check_when / check_let_else for a `Maybe[ref V]` result
+                    // bound through a `Just(r)` pattern) binds it to the ref's place
+                    // (NLL extends it to the ref's last use).
+                    BorrowKind kind = *ret_ref_kind;
+                    const auto& st = env_.get_state(recv_place->base);
+                    for (const auto& b : st.active_borrows) {
+                        if (b.end || b.ref_place == 0) {
+                            continue; // released, or not one of our interior refs
+                        }
+                        bool conflicts = (kind == BorrowKind::Mutable) ||
+                                         (b.kind == BorrowKind::Mutable);
+                        if (!conflicts) {
+                            continue; // two shared interior refs coexist
+                        }
+                        auto loc = current_location(call.span);
+                        if (kind == BorrowKind::Mutable && b.kind == BorrowKind::Mutable) {
+                            errors_.push_back(
+                                BorrowError::double_mut_borrow(st.name, loc.span, b.start.span));
+                        } else if (kind == BorrowKind::Mutable) {
+                            errors_.push_back(BorrowError::mut_borrow_while_immut(
+                                st.name, loc.span, b.start.span));
+                        } else {
+                            errors_.push_back(BorrowError::immut_borrow_while_mut(
+                                st.name, loc.span, b.start.span));
+                        }
+                        break;
+                    }
+                    pending_ref_return_ = PendingRefReturn{recv_place->base, *recv_place, kind};
+                } else if (recv_is_mut_this) {
+                    // phase26g 1.4: a `mut this` mutator that returns no ref
+                    // (push/pop/insert/remove/clear/...) takes a TRANSIENT
+                    // unique borrow of the receiver for the duration of the
+                    // call. That conflicts with any LIVE interior-ref borrow
+                    // this wiring created (a `get_ref`/`get_mut` result still
+                    // live under NLL) — this is the get_ref-then-push
+                    // invalidation. Same narrow scope as the ret_is_ref branch:
+                    // we only consider borrows with `ref_place != 0` (interior
+                    // refs) that are not yet released, so normal `l.push(1);
+                    // l.push(2)` with no live interior ref is unaffected. The
+                    // borrow is transient (nothing is returned to bind), so we
+                    // set no pending_ref_return_.
+                    const auto& st = env_.get_state(recv_place->base);
+                    for (const auto& b : st.active_borrows) {
+                        if (b.end || b.ref_place == 0) {
+                            continue; // released, or not one of our interior refs
+                        }
+                        auto loc = current_location(call.span);
+                        if (b.kind == BorrowKind::Mutable) {
+                            errors_.push_back(BorrowError::double_mut_borrow(
+                                st.name, loc.span, b.start.span));
+                        } else {
+                            errors_.push_back(BorrowError::mut_borrow_while_immut(
+                                st.name, loc.span, b.start.span));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // phase26f 1.2b: the receiver is a borrow (two-phase), never a move.
+    //
+    // Method arguments would move their by-value identifier operands, but the
+    // borrow checker has NO method resolution — it cannot see whether a given
+    // method parameter is declared `ref T` (auto-ref, a borrow) or by value.
+    // Recording every bare identifier as a move (the 1.1 behaviour) therefore
+    // OVER-COUNTS `moved_out` for any `ref` method parameter.
+    //
+    // Safety asymmetry that dictates the choice (see item 1.3):
+    //   - OVER-move  ⇒ a value borrowed into a method has its drop suppressed
+    //                  ⇒ LEAK.
+    //   - UNDER-move ⇒ moved_out simply misses a genuine by-value method move;
+    //                  the syntactic `consumed_vars_` set still drives drop
+    //                  suppression until Step 1.3 swaps it, so this is exactly
+    //                  today's status quo — safe.
+    // A full fix (thread each resolved method signature from the type checker
+    // into a MethodCallExpr side table, mirroring the v0.3.60 IdentPattern type
+    // recording) is deferred: `check_method_call` in the type checker has many
+    // resolution branches (named/generic/builtin/module-cache) and a partial
+    // recording would silently leave the unrecorded ones over-counting. Until
+    // that lands, method-arg param-kind is treated as UNKNOWN and we do NOT set
+    // `moved_out` for it — the safe (under-move) direction. Explicit `ref x` /
+    // `mut ref x` arguments are UnaryExpr and were never moves regardless.
+    //
+    // NOTE: this makes `moved_out` reliable (no false moves) — the prerequisite
+    // for driving drop suppression from it in item 1.3.
 }
 
 /// Checks field access for partial move violations.
@@ -416,26 +614,39 @@ void BorrowChecker::check_if(const parser::IfExpr& if_expr) {
 
     // Save initialization state before entering branches
     auto pre_branch_state = env_.save_init_state();
+    // Snapshot ownership too (phase26f 1.5): moves mutate state.state in place and
+    // it is otherwise monotonic across branches, so per-branch measurement needs
+    // an explicit save/restore.
+    auto pre_own = env_.save_ownership_state();
 
     // Check then branch
     check_expr(*if_expr.then_branch);
     auto then_state = env_.save_init_state();
+    auto then_own = env_.save_ownership_state();
 
     if (if_expr.else_branch) {
         // Restore to pre-branch state before checking else
         env_.restore_init_state(pre_branch_state);
+        env_.restore_ownership_state(pre_own);
 
         // Check else branch
         check_expr(**if_expr.else_branch);
         auto else_state = env_.save_init_state();
+        auto else_own = env_.save_ownership_state();
 
         // Merge: variable is initialized only if initialized in BOTH branches
         auto merged = BorrowEnv::merge_init_states(then_state, else_state);
         env_.apply_init_state(merged);
+        // Merge ownership: moved in both arms → static Moved; moved in one arm →
+        // conditionally_moved (runtime drop flag).
+        env_.merge_ownership_branches(pre_own, {then_own, else_own});
     } else {
         // No else branch: variable is initialized only if it was initialized
         // BEFORE the if (because the then branch might not execute)
         env_.apply_init_state(pre_branch_state);
+        // Implicit not-taken path = pre_own (no moves). Any move in the then
+        // branch is therefore conditional.
+        env_.merge_ownership_branches(pre_own, {then_own, pre_own});
     }
 }
 
@@ -466,18 +677,60 @@ void BorrowChecker::check_if(const parser::IfExpr& if_expr) {
 /// }
 /// let x = result   // OK: result initialized in all arms
 /// ```
+void BorrowChecker::bind_interior_ref_payload(const parser::Pattern& pattern,
+                                              const PendingRefReturn& pending) {
+    // Confident shape only: `Variant(ident)` with a SINGLE identifier payload
+    // (e.g. `Just(r)`). Anything else (multi-field payloads, nested patterns,
+    // no payload) is left unbound here — under-borrow is the safe direction.
+    if (!pattern.is<parser::EnumPattern>()) {
+        return;
+    }
+    const auto& ep = pattern.as<parser::EnumPattern>();
+    if (!ep.payload || ep.payload->size() != 1) {
+        return;
+    }
+    const auto& sub = (*ep.payload)[0];
+    if (!sub || !sub->is<parser::IdentPattern>()) {
+        return;
+    }
+    const auto& ident = sub->as<parser::IdentPattern>();
+    auto loc = current_location(pattern.span);
+    env_.define(ident.name, nullptr, ident.is_mut, loc);
+    auto rplace = env_.lookup(ident.name);
+    if (rplace) {
+        create_borrow_with_projection(pending.place, pending.full_place, pending.kind, loc,
+                                      *rplace);
+    }
+}
+
 void BorrowChecker::check_when(const parser::WhenExpr& when) {
     check_expr(*when.scrutinee);
 
+    // phase26g 1.2: if the scrutinee is DIRECTLY a method call returning an
+    // interior reference (`ref T`, or `Maybe[ref V]` from get_ref/get_mut over a
+    // place receiver), capture the receiver borrow it recorded. A `Just(r)` arm
+    // then binds that borrow to the payload `r`, so a mutation of the receiver
+    // WITHIN the arm while `r` is still live is a B009 conflict. Confident shape
+    // only (direct method-call scrutinee); under-borrow stays the safe direction.
+    std::optional<PendingRefReturn> when_ref;
+    if (when.scrutinee->is<parser::MethodCallExpr>() && pending_ref_return_) {
+        when_ref = pending_ref_return_;
+    }
+    pending_ref_return_.reset();
+
     // Save state before any arms
     auto pre_when_state = env_.save_init_state();
+    auto pre_when_own = env_.save_ownership_state();
 
     // Track merged state across all arms
     std::optional<BorrowEnv::InitState> merged_state;
+    // Per-arm ownership snapshots for the drop-flag merge (phase26f 1.5).
+    std::vector<BorrowEnv::OwnershipSnapshot> arm_owns;
 
     for (const auto& arm : when.arms) {
         // Restore to pre-when state before checking each arm
         env_.restore_init_state(pre_when_state);
+        env_.restore_ownership_state(pre_when_own);
 
         // Each arm creates a new scope for pattern bindings
         env_.push_scope();
@@ -488,6 +741,11 @@ void BorrowChecker::check_when(const parser::WhenExpr& when) {
             const auto& ident = arm.pattern->template as<parser::IdentPattern>();
             auto loc = current_location(arm.pattern->span);
             env_.define(ident.name, nullptr, ident.is_mut, loc);
+        } else if (when_ref) {
+            // phase26g 1.2: an interior-ref scrutinee matched by `Just(r)` — bind
+            // the single payload identifier and tie the captured receiver borrow
+            // to it. NLL extends the borrow to `r`'s last use within this arm.
+            bind_interior_ref_payload(*arm.pattern, *when_ref);
         }
 
         // Check guard if present
@@ -508,11 +766,20 @@ void BorrowChecker::check_when(const parser::WhenExpr& when) {
         } else {
             merged_state = BorrowEnv::merge_init_states(*merged_state, arm_state);
         }
+        arm_owns.push_back(env_.save_ownership_state());
     }
 
     // Apply merged state (initialized only if initialized in ALL arms)
     if (merged_state) {
         env_.apply_init_state(*merged_state);
+    }
+    // Merge ownership across arms: moved in ALL arms → static Moved; moved in
+    // SOME arms → conditionally_moved (runtime drop flag). If the when is not
+    // exhaustive the checker reports elsewhere; for drops a non-exhaustive when
+    // still yields a sound flag (the implicit fall-through path is a not-moved
+    // path, captured because a scrutinee move would be recorded in pre_when_own).
+    if (!arm_owns.empty()) {
+        env_.merge_ownership_branches(pre_when_own, arm_owns);
     }
 }
 
@@ -528,11 +795,14 @@ void BorrowChecker::check_when(const parser::WhenExpr& when) {
 void BorrowChecker::check_loop(const parser::LoopExpr& loop) {
     // Save pre-loop state
     auto pre_loop_state = env_.save_init_state();
+    auto pre_loop_own = env_.save_ownership_state();
 
     loop_depth_++;
     env_.push_scope();
 
     check_expr(*loop.body);
+
+    auto body_own = env_.save_ownership_state();
 
     drop_scope_places();
     env_.pop_scope();
@@ -540,6 +810,11 @@ void BorrowChecker::check_loop(const parser::LoopExpr& loop) {
 
     // Restore pre-loop initialization state (conservative: loop might not execute)
     env_.apply_init_state(pre_loop_state);
+    // A move inside a loop body is conditional: the body may execute zero times
+    // (the not-taken path = pre state). Model as two branches {body, pre}
+    // (phase26f 1.5) so any outer binding moved in the body becomes
+    // conditionally_moved — a runtime drop flag guards its scope-exit drop.
+    env_.merge_ownership_branches(pre_loop_own, {body_own, pre_loop_own});
 }
 
 /// Checks a for expression with dataflow analysis.
@@ -567,6 +842,7 @@ void BorrowChecker::check_for(const parser::ForExpr& for_expr) {
 
     // Save pre-loop state
     auto pre_loop_state = env_.save_init_state();
+    auto pre_loop_own = env_.save_ownership_state();
 
     loop_depth_++;
     env_.push_scope();
@@ -580,12 +856,17 @@ void BorrowChecker::check_for(const parser::ForExpr& for_expr) {
 
     check_expr(*for_expr.body);
 
+    auto body_own = env_.save_ownership_state();
+
     drop_scope_places();
     env_.pop_scope();
     loop_depth_--;
 
     // Restore pre-loop initialization state (conservative: loop might not execute)
     env_.apply_init_state(pre_loop_state);
+    // Body may execute zero times → a move of an outer binding in the body is
+    // conditional (phase26f 1.5); guard its drop with a runtime flag.
+    env_.merge_ownership_branches(pre_loop_own, {body_own, pre_loop_own});
 }
 
 /// Checks a return expression for dangling references.
@@ -604,6 +885,8 @@ void BorrowChecker::check_for(const parser::ForExpr& for_expr) {
 void BorrowChecker::check_return(const parser::ReturnExpr& ret) {
     if (ret.value) {
         check_expr(**ret.value);
+        // phase26f 1.1: returning a local by value moves it out of the function.
+        move_if_owned_ident(**ret.value);
     }
 
     // NLL: Check for dangling references
@@ -663,12 +946,20 @@ void BorrowChecker::check_array(const parser::ArrayExpr& array) {
 /// // p1.y is moved to p2.y (if not Copy)
 /// ```
 void BorrowChecker::check_struct_expr(const parser::StructExpr& struct_expr) {
+    // phase26f 1.1: struct field initializers take their values BY VALUE, so an
+    // identifier field value is moved into the new struct (`Row { payload: x }`).
     for (const auto& [name, value] : struct_expr.fields) {
+        (void)name;
         check_expr(*value);
+        move_if_owned_ident(*value);
     }
 
+    // `..base` struct-update consumes the base for every field it supplies.
+    // Record it as a full move of the base identifier (over-approximation of the
+    // partial move Rust would track; acceptable for fact/blast-radius purposes).
     if (struct_expr.base) {
         check_expr(**struct_expr.base);
+        move_if_owned_ident(**struct_expr.base);
     }
 }
 
@@ -997,8 +1288,8 @@ void BorrowChecker::validate_captures(const std::vector<CaptureInfo>& captures,
     for (const auto& capture : captures) {
         const auto& state = env_.get_state(capture.place_id);
 
-        // B014: Cannot capture a moved value
-        if (state.state == OwnershipState::Moved) {
+        // B014: Cannot capture a moved value (phase26f: strict policy only)
+        if (strict_moves_ && state.state == OwnershipState::Moved) {
             SourceSpan move_span = state.move_location ? state.move_location->span : closure.span;
             errors_.push_back(
                 BorrowError::closure_captures_moved(capture.name, capture.capture_span, move_span));

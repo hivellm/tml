@@ -303,6 +303,33 @@ Integer atomics additionally support:
 | `fetch_max(val, ordering) -> T` | Maximum |
 | `fetch_min(val, ordering) -> T` | Minimum |
 
+### 6.2 Implementation
+
+Every atomic operation lowers to a real LLVM atomic instruction — there are no
+plain (non-atomic) reads/writes behind the API, and the `Ordering` argument is
+honored end-to-end:
+
+| Operation | LLVM instruction |
+|-----------|------------------|
+| `load` | `load atomic` |
+| `store` | `store atomic` |
+| `swap` | `atomicrmw xchg` |
+| `fetch_add` / `fetch_sub` | `atomicrmw add` / `sub` |
+| `fetch_and` / `fetch_or` / `fetch_xor` | `atomicrmw and` / `or` / `xor` |
+| `fetch_max` / `fetch_min` (signed) | `atomicrmw max` / `min` |
+| `fetch_max` / `fetch_min` (unsigned) | `atomicrmw umax` / `umin` |
+| `compare_exchange` | `cmpxchg` |
+
+The `Ordering` enum maps to LLVM memory orderings as `Relaxed → monotonic`,
+`Acquire → acquire`, `Release → release`, `AcqRel → acq_rel`,
+`SeqCst → seq_cst`. Because a wrapper method receives its ordering as a runtime
+parameter, codegen selects the ordering with a runtime switch over the
+discriminant; when the caller passes a constant ordering the switch folds to a
+single instruction after inlining. Orderings invalid for an operation (e.g.
+`Release` on a `load`) are clamped to `seq_cst`. `AtomicBool` operates on `i8`
+storage (LLVM forbids `i1` atomics); its `fetch_nand` uses a compare-exchange
+loop since a bitwise `nand` would corrupt the boolean byte.
+
 ## 7. Send and Sync Behaviors
 
 TML uses two marker behaviors for thread safety:
@@ -527,6 +554,18 @@ when weak.upgrade() {
     Nothing => print("Data was dropped")
 }
 ```
+
+### 11.2 One Atomic Foundation
+
+Both atomic reference-counted pointers — `std::sync::Arc[T]` and the lower-level
+`core::alloc::sync::Sync[T]` — build their strong/weak counts on the single
+atomic foundation described in [§6.2](#62-implementation): real inline LLVM
+atomic instructions (`atomicrmw add`/`sub`, `load atomic`, `cmpxchg`). Neither
+relies on non-atomic field mutation, and `Sync[T]` no longer routes its counter
+updates through out-of-line C FFI (`Interlocked*`) — the refcount RMWs are
+emitted inline. Cross-thread `clone`/`drop` is therefore data-race free by
+construction: N threads churning one shared handle return the strong count to
+its exact original value.
 
 ## 12. Best Practices
 

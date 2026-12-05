@@ -518,6 +518,13 @@ print(s)   // OK
 print(s2)  // OK
 ```
 
+**Enforcement.** Move semantics are enforced by default (phase0a): use-after-move,
+double-consume, borrow-after-move and assign-after-move are hard B-class compile
+errors, checked during `build`/`run`. Setting `TML_STRICT_MOVES=0` is a
+**deprecated** escape hatch, kept for one release, that suppresses the
+move-derived diagnostics — the resulting program falls back to the old behavior
+(internal codegen errors or unsound drops at runtime). Do not rely on it.
+
 ### 11.2 Dangling Reference
 
 ```tml

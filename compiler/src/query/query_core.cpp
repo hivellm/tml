@@ -320,6 +320,62 @@ std::any provide_parse_module(QueryContext& ctx, const QueryKey& key) {
         }
     }
 
+    // F-027: validated `<source>.ast.bin` sidecar fast-path.
+    // A sibling AST-binary cache (produced by the TML frontend) can skip
+    // lex+parse, but ONLY when it is at least as new as the source file — so an
+    // edited source is never silently overridden by a stale cached AST. The
+    // `.ast.bin` format is written by the frozen TML frontend
+    // (lib/std/src/serial/ast.tml) and embeds no source hash, so freshness is
+    // validated by mtime. The ReadSource dependency is recorded either way
+    // (via ctx.read_source) so red-green invalidation stays correct, and the
+    // result flows through the query cache instead of being re-deserialized on
+    // every call (the old QueryContext::parse_module short-circuit did both
+    // wrong). A corrupt/incompatible sidecar falls through to a real parse
+    // rather than breaking a valid compile.
+    {
+        const std::string cache_path = pk.file_path + ".ast.bin";
+        std::error_code ec_exist;
+        if (fs::exists(cache_path, ec_exist) && !ec_exist) {
+            auto src = ctx.read_source(pk.file_path); // records ReadSource dep + fingerprint
+            std::error_code ec_src, ec_bin;
+            auto src_mtime = fs::last_write_time(pk.file_path, ec_src);
+            auto bin_mtime = fs::last_write_time(cache_path, ec_bin);
+            const bool fresh = src.success && !ec_src && !ec_bin && src_mtime <= bin_mtime;
+            if (fresh) {
+                try {
+                    std::ifstream in(cache_path, std::ios::binary);
+                    if (in) {
+                        in.seekg(0, std::ios::end);
+                        const auto sz = static_cast<std::streamsize>(in.tellg());
+                        in.seekg(0, std::ios::beg);
+                        std::vector<uint8_t> bytes(static_cast<size_t>(sz));
+                        if (sz > 0) {
+                            in.read(reinterpret_cast<char*>(bytes.data()), sz);
+                        }
+                        // read_ast injects file_path into every SourceLocation::file
+                        // (a string_view); keep a stable copy alive for the module.
+                        auto path_storage = std::make_shared<std::string>(pk.file_path);
+                        parser::Module mod = serial::read_ast(bytes, *path_storage);
+                        result.module = std::shared_ptr<parser::Module>(
+                            new parser::Module(std::move(mod)),
+                            [path_storage](parser::Module* p) mutable {
+                                delete p;
+                                path_storage.reset();
+                            });
+                        result.success = true;
+                        return result;
+                    }
+                } catch (const std::exception& e) {
+                    TML_LOG_WARN("query", "ignoring unreadable .ast.bin sidecar for "
+                                              << pk.file_path << ": " << e.what());
+                }
+            } else if (src.success) {
+                TML_LOG_DEBUG("query", "stale .ast.bin sidecar ignored (source newer): "
+                                           << pk.file_path);
+            }
+        }
+    }
+
     // Force tokenization
     auto tok = ctx.tokenize(pk.file_path);
     if (!tok.success) {
@@ -487,6 +543,11 @@ std::any provide_borrowcheck_module(QueryContext& ctx, const QueryKey& key) {
     } else {
         borrow::BorrowChecker borrow_checker(*tc.env);
         borrow_result = borrow_checker.check_module(*parsed.module);
+        // Export per-binding ownership facts BEFORE the stack-local checker is
+        // destroyed (phase26b Step 2.1). These flow to the AST codegen via the
+        // cached BorrowcheckResult (the codegen_unit -> borrowcheck query edge
+        // already exists) and become the basis for fact-based drop suppression.
+        result.ownership = borrow_checker.ownership_facts();
     }
 
     if (std::holds_alternative<std::vector<borrow::BorrowError>>(borrow_result)) {
@@ -591,10 +652,12 @@ std::any provide_mir_build(QueryContext& ctx, const QueryKey& key) {
         return result;
     }
 
-    // Report THIR diagnostics (exhaustiveness warnings, etc.)
-    for (const auto& diag : thir.diagnostics) {
-        TML_LOG_WARN("thir", diag);
-    }
+    // phase0d: pattern exhaustiveness is now enforced at the type-check phase
+    // (TypeChecker::check_when_exhaustiveness, error T087), which is the single
+    // deny-by-default enforcement point reached on every path. The THIR engine
+    // still computes `is_exhaustive` for its own bookkeeping, but its
+    // diagnostics are no longer re-surfaced here as spanless log lines — that
+    // would be a duplicate, weaker voice for the same finding.
 
     // Dump THIR summary
     if (!pipeline_dir.empty() && thir.thir_module) {
@@ -881,6 +944,21 @@ std::any provide_codegen_unit(QueryContext& ctx, const QueryKey& key) {
                 has_local_generics = true;
                 break;
             }
+            // phase0a (L-021): the MIR path has no move tracking — a droppable
+            // local double-drops on `let b = a`, drops a returned local before
+            // the caller reads it, and double-drops struct-captured values
+            // (BuildContext::mark_moved has zero call sites). Route any module
+            // that implements Drop to the AST path, where borrow ownership
+            // facts suppress moved-from drops. Remove when MIR gets a real
+            // DropInst + move facts (ADR-009 step 4 / phases 30-33).
+            if (impl.trait_type && impl.trait_type->is<parser::NamedType>()) {
+                const auto& trait_named = impl.trait_type->as<parser::NamedType>();
+                if (!trait_named.path.segments.empty() &&
+                    trait_named.path.segments.back() == "Drop") {
+                    has_local_generics = true;
+                    break;
+                }
+            }
             if (impl.self_type && impl.self_type->is<parser::NamedType>()) {
                 const auto& named = impl.self_type->as<parser::NamedType>();
                 if (named.generics.has_value() && !named.generics->args.empty()) {
@@ -947,8 +1025,12 @@ std::any provide_codegen_unit(QueryContext& ctx, const QueryKey& key) {
         // or tml_test_N entry for v3 test suites.
         codegen_opts.generate_exe_main = ctx.options().generate_exe_main;
         if (!ctx.options().generate_exe_main && ctx.options().test_entry_index >= 0) {
+            // F-023: name the entry from a FILE-STABLE id (not the suite
+            // position) so the emitted IR is identical regardless of where this
+            // file sits in the suite. The dispatcher computes the same id from
+            // the same file_path and declares/calls this symbol.
             codegen_opts.test_entry_name =
-                "tml_test_" + std::to_string(ctx.options().test_entry_index);
+                "tml_test_" + std::to_string(stable_test_symbol_id(ck.file_path));
         } else if (!ctx.options().generate_exe_main) {
             codegen_opts.test_entry_name = "tml_test_entry";
         }
@@ -1013,7 +1095,12 @@ std::any provide_codegen_unit(QueryContext& ctx, const QueryKey& key) {
         // v3 test system: generate tml_test_N entry instead of main
         if (!ctx.options().generate_exe_main) {
             llvm_gen_options.generate_dll_entry = true;
-            llvm_gen_options.suite_test_index = ctx.options().test_entry_index;
+            // F-023: the `s{id}_` internal-symbol prefix and the `tml_test_<id>`
+            // entry use a FILE-STABLE id (not the suite position), so the module
+            // body is position-independent and its CodegenUnit cache entry stays
+            // GREEN across suite membership changes.
+            llvm_gen_options.suite_test_index =
+                static_cast<int>(stable_test_symbol_id(ck.file_path));
             // Force internal linkage when compiling as part of a suite.
             // Multiple test files in the same suite each emit library function
             // definitions; internal linkage prevents duplicate symbol errors
@@ -1028,6 +1115,9 @@ std::any provide_codegen_unit(QueryContext& ctx, const QueryKey& key) {
         }
 
         codegen::LLVMIRGen llvm_gen(*tc.env, llvm_gen_options);
+        // Install borrow-checker ownership facts (phase26b Step 2.2). Facts come
+        // from the cached BorrowcheckResult forced at the top of this provider.
+        llvm_gen.set_ownership_facts(bc.ownership);
         auto gen_result = llvm_gen.generate(*parsed.module);
 
         if (std::holds_alternative<std::vector<codegen::LLVMGenError>>(gen_result)) {

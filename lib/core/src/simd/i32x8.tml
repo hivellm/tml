@@ -15,6 +15,9 @@ pub type I32x8 {
     e4: I32, e5: I32, e6: I32, e7: I32
 }
 
+// phase0a: SIMD vectors are POD Copy value types (Rust-faithful).
+impl Copy for I32x8 {}
+
 impl I32x8 {
     /// Construct from eight lane values.
     pub func new(e0: I32, e1: I32, e2: I32, e3: I32, e4: I32, e5: I32, e6: I32, e7: I32) -> I32x8 {

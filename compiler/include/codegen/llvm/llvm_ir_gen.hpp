@@ -269,6 +269,15 @@ struct CodegenLibraryState {
     // Generated function names (to avoid duplicates)
     std::unordered_set<std::string> generated_functions;
 
+    // Generic impl-method dedup sets (phase43a: previously only generated_functions
+    // was captured, leaving these two empty in each restored worker → the emission
+    // guard generated_impl_methods_output_.count(...) was blind to what the cached
+    // library already instantiated → I32::duplicate redefinition). Capture BOTH the
+    // REQUEST-dedup set and the EMISSION-dedup set so restored workers share the
+    // library's full generic-instance keyspace.
+    std::unordered_set<std::string> generated_impl_methods;        ///< REQUEST dedup
+    std::unordered_set<std::string> generated_impl_methods_output; ///< EMISSION dedup
+
     // String literals collected during library codegen (name -> value)
     std::vector<std::pair<std::string, std::string>> string_literals;
 
@@ -314,6 +323,40 @@ struct CodegenLibraryState {
     // Used to detect when a test imports a module not covered by the cached state.
     std::unordered_set<std::string> processed_module_paths;
 
+    // ---- Deferred (lazy) library bodies — phase43a Option B ----------------
+    // The bootstrap pass emits ZERO function bodies; instead every library
+    // method/function is deferred into LLVMIRGen::pending_library_{methods,funcs}_.
+    // Capturing those maps here lets a restored worker run the SAME
+    // reference-driven emission (`emit_referenced_library_definitions()`) that
+    // the normal non-cached path runs, so only bodies the worker actually
+    // references are ever compiled.
+    //
+    // MEMORY SAFETY: the AST pointers below are only valid across LLVMIRGen
+    // instances when the owning module lives in the process-wide GlobalASTCache.
+    // Modules that fail GlobalASTCache::should_cache() are parsed into the
+    // generator-local `imported_module_asts_` deque, which dies with the
+    // bootstrap generator — capturing those would leave workers holding
+    // dangling pointers. capture_library_state() therefore SKIPS such entries;
+    // they simply fall back to normal per-file emission in the worker.
+    struct PendingLibraryMethodData {
+        std::string type_name;
+        const parser::FuncDecl* method = nullptr;
+        std::string module_prefix;
+        std::string module_name;
+        std::string submodule_name;
+    };
+    /// Key: LLVM function name (e.g., "@tml_RawSocket_close")
+    std::unordered_map<std::string, PendingLibraryMethodData> pending_library_methods;
+
+    struct PendingLibraryFuncData {
+        const parser::FuncDecl* func = nullptr;
+        std::string module_prefix;
+        std::string module_name;
+        std::string submodule_name;
+    };
+    /// Key: LLVM function name (e.g., "@tml_core_str_trim")
+    std::unordered_map<std::string, PendingLibraryFuncData> pending_library_funcs;
+
     bool valid = false; ///< True if state has been captured
 };
 
@@ -331,6 +374,23 @@ struct LLVMGenOptions {
     bool library_decls_only = false;     ///< Only emit declarations for library functions.
     bool library_ir_only = false;        ///< Generate ONLY library IR (no user code).
     bool lazy_library_defs = false;      ///< Defer library definitions, emit only when referenced.
+
+    /// Skip user code generation but KEEP lazy deferral active (phase43a Option B).
+    ///
+    /// `library_ir_only` historically conflated two independent meanings:
+    ///   (1) "do not generate user code", and
+    ///   (2) "disable lazy deferral, emit every library body eagerly".
+    /// Meaning (2) made the stdlib bootstrap compile ~5000 library bodies that
+    /// nothing had ever exercised, surfacing codegen defects in never-compiled
+    /// code — and it ran them with `in_library_body_ == false`, enabling Phase 4b
+    /// Str-temp auto-free inside library bodies (a use-after-free hazard).
+    ///
+    /// This flag provides meaning (1) ALONE: user code is skipped, but the
+    /// deferral guards in gen_impl_method/gen_func_decl stay active, so the
+    /// bootstrap emits ZERO bodies and instead fills
+    /// pending_library_{methods,funcs}_ for capture into CodegenLibraryState.
+    /// Callers that want the legacy eager behaviour keep using `library_ir_only`.
+    bool library_skip_user_code = false;
     int debug_level = 2;                 ///< Debug level: 1=minimal, 2=standard, 3=full.
     int suite_test_index = -1;           ///< Suite test index (-1 = tml_test_entry).
     int suite_total_tests = -1;          ///< Total tests in suite (for coverage aggregation).
@@ -369,6 +429,15 @@ public:
     auto get_link_libs() const -> const std::set<std::string>& {
         return extern_link_libs_;
     }
+
+    /// Installs the borrow checker's per-binding ownership facts, keyed by
+    /// definition `SourceSpan`, for fact-based drop decisions (phase26b Step 2).
+    ///
+    /// Must be called before `generate()`. The facts are looked up by each
+    /// `DropInfo::def_span` at scope-exit drop emission. In Step 2 this only
+    /// drives a debug-only join proof (gated by `TML_DROP_FACTS_DEBUG`); the
+    /// actual drop decision still uses `consumed_vars_` until Step 2.4.
+    void set_ownership_facts(const std::vector<PlaceOwnershipFact>& facts);
 
 private:
     const types::TypeEnv& env_;
@@ -485,6 +554,11 @@ private:
     std::string last_expr_type_ = "i32";
     bool last_expr_is_unsigned_ = false;          // Track if last expression was unsigned type
     bool suppress_mut_ref_auto_deref_ = false;    // Suppress auto-deref in gen_ident for mut ref
+    // Opt-in: also auto-deref IMMUTABLE `ref` primitives in gen_ident. Set only
+    // around direct-identifier binary operands (gen_binary_ops), which read
+    // through the reference in value context — mirrors the type checker's
+    // deref_ref in check_binary (types/checker/expr_ops.cpp). phase27d.
+    bool deref_ref_in_value_context_ = false;
     types::TypePtr last_semantic_type_ = nullptr; // Semantic type for deref assignments
 
     // Expected type context for enum constructors (used in gen_call_expr)
@@ -533,6 +607,9 @@ public:
         bool is_heap_str = false;       ///< True if this is a heap-allocated Str needing free().
         bool needs_field_drops = false; ///< True if type needs recursive field-level drops.
         bool needs_enum_drop = false;   ///< True if this is an enum with droppable variant fields.
+        SourceSpan def_span{}; ///< Binding definition span — join key into ownership facts.
+        bool has_drop_flag = false; ///< True if this binding is conditionally moved (phase26f 1.5).
+        std::string flag_reg;       ///< LLVM `ptr` to the i1 drop flag (when has_drop_flag).
     };
 
 private:
@@ -546,6 +623,20 @@ private:
     // These should not be dropped when going out of scope
     std::unordered_set<std::string> consumed_vars_;
 
+    // Borrow-checker ownership facts, keyed by the binding's definition span
+    // (phase26b Step 2). Populated via set_ownership_facts() before generate().
+    // The key packs the def-span's byte offsets, which uniquely identify a
+    // binding within the single file of a codegen unit.
+    std::unordered_map<uint64_t, PlaceOwnershipFact> ownership_by_span_;
+
+    // Packs a definition SourceSpan into the ownership_by_span_ lookup key.
+    // Uses start+end byte offsets (file-relative, deterministic across the
+    // borrow-check and codegen passes since both read the same parsed module).
+    static uint64_t span_join_key(const SourceSpan& span) {
+        return (static_cast<uint64_t>(span.start.offset) << 32) |
+               static_cast<uint64_t>(span.end.offset);
+    }
+
     // Mark a variable as consumed (moved)
     void mark_var_consumed(const std::string& var_name);
 
@@ -555,15 +646,67 @@ private:
     // Check if any field of this variable has been consumed (partial move)
     [[nodiscard]] bool has_consumed_fields(const std::string& var_name) const;
 
+    // Fact-driven drop suppression (phase26f 1.3): a binding's scope-exit drop
+    // is suppressed when EITHER the syntactic `consumed_vars_` set OR the borrow
+    // checker's live move fact (`ownership_by_span_[def_span].moved_out`) reports
+    // it moved. The UNION is required because `moved_out` UNDER-reports: the
+    // method-arg safe-fallback (phase26f 1.2b) means by-value method args are
+    // tracked only syntactically. The fact ADDS precise ident moves the syntactic
+    // sites miss — notably plain `let b = a` let-init, which was double-dropped.
+    // Bindings with a runtime drop flag (phase26f 1.5, conditionally moved) are
+    // NEVER statically suppressed here — their drop is guarded at runtime instead.
+    [[nodiscard]] bool drop_suppressed_by_move(const DropInfo& info) const;
+
+    // Drop-flag elaboration (phase26f 1.5). Maps a conditionally-moved binding's
+    // source name to the `ptr` of its i1 drop flag. Populated in register_for_drop
+    // when the ownership fact reports `conditionally_moved`. At each runtime move
+    // site the flag is stored `false`; at scope exit the drop is guarded by it.
+    std::unordered_map<std::string, std::string> drop_flag_by_name_;
+
+    // Emits `store i1 false` to a binding's drop flag if it has one — called at
+    // every runtime move site (mark_var_consumed + let-init ident moves) so the
+    // flag reflects the control-flow path actually taken. No-op for bindings
+    // without a flag (i.e. unconditional/never moved).
+    void note_move_for_flag(const std::string& var_name);
+
+    // Emits `store i1 true` to a binding's drop flag if it has one — called when
+    // a moved binding is re-initialised (`x = new_value`), re-arming its drop.
+    void note_reinit_for_flag(const std::string& var_name);
+
+    // Emits a runtime-flag-guarded drop for a conditionally-moved binding:
+    // `if (flag) { <drop> }`. Used by emit_scope_drops/emit_all_drops.
+    void emit_conditional_drop(const DropInfo& info);
+
     // Drop scope management
     void push_drop_scope();
     void pop_drop_scope();
     void register_for_drop(const std::string& var_name, const std::string& var_reg,
-                           const std::string& type_name, const std::string& llvm_type);
+                           const std::string& type_name, const std::string& llvm_type,
+                           const SourceSpan& def_span = {});
     void register_heap_str_for_drop(const std::string& var_name, const std::string& var_reg);
+    // Computes the drop shape for `type_name` (does it implement Drop, need
+    // recursive field-level drops, or enum variant-aware drops). Returns false
+    // when the type is trivially destructible (no drop needed). On true, sets
+    // the three flags and ensures the type's drop method is queued for
+    // instantiation and registered in functions_ so callers can emit the call.
+    // Shared by register_for_drop (scope-exit RAII) and emit_drop_in_place_glue
+    // (the drop_in_place intrinsic) so both agree on drop shape and symbol setup.
+    bool analyze_drop_shape(const std::string& type_name, bool& out_has_drop,
+                            bool& out_needs_field_drops, bool& out_needs_enum_drop);
+    // Emits drop glue for the value of `pointee` type located at `ptr_reg`
+    // (a raw LLVM `ptr`), inline at the current insertion point. This is the
+    // codegen realization of the `drop_in_place[T](mut ref T)` intrinsic: it
+    // runs T's destructor (Drop impl, field-level, enum variant, or Str free)
+    // without moving the value. No-op when T is trivially destructible.
+    void emit_drop_in_place_glue(const std::string& ptr_reg, const types::TypePtr& pointee);
     bool is_heap_str_producer(const parser::Expr& expr) const;
     void emit_scope_drops(); // Emit drops for current scope only
     void emit_all_drops();   // Emit drops for all scopes (for return)
+    // phase26b Step 2 join proof: when TML_DROP_FACTS_DEBUG=1, log to stderr
+    // whether each drop-registered binding finds its ownership fact by def-span,
+    // and whether the fact's moved_out verdict agrees with consumed_vars_.
+    // Does NOT change the drop decision (still consumed_vars_-driven until 2.4).
+    void debug_prove_drop_join(const DropInfo& info, const char* site) const;
     void emit_drop_call(const DropInfo& info);
     void emit_field_level_drops(const DropInfo& info);
     void emit_partial_field_drops(const DropInfo& info);
@@ -1003,6 +1146,23 @@ private:
     void gen_derive_duplicate_instantiation(const std::string& mangled_name);
     void gen_derive_duplicate_enum(const parser::EnumDecl& e);
 
+    /// Synthesize a structural `duplicate()` for a struct that has NO explicit
+    /// Duplicate impl / decorator but which transitively owns refcounted handles
+    /// (i.e. `type_needs_drop` is true). Field-wise and SYMMETRIC with drop-glue:
+    /// each droppable field is deep-cloned (its own `duplicate` is called, or a
+    /// nested structural duplicate is synthesized recursively), Str fields are
+    /// deep-copied, and genuinely handle-free POD fields are bitwise-copied.
+    /// Idempotent (guarded by `generated_functions_`). Returns false when no
+    /// field info is available so the caller can fall back to a bitwise read.
+    bool gen_structural_duplicate(const std::string& type_name);
+
+    /// True when a locally-registered struct (in `struct_fields_`) has at least
+    /// one field that owns a refcounted handle / needs drop (Str, a Drop-impl
+    /// type, or a generic instantiation whose base impls Drop). Mirrors the
+    /// local fallback scan the drop-glue emitter uses so read-out cloning and
+    /// drop synthesis agree on which aggregates are non-trivial.
+    bool struct_has_droppable_field(const std::string& type_name) const;
+
     // @derive(Hash) support
     void gen_derive_hash_struct(const parser::StructDecl& s);
     void gen_derive_hash_enum(const parser::EnumDecl& e);
@@ -1121,6 +1281,16 @@ private:
     auto gen_field(const parser::FieldExpr& field) -> std::string;
     auto gen_array(const parser::ArrayExpr& arr) -> std::string;
     auto gen_index(const parser::IndexExpr& idx) -> std::string;
+
+    /// Desugar `container[idx]` for a named collection type (List, Buffer, ...)
+    /// into `container.<method>(idx)`, reusing the full method-dispatch and
+    /// generic-instantiation machinery. `method_name` is "index" for reads
+    /// (returns the element by value / `ref T`) or "index_mut" for the lvalue of
+    /// an assignment (returns a `mut ref T` = ptr). Returns std::nullopt when the
+    /// object is not a NamedType exposing that method, so array/slice/other
+    /// callers can fall through to their existing paths. Sets last_expr_type_.
+    auto gen_container_index_via_method(const parser::IndexExpr& idx, const char* method_name)
+        -> std::optional<std::string>;
     auto gen_path(const parser::PathExpr& path) -> std::string;
     auto gen_method_call(const parser::MethodCallExpr& call) -> std::string;
 
@@ -1218,6 +1388,16 @@ private:
         -> std::optional<std::string>;
     auto try_gen_builtin_atomic(const std::string& fn_name, const parser::CallExpr& call)
         -> std::optional<std::string>;
+    // phase0c: emits a real LLVM atomic op whose memory ordering is selected at
+    // runtime by switching on an Ordering enum discriminant. `kind` is one of
+    // load/store/xchg/add/sub/and/or/xor/max/min/umax/umin/cas/fence. `order_reg`
+    // holds the Ordering argument (a `%struct.Ordering` value, a `ptr` to one, or
+    // an integer discriminant); `order_ty` is its LLVM type. Returns the merged
+    // result register (a phi over the ordering arms), or "" for void ops.
+    auto emit_atomic_ordering_op(const std::string& kind, const std::string& ty,
+                                 const std::string& ptr, const std::string& val,
+                                 const std::string& expected, const std::string& order_reg,
+                                 const std::string& order_ty) -> std::string;
     auto try_gen_builtin_sync(const std::string& fn_name, const parser::CallExpr& call)
         -> std::optional<std::string>;
     // try_gen_builtin_time removed (Phase 41) — stub since Phase 25, zero callers

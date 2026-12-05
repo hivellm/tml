@@ -1,6 +1,9 @@
 //! Atomic raw pointer type.
 
 pub use std::sync::ordering::Ordering
+use std::sync::ordering::{
+    atomic_load_ord, atomic_store_ord, atomic_swap_ord, atomic_cas_ord
+}
 
 // ============================================================================
 // AtomicPtr[T]
@@ -41,21 +44,17 @@ impl[T] AtomicPtr[T] {
 
     /// Loads a value from the atomic pointer.
     pub func load(this, order: Ordering) -> Ptr[T] {
-        lowlevel { return this.ptr }
+        lowlevel { return atomic_load_ord[Ptr[T]](ref this.ptr, order) }
     }
 
     /// Stores a value into the atomic pointer.
     pub func store(mut this, val: Ptr[T], order: Ordering) -> Unit {
-        lowlevel { this.ptr = val }
+        lowlevel { atomic_store_ord[Ptr[T]](mut ref this.ptr, val, order) }
     }
 
     /// Stores a value into the atomic pointer, returning the previous value.
     pub func swap(mut this, val: Ptr[T], order: Ordering) -> Ptr[T] {
-        lowlevel {
-            let old: Ptr[T] = this.ptr
-            this.ptr = val
-            return old
-        }
+        lowlevel { return atomic_swap_ord[Ptr[T]](mut ref this.ptr, val, order) }
     }
 
     /// Stores a value into the atomic pointer if the current value equals `current`.
@@ -67,11 +66,11 @@ impl[T] AtomicPtr[T] {
         failure: Ordering
     ) -> Outcome[Ptr[T], Ptr[T]] {
         lowlevel {
-            if this.ptr == current {
-                this.ptr = new
+            let old: Ptr[T] = atomic_cas_ord[Ptr[T]](mut ref this.ptr, current, new, success, failure)
+            if old == current {
                 return Ok(current)
             }
-            return Err(this.ptr)
+            return Err(old)
         }
     }
 

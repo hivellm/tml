@@ -1,0 +1,56 @@
+// Tests for NonNull[T] — as_ref, as_mut, copy_from, copy_from_nonoverlapping
+use test::{assert, assert_eq}
+use core::ptr::{RawPtr, RawMutPtr, NonNull}
+
+@test
+func test_non_null_as_ref() -> I32 {
+    // phase26e: ptr_as_ref now lowers to inttoptr (a `ref T` = ptr), so as_ref
+    // returns a live borrow into the pointee.
+    let buf = mem_alloc(16)
+    let p: NonNull[I64] = NonNull::new_unchecked(RawMutPtr::from_addr(buf as I64))
+    p.write(42 as I64)
+    let r: ref I64 = p.as_ref()
+    assert_eq(*r, 42 as I64, "as_ref should read the pointee value")
+    return 0
+}
+
+@test
+func test_non_null_as_mut() -> I32 {
+    // phase26e: ptr_as_mut lowers to inttoptr (a `mut ref T` = ptr); writes
+    // through the returned reference mutate the pointee in place.
+    let buf = mem_alloc(16)
+    let p: NonNull[I64] = NonNull::new_unchecked(RawMutPtr::from_addr(buf as I64))
+    p.write(7 as I64)
+    let m: mut ref I64 = p.as_mut()
+    *m = 99 as I64
+    assert_eq(p.read(), 99 as I64, "as_mut write should mutate the pointee")
+    return 0
+}
+
+@test
+func test_non_null_copy_from() -> I32 {
+    let src_buf = mem_alloc(16)
+    let dst_buf = mem_alloc(16)
+    let src: NonNull[I64] = NonNull::new_unchecked(RawMutPtr::from_addr(src_buf as I64))
+    let dst: NonNull[I64] = NonNull::new_unchecked(RawMutPtr::from_addr(dst_buf as I64))
+    src.write(42 as I64)
+    src.add(1 as I64).write(99 as I64)
+    dst.copy_from(src, 2 as I64)
+    assert_eq(dst.read(), 42 as I64, "copy_from [0]")
+    assert_eq(dst.add(1 as I64).read(), 99 as I64, "copy_from [1]")
+    return 0
+}
+
+@test
+func test_non_null_copy_from_nonoverlapping() -> I32 {
+    let src_buf = mem_alloc(16)
+    let dst_buf = mem_alloc(16)
+    let src: NonNull[I64] = NonNull::new_unchecked(RawMutPtr::from_addr(src_buf as I64))
+    let dst: NonNull[I64] = NonNull::new_unchecked(RawMutPtr::from_addr(dst_buf as I64))
+    src.write(11 as I64)
+    src.add(1 as I64).write(22 as I64)
+    dst.copy_from_nonoverlapping(src, 2 as I64)
+    assert_eq(dst.read(), 11 as I64, "copy_from_nonoverlapping [0]")
+    assert_eq(dst.add(1 as I64).read(), 22 as I64, "copy_from_nonoverlapping [1]")
+    return 0
+}

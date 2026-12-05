@@ -38,6 +38,9 @@ TML_MODULE("compiler")
 #include "borrow/checker.hpp"
 #include "types/env.hpp"
 
+#include <cstdlib>
+#include <string>
+
 #include <algorithm>
 #include <map>
 #include <set>
@@ -70,9 +73,49 @@ namespace tml::borrow {
 // BorrowChecker Implementation
 // ============================================================================
 
-BorrowChecker::BorrowChecker() = default;
+/// Reads the strict-moves policy gate once from the environment.
+/// Strict moves are ON by default (phase0a): use-after-move is a hard error.
+/// `TML_STRICT_MOVES=0` (or "false"/"off") is a deprecated opt-OUT escape
+/// hatch kept for one release.
+static auto read_strict_moves_env() -> bool {
+    const char* v = std::getenv("TML_STRICT_MOVES");
+    if (v == nullptr || v[0] == '\0') {
+        return true;
+    }
+    std::string s(v);
+    return !(s == "0" || s == "false" || s == "FALSE" || s == "off" || s == "OFF");
+}
 
-BorrowChecker::BorrowChecker(const types::TypeEnv& type_env) : type_env_(&type_env) {}
+BorrowChecker::BorrowChecker() : strict_moves_(read_strict_moves_env()) {}
+
+BorrowChecker::BorrowChecker(const types::TypeEnv& type_env)
+    : type_env_(&type_env), strict_moves_(read_strict_moves_env()) {}
+
+auto BorrowChecker::ownership_facts() const -> std::vector<PlaceOwnershipFact> {
+    // Snapshot every tracked place into a codegen-facing fact keyed by its
+    // definition span. `env_.all_places()` retains the end-of-function state
+    // for the last checked function (move_value mutates in place; there is no
+    // per-point history) — granularity (i), phase26b Step 2.
+    std::vector<PlaceOwnershipFact> facts;
+    const auto& places = env_.all_places();
+    facts.reserve(places.size());
+    for (const auto& [id, st] : places) {
+        (void)id;
+        PlaceOwnershipFact fact;
+        fact.def_span = st.definition.span;
+        fact.name = st.name;
+        // Monotonic "ever fully moved" verdict: OwnershipState::Moved is the
+        // terminal move state. Partial moves (moved_projections) are deferred
+        // to Step 4 and intentionally not folded into moved_out here.
+        fact.moved_out = (st.state == OwnershipState::Moved);
+        fact.initialized = st.is_initialized;
+        // phase26f 1.5: branch-dependent move → codegen guards the drop with a
+        // runtime drop flag instead of static suppression.
+        fact.conditionally_moved = st.conditionally_moved;
+        facts.push_back(std::move(fact));
+    }
+    return facts;
+}
 
 /// Determines if a type has interior mutability.
 ///
@@ -183,6 +226,13 @@ auto BorrowChecker::is_copy_type(const types::TypePtr& type) const -> bool {
             } else if constexpr (std::is_same_v<T, types::RefType>) {
                 // References are Copy (the reference, not the data)
                 return true;
+            } else if constexpr (std::is_same_v<T, types::PtrType>) {
+                // Raw pointers (`*T` / `*mut T`) are Copy, exactly as Rust
+                // treats `*const T` / `*mut T`. Copying a raw pointer duplicates
+                // the address only; ownership of the pointee is unaffected. This
+                // removes the `ptr`/`p` reuse false-positives across allocator
+                // code (blast-radius Gap 1).
+                return true;
             } else if constexpr (std::is_same_v<T, types::TupleType>) {
                 // Tuple is Copy if all elements are Copy
                 for (const auto& elem : t.elements) {
@@ -194,12 +244,44 @@ auto BorrowChecker::is_copy_type(const types::TypePtr& type) const -> bool {
                 // Array is Copy if element type is Copy
                 return is_copy_type(t.element);
             } else if constexpr (std::is_same_v<T, types::NamedType>) {
-                // Check if the named type implements the Copy behavior
+                // A type that needs drop can never be Copy — Rust makes `Copy`
+                // and `Drop` mutually exclusive so that a bit-copy can never
+                // duplicate a resource whose destructor would then run twice.
+                // Enforce it here even if a (malformed) `impl Copy` exists.
+                if (type_env_ && type_env_->type_implements(t.name, "Drop")) {
+                    return false;
+                }
+                // Otherwise the named type is Copy iff it derives the `Copy`
+                // marker behavior (Rust-faithful: an explicit derive, not an
+                // implicit all-fields-Copy rule).
                 if (type_env_ && type_env_->type_implements(t.name, "Copy")) {
                     return true;
                 }
+                // Transparent type aliases (e.g. `Ptr = *Unit`, `Ptr[U8]`):
+                // aliases are transparent in Rust, so an alias to a raw pointer
+                // or other Copy type is itself Copy. Resolve the alias and
+                // classify by its underlying type. This removes the residual
+                // `Ptr`/`RawPtr` reuse false-positives in allocator code that
+                // the raw-`PtrType` case cannot reach (the pointer arrives via
+                // an alias name, not a `*T` literal type). The alias definition
+                // may live in a library module (`core::ptr`) not imported by the
+                // current file, so resolution consults the global library cache.
+                if (type_env_) {
+                    if (auto aliased = resolve_named_alias(t.name)) {
+                        // Guard against a self-referential alias to avoid
+                        // unbounded recursion (`type X = X`).
+                        if (!(aliased->template is<types::NamedType>() &&
+                              aliased->template as<types::NamedType>().name == t.name)) {
+                            return is_copy_type(aliased);
+                        }
+                    }
+                }
                 return false;
             } else if constexpr (std::is_same_v<T, types::ClassType>) {
+                // Same Drop/Copy exclusion as for named types.
+                if (type_env_ && type_env_->type_implements(t.name, "Drop")) {
+                    return false;
+                }
                 // Check if the class type implements the Copy behavior
                 if (type_env_ && type_env_->type_implements(t.name, "Copy")) {
                     return true;
@@ -213,12 +295,150 @@ auto BorrowChecker::is_copy_type(const types::TypePtr& type) const -> bool {
         type->kind);
 }
 
+/// Resolves a named type alias to its underlying type (see header). Consults,
+/// in order: the memo table, the local/imported alias table, the module
+/// registry, and finally the global library-module cache (which holds
+/// `core::*`/`std::*` even when not explicitly imported — this is how `Ptr =
+/// *Unit` is reached from a file that only imports `core::alloc`). The result
+/// (including "not an alias" = null) is memoized so the global-cache scan runs
+/// at most once per distinct name.
+auto BorrowChecker::resolve_named_alias(const std::string& name) const -> types::TypePtr {
+    auto cached = alias_resolution_cache_.find(name);
+    if (cached != alias_resolution_cache_.end()) {
+        return cached->second;
+    }
+
+    types::TypePtr resolved; // null = not an alias
+
+    if (type_env_) {
+        if (auto a = type_env_->lookup_type_alias(name)) {
+            resolved = *a;
+        }
+        if (!resolved) {
+            if (auto reg = type_env_->module_registry()) {
+                for (const auto& [mod_path, mod] : reg->get_all_modules()) {
+                    auto it = mod.type_aliases.find(name);
+                    if (it != mod.type_aliases.end()) {
+                        resolved = it->second;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!resolved) {
+            for (const auto& [mod_path, mod] : types::GlobalModuleCache::instance().get_all()) {
+                auto it = mod.type_aliases.find(name);
+                if (it != mod.type_aliases.end()) {
+                    resolved = it->second;
+                    break;
+                }
+            }
+        }
+    }
+
+    alias_resolution_cache_.emplace(name, resolved);
+    return resolved;
+}
+
 /// Returns the move semantics (Copy or Move) for a given type.
 ///
 /// This is a convenience wrapper around `is_copy_type()` that returns
 /// the appropriate `MoveSemantics` enum value.
 auto BorrowChecker::get_move_semantics(const types::TypePtr& type) const -> MoveSemantics {
     return is_copy_type(type) ? MoveSemantics::Copy : MoveSemantics::Move;
+}
+
+/// Determines whether a bare by-value use of a value of this type is a MOVE.
+///
+/// Under Rust-faithful move semantics, a value moves on by-value assignment /
+/// argument passing unless it is trivially copyable. `is_copy_type` already
+/// captures the copyable set (primitives — including `Str`, references, and
+/// tuples/arrays thereof, and named/class types that derive `Copy`). Everything
+/// else — owning collections, smart pointers, and plain user structs without a
+/// `Copy` derive — moves. Types that need drop are a subset of the move set.
+///
+/// A null type means the checker never learned this place's type (e.g. a
+/// pattern binding whose resolved type was not threaded). We treat unknown as
+/// copy so we never fabricate a move fact from missing information.
+auto BorrowChecker::is_move_type(const types::TypePtr& type) const -> bool {
+    if (!type) {
+        return false;
+    }
+    return !is_copy_type(type);
+}
+
+/// Records a full move of a bare identifier operand when its type moves.
+///
+/// This is the shared entry point for every full-move site: let-init from an
+/// identifier, by-value argument passing, struct-field initialization, enum
+/// payload construction, and returning a local. It intentionally does nothing
+/// for non-identifier operands, so method-call results (`x.duplicate()`),
+/// references (`ref x`), and literals never move their subject. Method
+/// receivers are never routed here.
+void BorrowChecker::move_if_owned_ident(const parser::Expr& e) {
+    if (!e.is<parser::IdentExpr>()) {
+        return;
+    }
+    const auto& ident = e.as<parser::IdentExpr>();
+    auto place_id = env_.lookup(ident.name);
+    if (!place_id) {
+        return; // Not a tracked local (function name, global, etc.)
+    }
+    const auto& st = env_.get_state(*place_id);
+    if (!is_move_type(st.type)) {
+        return; // Copy semantics — source stays valid.
+    }
+    move_value(*place_id, current_location(e.span));
+}
+
+/// Records a partial move of `base.field` (or a deeper projection) when the
+/// projected leaf field needs drop (phase26f 1.1.3). Only fires when the base
+/// is a bare identifier whose struct field type is resolvable and non-copy.
+void BorrowChecker::move_if_owned_projection(const parser::Expr& e) {
+    if (!e.is<parser::FieldExpr>()) {
+        return;
+    }
+    const auto& fe = e.as<parser::FieldExpr>();
+    // Only handle single-level `ident.field` projections; deeper chains are
+    // conservatively skipped (recorded as signal only when resolvable).
+    if (!fe.object->is<parser::IdentExpr>()) {
+        return;
+    }
+    const auto& base_ident = fe.object->as<parser::IdentExpr>();
+    auto place_id = env_.lookup(base_ident.name);
+    if (!place_id) {
+        return;
+    }
+    const auto& st = env_.get_state(*place_id);
+    if (!st.type || !st.type->is<types::NamedType>()) {
+        return;
+    }
+    if (!type_env_) {
+        return;
+    }
+    // Resolve the field's declared type from the struct definition.
+    const auto& named = st.type->as<types::NamedType>();
+    auto struct_def = type_env_->lookup_struct(named.name);
+    if (!struct_def) {
+        return;
+    }
+    types::TypePtr field_type;
+    for (const auto& fld : struct_def->fields) {
+        if (fld.name == fe.field) {
+            field_type = fld.type;
+            break;
+        }
+    }
+    if (!is_move_type(field_type)) {
+        return; // Field is copy (or unknown) — no partial move.
+    }
+    std::vector<Projection> projections;
+    projections.push_back(Projection{
+        .kind = ProjectionKind::Field,
+        .field_name = fe.field,
+        .index_value = std::nullopt,
+    });
+    move_projection(*place_id, projections, current_location(e.span));
 }
 
 /// Checks a function declaration for borrow violations.
@@ -288,11 +508,19 @@ void BorrowChecker::check_func_decl(const parser::FuncDecl& func) {
         bool is_mut = false;
         bool is_mut_ref = false;
         std::string name;
+        // phase26f: resolved parameter type, threaded into the place so that
+        // by-value params classify as move sources and ref params do not. The
+        // type checker recorded it against the param's IdentPattern node in
+        // bind_pattern (types/checker/core.cpp check_func_body).
+        types::TypePtr param_type;
 
         if (param.pattern->template is<parser::IdentPattern>()) {
             const auto& ident = param.pattern->template as<parser::IdentPattern>();
             is_mut = ident.is_mut;
             name = ident.name;
+            if (type_env_) {
+                param_type = type_env_->get_expr_type(&ident);
+            }
 
             // Check for this parameter (self in method)
             if (name == "this") {
@@ -318,8 +546,7 @@ void BorrowChecker::check_func_decl(const parser::FuncDecl& func) {
         }
 
         auto loc = current_location(func.span);
-        // Note: We'd need the resolved type here - using nullptr for now
-        env_.define(name, nullptr, is_mut, loc, is_mut_ref);
+        env_.define(name, param_type, is_mut, loc, is_mut_ref);
     }
 
     // Check if return type is a reference and extract its lifetime

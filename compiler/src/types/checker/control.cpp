@@ -30,10 +30,311 @@ TML_MODULE("compiler")
 
 #include "types/checker.hpp"
 
+#include "lexer/token.hpp"
+#include "thir/exhaustiveness.hpp"
+
+#include <functional>
+
 namespace tml::types {
 
 // Forward declarations from helpers.cpp
 bool is_integer_type(const TypePtr& type);
+
+// ============================================================================
+// Exhaustiveness support (phase0d)
+// ============================================================================
+//
+// The THIR exhaustiveness engine (compiler/src/thir/exhaustiveness.cpp) is the
+// project's only Maranget-usefulness implementation, but it historically ran
+// only during HIR->THIR lowering — a layer `tml check` never reaches — and its
+// output was demoted to a spanless log line. These helpers drive that same
+// engine from the type-check phase so a non-exhaustive `when` becomes a real,
+// deny-by-default diagnostic (T087) on every path.
+//
+// To reuse the engine we build THIR patterns straight from the AST. The
+// conversion is deliberately conservative: any pattern we cannot confidently
+// model (ranges, arrays, nested or-patterns, non-bool literals, unresolved
+// enums) collapses to a wildcard. A wildcard can only ever make a match look
+// *more* covered, so uncertainty produces false negatives (a missed error),
+// never a false positive (a spurious error on exhaustive code).
+namespace {
+
+/// A scrutinee type resolved to its underlying enum definition, following one
+/// level of type-alias indirection (e.g. `CryptoResult[T]` -> `Outcome[T, E]`).
+struct ResolvedEnum {
+    EnumDef def;
+    std::string name;             ///< Underlying enum name (post-alias).
+    std::vector<TypePtr> type_args; ///< Concrete type arguments in scope.
+};
+
+auto resolve_enum(const TypeEnv& env, const TypePtr& type) -> std::optional<ResolvedEnum> {
+    if (!type || !type->is<NamedType>()) {
+        return std::nullopt;
+    }
+    const auto& named = type->as<NamedType>();
+
+    if (auto def = env.lookup_enum(named.name)) {
+        return ResolvedEnum{*def, named.name, named.type_args};
+    }
+
+    // One level of type-alias resolution to an enum target.
+    auto alias = env.lookup_type_alias(named.name);
+    if (alias && (*alias)->is<NamedType>()) {
+        const auto& an = (*alias)->as<NamedType>();
+        if (auto def = env.lookup_enum(an.name)) {
+            std::vector<TypePtr> args = an.type_args;
+            auto alias_generics = env.lookup_type_alias_generics(named.name);
+            if (alias_generics && !alias_generics->empty()) {
+                std::unordered_map<std::string, TypePtr> subs;
+                for (size_t i = 0; i < alias_generics->size() && i < named.type_args.size(); ++i) {
+                    subs[(*alias_generics)[i]] = named.type_args[i];
+                }
+                for (auto& a : args) {
+                    a = substitute_type(a, subs);
+                }
+            }
+            return ResolvedEnum{*def, an.name, std::move(args)};
+        }
+    }
+    return std::nullopt;
+}
+
+auto exh_wildcard(SourceSpan span) -> thir::ThirPatternPtr {
+    auto p = std::make_unique<thir::ThirPattern>();
+    p->kind = thir::ThirWildcardPattern{thir::INVALID_THIR_ID, span};
+    return p;
+}
+
+/// Build a THIR enum-variant pattern for exhaustiveness, resolving the variant
+/// index and (optionally) converting the payload against the variant's
+/// generically-substituted field types. Returns a wildcard if the enum or the
+/// variant cannot be resolved (safe: over-covers, never over-fires).
+auto exh_enum_pattern(const TypeEnv& env, const std::string& variant_name,
+                      const std::optional<std::vector<parser::PatternPtr>>& payload,
+                      const TypePtr& expected, SourceSpan span,
+                      const std::function<thir::ThirPatternPtr(const parser::Pattern&,
+                                                               const TypePtr&)>& convert)
+    -> thir::ThirPatternPtr {
+    auto re = resolve_enum(env, expected);
+    if (!re) {
+        return exh_wildcard(span);
+    }
+    int variant_index = -1;
+    const std::vector<TypePtr>* variant_fields = nullptr;
+    for (size_t i = 0; i < re->def.variants.size(); ++i) {
+        if (re->def.variants[i].first == variant_name) {
+            variant_index = static_cast<int>(i);
+            variant_fields = &re->def.variants[i].second;
+            break;
+        }
+    }
+    if (variant_index < 0) {
+        return exh_wildcard(span);
+    }
+
+    // Substitution map: enum type params -> concrete args in scope.
+    std::unordered_map<std::string, TypePtr> subs;
+    for (size_t i = 0; i < re->def.type_params.size() && i < re->type_args.size(); ++i) {
+        subs[re->def.type_params[i]] = re->type_args[i];
+    }
+
+    std::optional<std::vector<thir::ThirPatternPtr>> thir_payload;
+    if (payload && variant_fields && payload->size() == variant_fields->size()) {
+        std::vector<thir::ThirPatternPtr> subs_payload;
+        for (size_t i = 0; i < payload->size(); ++i) {
+            TypePtr field_ty = substitute_type((*variant_fields)[i], subs);
+            subs_payload.push_back(convert(*(*payload)[i], field_ty));
+        }
+        thir_payload = std::move(subs_payload);
+    }
+
+    auto p = std::make_unique<thir::ThirPattern>();
+    p->kind = thir::ThirEnumPattern{thir::INVALID_THIR_ID, re->name,       variant_name,
+                                    variant_index,         std::move(thir_payload), expected,
+                                    span};
+    return p;
+}
+
+/// Recursively convert an AST pattern into a THIR pattern suitable for the
+/// exhaustiveness engine. `expected` is the type the pattern matches against.
+auto to_thir_pattern(const TypeEnv& env, const parser::Pattern& pat, const TypePtr& expected)
+    -> thir::ThirPatternPtr {
+    std::function<thir::ThirPatternPtr(const parser::Pattern&, const TypePtr&)> recurse =
+        [&](const parser::Pattern& p, const TypePtr& ty) -> thir::ThirPatternPtr {
+        return to_thir_pattern(env, p, ty);
+    };
+
+    if (pat.is<parser::WildcardPattern>()) {
+        return exh_wildcard(pat.span);
+    }
+
+    if (pat.is<parser::IdentPattern>()) {
+        // A capitalized identifier may name a nullary enum variant of the
+        // scrutinee enum (the bare `Nothing` / `Red` idiom). Otherwise it is a
+        // plain binding, which covers everything like a wildcard.
+        const auto& ip = pat.as<parser::IdentPattern>();
+        if (auto re = resolve_enum(env, expected)) {
+            for (const auto& v : re->def.variants) {
+                if (v.first == ip.name && v.second.empty()) {
+                    return exh_enum_pattern(env, ip.name, std::nullopt, expected, pat.span, recurse);
+                }
+            }
+        }
+        return exh_wildcard(pat.span);
+    }
+
+    if (pat.is<parser::LiteralPattern>()) {
+        // Only boolean literals contribute to a finite (exhaustible) domain.
+        // Every other literal collapses to a wildcard (safe over-cover).
+        const auto& lp = pat.as<parser::LiteralPattern>();
+        if (lp.literal.kind == lexer::TokenKind::BoolLiteral &&
+            std::holds_alternative<bool>(lp.literal.value)) {
+            auto p = std::make_unique<thir::ThirPattern>();
+            p->kind = thir::ThirLiteralPattern{thir::INVALID_THIR_ID,
+                                               std::get<bool>(lp.literal.value), expected, pat.span};
+            return p;
+        }
+        return exh_wildcard(pat.span);
+    }
+
+    if (pat.is<parser::EnumPattern>()) {
+        const auto& ep = pat.as<parser::EnumPattern>();
+        std::string variant_name =
+            ep.path.segments.empty() ? std::string{} : ep.path.segments.back();
+        return exh_enum_pattern(env, variant_name, ep.payload, expected, pat.span, recurse);
+    }
+
+    if (pat.is<parser::TuplePattern>()) {
+        const auto& tp = pat.as<parser::TuplePattern>();
+        std::vector<TypePtr> elem_types;
+        if (expected && expected->is<TupleType>()) {
+            elem_types = expected->as<TupleType>().elements;
+        }
+        std::vector<thir::ThirPatternPtr> elems;
+        for (size_t i = 0; i < tp.elements.size(); ++i) {
+            TypePtr et = i < elem_types.size() ? elem_types[i] : nullptr;
+            elems.push_back(recurse(*tp.elements[i], et));
+        }
+        auto p = std::make_unique<thir::ThirPattern>();
+        p->kind = thir::ThirTuplePattern{thir::INVALID_THIR_ID, std::move(elems), expected,
+                                         pat.span};
+        return p;
+    }
+
+    if (pat.is<parser::StructPattern>()) {
+        const auto& sp = pat.as<parser::StructPattern>();
+        std::string struct_name = sp.path.segments.empty() ? std::string{} : sp.path.segments.back();
+
+        // A struct-shaped pattern whose head names an enum variant is an enum
+        // struct-variant (`Branch { value }`). Model it as its variant with
+        // wildcard fields so it fully covers that variant (the field patterns
+        // are irrelevant to enum-level exhaustiveness).
+        if (auto re = resolve_enum(env, expected)) {
+            for (size_t i = 0; i < re->def.variants.size(); ++i) {
+                if (re->def.variants[i].first == struct_name) {
+                    std::vector<thir::ThirPatternPtr> wild_payload;
+                    for (size_t k = 0; k < re->def.variants[i].second.size(); ++k) {
+                        wild_payload.push_back(exh_wildcard(pat.span));
+                    }
+                    auto p = std::make_unique<thir::ThirPattern>();
+                    p->kind = thir::ThirEnumPattern{thir::INVALID_THIR_ID,
+                                                    re->name,
+                                                    struct_name,
+                                                    static_cast<int>(i),
+                                                    std::move(wild_payload),
+                                                    expected,
+                                                    pat.span};
+                    return p;
+                }
+            }
+        }
+
+        std::unordered_map<std::string, TypePtr> field_types;
+        if (auto sd = env.lookup_struct(struct_name)) {
+            for (const auto& f : sd->fields) {
+                field_types[f.name] = f.type;
+            }
+        }
+        std::vector<std::pair<std::string, thir::ThirPatternPtr>> fields;
+        for (const auto& [fname, fpat] : sp.fields) {
+            auto it = field_types.find(fname);
+            TypePtr ft = it != field_types.end() ? it->second : nullptr;
+            fields.emplace_back(fname, recurse(*fpat, ft));
+        }
+        auto p = std::make_unique<thir::ThirPattern>();
+        p->kind = thir::ThirStructPattern{thir::INVALID_THIR_ID, struct_name, std::move(fields),
+                                          sp.has_rest, expected, pat.span};
+        return p;
+    }
+
+    // OrPattern (nested), RangePattern, ArrayPattern, and anything else collapse
+    // to a wildcard: we cannot model them precisely, so we over-cover rather
+    // than risk a spurious "non-exhaustive" error.
+    return exh_wildcard(pat.span);
+}
+
+} // namespace
+
+void TypeChecker::check_when_exhaustiveness(const parser::WhenExpr& when, TypePtr scrutinee_type) {
+    if (!scrutinee_type) {
+        return;
+    }
+    TypePtr resolved = env_.resolve(scrutinee_type);
+
+    // Enforcement is scoped to finite-constructor scrutinees: enums (excluding
+    // @flags, whose values are combinable) and bool. Integer/string/char/float,
+    // struct, tuple, slice and generic scrutinees keep their existing rules so
+    // the check does not over-fire.
+    TypePtr engine_type;
+    if (auto re = resolve_enum(env_, resolved)) {
+        if (re->def.is_flags) {
+            return;
+        }
+        engine_type = std::make_shared<Type>(Type{NamedType{re->name, {}, re->type_args}});
+    } else if (resolved && resolved->is<PrimitiveType>() &&
+               resolved->as<PrimitiveType>().kind == PrimitiveKind::Bool) {
+        engine_type = resolved;
+    } else {
+        return;
+    }
+
+    // Collect one coverage pattern per unguarded arm. A guarded arm may fail its
+    // guard at runtime, so it cannot be relied upon to cover its constructor
+    // (matches Rust E0004). Top-level or-patterns are flattened into separate
+    // coverage patterns so each alternative counts.
+    std::vector<thir::ThirPatternPtr> patterns;
+    for (const auto& arm : when.arms) {
+        if (arm.guard || !arm.pattern) {
+            continue;
+        }
+        const auto& p = *arm.pattern;
+        if (p.is<parser::OrPattern>()) {
+            for (const auto& alt : p.as<parser::OrPattern>().patterns) {
+                patterns.push_back(to_thir_pattern(env_, *alt, engine_type));
+            }
+        } else {
+            patterns.push_back(to_thir_pattern(env_, p, engine_type));
+        }
+    }
+
+    thir::ExhaustivenessChecker checker(env_);
+    auto missing = checker.check_patterns(patterns, engine_type);
+    if (missing.empty()) {
+        return;
+    }
+
+    std::string joined;
+    for (size_t i = 0; i < missing.size(); ++i) {
+        if (i > 0) {
+            joined += ", ";
+        }
+        joined += missing[i];
+    }
+    std::string note = "add the missing arm(s) — " + joined +
+                       " — or an `_ => ...` catch-all to cover every case";
+    errors_.push_back(TypeError{"non-exhaustive `when`: missing " + joined, when.span, {note},
+                                "T087"});
+}
 
 auto TypeChecker::check_if(const parser::IfExpr& if_expr) -> TypePtr {
     auto cond_type = check_expr(*if_expr.condition);
@@ -138,6 +439,9 @@ auto TypeChecker::check_when(const parser::WhenExpr& when) -> TypePtr {
 
         env_.pop_scope();
     }
+
+    // phase0d: enforce pattern exhaustiveness as a real check-time diagnostic.
+    check_when_exhaustiveness(when, scrutinee_type);
 
     return result_type ? result_type : make_unit();
 }
