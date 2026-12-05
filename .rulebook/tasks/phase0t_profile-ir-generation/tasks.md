@@ -1,6 +1,6 @@
 ## 1. Implementation
 - [ ] 1.1 Record the predictions first, in this task folder: the three largest costs and their share.
-- [ ] 1.2 Split the fixed cost per call on a fully cached run of the tiny file: the checksum of the compiler DLL, loading `tests.json`, the metadata preload, discovery, wrap-up; each measured on its own.
+- [ ] 1.2 Split the fixed cost per call on a fully cached run of the tiny file: the checksum of the compiler DLL, loading `tests.json`, the metadata preload, discovery, wrap-up; each measured on its own. Lead from the reading for phase27c (2026-12-05): on a codegen cache hit `compiler/src/cli/builder/builder_run.cpp` runs the type check again and discards the result; measure what that costs in `tml run` and whether the test path does the same.
 - [ ] 1.3 Profile IR generation of the tiny file and of `lib/std/tests/json/json.test.tml` after the repair: time per stage and per library module, from the existing log timers or a sampling profiler. The result names functions, not only stages.
 - [ ] 1.4 For the tiny file, `json.test.tml` and one `core/str` file: how many library functions are produced; how many of them the test reaches; and how many are not generic, generic over library types only, or generic over a type the test declares (file 08, G-125, step 1).
 - [ ] 1.5 Write the results as file 09 of `docs/analysis/general-review-2026-12/`, with the costs ranked.

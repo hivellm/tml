@@ -1,0 +1,17 @@
+## 1. Implementation
+- [ ] 1.1 Explicit discriminants, the facts first: count the enums in `lib/` and in the tests that declare an explicit value outside `@flags`, and what their code expects from a cast. Probe of 2026-12-05: for `@repr(U8) enum Code { A = 5, B, C = 20 }` the checker computes 5, 6, 20, the AST generator stores 0, 1, 2, a cast gives 0, 1, 2, and a value above 255 is not reported.
+- [ ] 1.2 Explicit discriminants, the rule: put the choice to the owner with the count above (the stored tag is the declared value, or an explicit value outside `@flags` is refused). Implement the chosen rule in the checker and the AST generator, report a value that does not fit the `@repr` type, and update `docs/specs/25-DECORATORS.md` section 8.2.6 and `docs/specs/04-TYPES.md`.
+- [ ] 1.3 `@flags` enum declared in another module: module loading records neither `is_flags` nor `discriminant_values`, so an importer does not see a bit set, and a `@flags` enum emitted through a field or an annotation site gets an i32 typedef with sequential tags. Carry both facts through the module data (binary and JSON, with a format version step) and extend the routing rule of `provide_codegen_unit` to imported `@flags` enums. Review of 2026-12-05: the emitters of imported enums read `edef.is_flags` (`core/llvm_types.cpp`, `decl/llvm_struct_decl.cpp`), which `types/env_module_load_decls.cpp` never sets, so an imported `@flags(U8)` enum is emitted `{ i32 }` while its own module emits `{ i8 }`.
+- [ ] 1.4 `ensure_type_defined` emits a tag-only typedef for an enum with payload: find when that typedef is the one that wins, and emit the full layout.
+- [ ] 1.5 `align_of` returns 8 for every struct, packed or not: compute it from the layout the generator emits.
+- [ ] 1.6 The sites that emit a struct typedef from the module registry ignore `is_simd` everywhere except `runtime_modules`: apply it at each site, as was done for `is_packed` in v0.3.92.
+- [ ] 1.7 MIR lowers `size_of[T]()` to unit, which fails with K001: lower it to the size the layout gives, or route the file to the AST generator and say so in the specification.
+- [ ] 1.8 The `--legacy` gate in `compiler/src/cli/builder/build.cpp` and the Cranelift `force_mir` path do not apply the routing rule of v0.3.92: apply it, or refuse such a file with an error on those paths. Review of 2026-12-05: the rule scans every loaded module on each call and over-approximates (a file that cannot name the type is routed too, and `std::sync::Ordering` triggers it although its tag stays `i32`); decide whether to narrow it to the types a file can name and to keep the answer per module.
+- [ ] 1.9 Local impl methods are mangled with a `core` prefix (`tml_N4core...`): find why and whether two files can collide on such a name; fix or record why it is harmless.
+- [ ] 1.10 The JSON form of the module metadata (`ModuleMetadata::load_from_file` and `deserialize` in `compiler/src/types/module_metadata.cpp`) has no caller and no version field, so an old file would be read with defaults for every new field: remove the reader, or give it a version (review of 2026-12-05).
+- [ ] 1.11 Each fix has a test in `compiler/tests/compiler/directives/` or an IR assertion in `compiler/tests/codegen/decorator_ir_test.cpp`.
+
+## 2. Tail (docs + tests — check or waive with tailWaiver)
+- [ ] 2.1 Update or create documentation covering the implementation
+- [ ] 2.2 Write tests covering the new behavior
+- [ ] 2.3 Run tests and confirm they pass

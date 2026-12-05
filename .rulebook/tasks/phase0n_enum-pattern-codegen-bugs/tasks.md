@@ -20,6 +20,16 @@
   (verified 3/3 correct at v0.3.89). Find the exact shape that triggers it (if
   any) — a when-as-statement, a specific enum layout, or a stale observation —
   and either fix the miscompile or close as not-a-bug with the evidence.
+- [ ] 1.4 **`if let` payload binding truncates (found in phase0f, v0.3.92).**
+  `gen_if_let` in `compiler/src/codegen/llvm/control/if.cpp` loads the payload
+  as i64 and truncates it to i32 for every enum, and looks the variant up by
+  its bare name across all enums. Bind the payload with its real type and
+  resolve the variant through the enum of the scrutinee.
+- [ ] 1.5 **Bare variant inside a tuple pattern (found in phase0f, v0.3.92).**
+  In `when (a, b) { (Green, Green) => ... }` the checker and the MIR path treat
+  `Green` as a binding (T008, duplicate binding), while the AST generator
+  compares it as a variant. One meaning in every stage; probably the same
+  root as 1.3.
 
 ## 2. Tail (docs + tests — check or waive with tailWaiver)
 - [ ] 2.1 Update or create documentation covering the implementation

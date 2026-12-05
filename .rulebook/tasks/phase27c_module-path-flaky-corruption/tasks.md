@@ -17,6 +17,15 @@
 - [ ] 1.3 Fix at the root (ownership/lifetime of the path storage), not by re-ordering lookups to mask the read
 - [ ] 1.4 Gate: the repro harness at 200/200 clean per affected file; determinism corpus adversarial at/above floors; no new K002; core/alloc + collections suites at baseline
 
+## Notes of the read-only pass (2026-12-05)
+- Reproduced on v0.3.91: 1 of 10 compiles of `scripts/fixtures/let_move_double_drop_probe.tml` (a changed comment per run) failed with `[T027] Module '::::shared::' not found` and `Module 'std::' not found`; the same probe failed 1 of 10 inside the pre-push gate. Whole segments are emptied, the others are intact.
+- From the parser on the segments are owned strings (`parse_use_decl` in `compiler/src/parser/parser_decl_impl.cpp`). No code that writes them after the parse was found. They are already wrong when `process_use_decl` starts (`compiler/src/types/checker/core.cpp`), so the damage happens between the end of the parse and the first pass of the checker.
+- A cached run cannot show the defect: on a codegen cache hit `compiler/src/cli/builder/builder_run.cpp` runs the type check again and discards its errors. Clean cached runs prove nothing; only runs that compile count.
+- `tml build` has its own lex, parse and check without the query layer and showed the same symptom in July, so the query cache is not the cause.
+- Candidates left: heap corruption on the main thread by an earlier stale free or write (most likely); the detached plugin preload thread, which still destroys its captures after it signals done (`compiler/src/plugin/loader.cpp`); wrong bytes at parse time (unlikely: that gives garbage of the right length, not empty strings).
+- Next step for 1.2: checkpoints on the raw bytes of every segment at the end of the parse, at the start of the type check and at the entry of `process_use_decl`; `HeapValidate` at the same points; hardware watchpoints on the segments to name the writer. PageHeap needs administrator rights and a system change: only with the owner's approval.
+- Harness for 1.1: `.sandbox/mp_stress.sh` (scratch, written and not yet run).
+
 ## 2. Tail (docs + tests — check or waive with tailWaiver)
 - [ ] 2.1 Update or create documentation covering the implementation
 - [ ] 2.2 Write tests covering the new behavior

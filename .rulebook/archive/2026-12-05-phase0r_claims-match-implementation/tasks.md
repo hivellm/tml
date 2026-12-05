@@ -10,3 +10,5 @@
 - [x] 2.1 Update or create documentation covering the implementation (The task is the documentation: `README.md`, `docs/claims.md`, `docs/claims-ledger.md`, the six specification pages and the keyword appendix.)
 - [ ] 2.2 Write tests covering the new behavior
 - [ ] 2.3 Run tests and confirm they pass
+
+<!-- tail-waiver: Items 2.2 and 2.3 do not apply: the task changes documents only (README, the claims pages, six specification pages and the keyword appendix) and adds no behaviour to test. The contract examples written into the specification were checked with `tml check` on v0.3.92. -->
