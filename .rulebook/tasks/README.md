@@ -4,12 +4,6 @@
 
 **Total**: 56 tasks | **Completed**: 0 | **In Progress**: 0 | **Pending**: 56
 
-## phase0f
-
-| Status | Task | Progress | Description |
-|--------|------|----------|-------------|
-| ⬚ | phase0f_decorator-truthfulness | 10/11 | decorator truthfulness |
-
 ## phase0g
 
 | Status | Task | Progress | Description |
@@ -68,7 +62,7 @@
 
 | Status | Task | Progress | Description |
 |--------|------|----------|-------------|
-| ⬚ | phase0p_test-cli-refuses-unknown-options | 0/10 | test cli refuses unknown options |
+| ⬚ | phase0p_test-cli-refuses-unknown-options | 3/17 | test cli refuses unknown options |
 
 ## phase0q
 
@@ -104,7 +98,13 @@
 
 | Status | Task | Progress | Description |
 |--------|------|----------|-------------|
-| ⬚ | phase0w_maybe-outcome-closure-result-type | 0/12 | maybe outcome closure result type |
+| ⬚ | phase0w_maybe-outcome-closure-result-type | 0/16 | maybe outcome closure result type |
+
+## phase0x
+
+| Status | Task | Progress | Description |
+|--------|------|----------|-------------|
+| ⬚ | phase0x_build-and-run-use-the-compiler-parser | 0/8 | build and run use the compiler parser |
 
 ## phase27a
 

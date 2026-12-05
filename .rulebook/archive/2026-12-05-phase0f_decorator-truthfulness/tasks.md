@@ -36,11 +36,21 @@ project's own rule file recommends it "to control discriminant size".
   actually accepts; fix the colon-form examples in docs/specs/25-DECORATORS.md
   (L-142) — doc sweep, no parser change. (Done: every example uses the
   equals-form.)
-- [ ] 1.4 Full quality gate — @repr layout changes can surface latent width
+- [x] 1.4 Full quality gate — @repr layout changes can surface latent width
   assumptions; fix any. (Width assumptions found and fixed while writing the
   tests: the third strategy of enum casts, the missing `else` label of an
   `if let` without `else`, the layout of an imported `@packed` struct, and the
-  MIR path. The full suite runs on the committed binary, after the commit.)
+  MIR path. The full suite ran on the committed binary on 2026-12-05: 2086
+  files, 1711 pass, 374 do not; the record is
+  `docs/analysis/general-review-2026-12/09-full-run-baseline-2026-12-05.md`.
+  No directive, enum or derive test of the compiler or of the libraries is
+  among the 374. The library has no `@packed` or `@flags` type, and its only
+  enums with a narrowed tag are four in `std/db`. That suite has 10 failing
+  files, and the same 10 fail with the four decorators removed, so those
+  failures do not come from the tag. Its run-time results change from run to
+  run (10, 12, 7 and 7 failing files with the decorators), so these runs
+  cannot show whether the narrowed tag adds a failure there: findings G-136
+  and G-137 of that file.)
 - [x] 1.5 `@packed` on generic structs and on structs of an imported module.
   (Added during the task: each instantiation is emitted `<{ ... }>`; module
   loading carries `is_packed`, metadata binary v11 and JSON; the AST generator
