@@ -969,8 +969,16 @@ void TypeChecker::check_class_body(const parser::ClassDecl& cls) {
                 }
             }
 
-            // Check method body
-            check_block(method.body.value());
+            // Check method body. As for a function, a declared non-Unit return
+            // type is the expected type of the body's tail.
+            TypePtr body_expected = nullptr;
+            if (method.return_type.has_value() &&
+                !(current_return_type_->is<PrimitiveType>() &&
+                  current_return_type_->as<PrimitiveType>().kind == PrimitiveKind::Unit)) {
+                body_expected = current_return_type_;
+            }
+            check_block(method.body.value(), body_expected);
+            resolve_pending_literals();
 
             env_.pop_scope();
             current_return_type_ = nullptr;

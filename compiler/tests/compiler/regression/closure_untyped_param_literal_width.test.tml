@@ -1,0 +1,26 @@
+// Regression test for phase0w (review finding 1): an untyped closure parameter
+// whose type is only known at the closure's first call. `let inc = do(x) x + 1`
+// checked the body while x was an unbound variable, so the literal `1` kept the
+// I64 default; `inc(a)` with a: I32 never bound x, and the generator emitted an
+// i64 add returned as i32. The call now binds x, and the literal is re-checked
+// against that binding when the function's check ends.
+
+use test
+
+@test
+func test_untyped_closure_param_bound_by_call() -> I32 {
+    let a: I32 = 41
+    let inc = do(x) x + 1
+    let r: I32 = inc(a)
+    assert_eq(r, 42, "inc(41) is 42")
+    return 0
+}
+
+@test
+func test_untyped_closure_param_narrow_literal_on_left() -> I32 {
+    let b: I16 = 300
+    let scale = do(y) 2 * y - 1
+    let s: I16 = scale(b)
+    assert(s == 599, "2 * 300 - 1 is 599 as I16")
+    return 0
+}

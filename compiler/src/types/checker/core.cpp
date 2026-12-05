@@ -1215,7 +1215,16 @@ void TypeChecker::check_func_body(const parser::FuncDecl& func) {
     }
 
     if (func.body) {
-        auto body_type = check_block(*func.body);
+        // A declared, non-Unit return type is the expected type of the body's
+        // tail, and through it of the branches and arms that form that tail.
+        TypePtr body_expected = nullptr;
+        if (func.return_type && current_return_type_ &&
+            !(current_return_type_->is<PrimitiveType>() &&
+              current_return_type_->as<PrimitiveType>().kind == PrimitiveKind::Unit)) {
+            body_expected = current_return_type_;
+        }
+        auto body_type = check_block(*func.body, body_expected);
+        resolve_pending_literals();
 
         // Check if function with explicit non-Unit return type has return statement
         if (func.return_type) {

@@ -358,6 +358,28 @@ auto LLVMIRGen::infer_expr_type_continued(const parser::Expr& expr) -> types::Ty
             }
         }
 
+        // The Maybe/Outcome combinators whose inline generation types its result
+        // from the checker's record for the call (method_maybe.cpp and
+        // method_outcome.cpp, `checked_call_type`): the inferred type is that
+        // same record, so a binding of the result (`let y = x.map_err(...)`)
+        // and its later uses agree with the value the call produces.
+        if (!call.optional_chain && receiver_type && receiver_type->is<types::NamedType>()) {
+            const auto& named = receiver_type->as<types::NamedType>();
+            const bool checked_maybe =
+                named.name == "Maybe" &&
+                (call.method == "map" || call.method == "and_then" || call.method == "map_or" ||
+                 call.method == "map_or_else" || call.method == "ok_or_else");
+            const bool checked_outcome =
+                named.name == "Outcome" &&
+                (call.method == "map" || call.method == "map_or" || call.method == "and_then" ||
+                 call.method == "or_else" || call.method == "map_err");
+            if (checked_maybe || checked_outcome) {
+                if (types::TypePtr checked = checker_result_type(&call)) {
+                    return checked;
+                }
+            }
+        }
+
         // Check for Ordering methods
         if (receiver_type && receiver_type->is<types::NamedType>()) {
             const auto& named = receiver_type->as<types::NamedType>();

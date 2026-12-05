@@ -1261,6 +1261,26 @@ auto LLVMIRGen::gen_when(const parser::WhenExpr& when) -> std::string {
             }
         }
 
+        // Pattern guard (`Just(v) if pred(v) => ...`): the arm is taken only when
+        // the guard holds over the bindings above; otherwise control falls to the
+        // next arm's test. Evaluated before any arm binding is registered for
+        // drop, so the false edge leaves nothing to clean up. (A `switch`
+        // dispatch is never chosen when an arm has a guard — see above.)
+        if (arm.guard.has_value() && !can_use_switch) {
+            std::string guard_val = gen_expr(**arm.guard);
+            std::string guard_type = last_expr_type_;
+            if (guard_type != "i1") {
+                std::string as_bool = fresh_reg();
+                emit_line("  " + as_bool + " = icmp ne " + guard_type + " " + guard_val + ", 0");
+                guard_val = as_bool;
+            }
+            std::string guard_ok = fresh_label("when_guard_ok");
+            emit_line("  br i1 " + guard_val + ", label %" + guard_ok + ", label %" + next_label);
+            emit_line(guard_ok + ":");
+            current_block_ = guard_ok;
+            block_terminated_ = false;
+        }
+
         // Register arm-bound variables for drop (e.g., MutexGuard from Just(guard))
         // BUT: if the scrutinee is an enum, pattern bindings are GEP aliases into
         // the enum's payload — registering them for independent drop would cause

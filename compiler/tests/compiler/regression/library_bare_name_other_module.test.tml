@@ -1,0 +1,70 @@
+// Regression test for phase0w: two library modules declare a struct with the
+// same bare name (std::http::client::conn_pool and std::db::driver::pool both
+// declare ConnectionPool). Under the cached stdlib codegen state (the "fast
+// path" used for runs of 32+ files) the bootstrap had taken the std::http
+// layout { I64, I64, I64 }. A worker that loads only std::db kept that layout,
+// so the std::db methods compiled against the wrong fields (K001: the I64
+// `wait_count + 1` stored into an I32 slot).
+
+use test
+use std::db::driver::pool::{ConnectionPool, PoolConfig}
+use std::collections::List
+
+@test
+func test_db_connection_pool_own_layout() -> I32 {
+    let config = PoolConfig::new(1, 2)
+    let mut pool = ConnectionPool::new(config)
+    assert(pool.acquire().is_ok(), "first acquire")
+    assert(pool.acquire().is_ok(), "second acquire")
+    assert(pool.acquire().is_err(), "third acquire exceeds the maximum of 2")
+    assert_eq(pool.stats().active(), 2, "two active")
+    pool.release()
+    assert_eq(pool.stats().active(), 1, "one active after release")
+    assert_eq(pool.stats().idle(), 1, "one idle after release")
+    pool.close_all()
+    assert(pool.is_closed(), "closed")
+    return 0
+}
+
+// Instantiations of other generics over the name (Maybe[ConnectionPool],
+// List[ConnectionPool]) must take the std::db layout too: every field is
+// written, then read back through the wrapper.
+func pool_with_one_active() -> ConnectionPool {
+    let mut pool = ConnectionPool::new(PoolConfig::new(3, 5))
+    assert(pool.acquire().is_ok(), "first acquire")
+    assert(pool.acquire().is_ok(), "second acquire")
+    pool.release()
+    return pool
+}
+
+@test
+func test_db_connection_pool_inside_generics() -> I32 {
+    let held: Maybe[ConnectionPool] = Just(pool_with_one_active())
+    let Just(from_maybe) = held else {
+        assert(false, "Just expected")
+        return 1
+    }
+    assert_eq(from_maybe.config().min_connections(), 3, "maybe: min_connections")
+    assert_eq(from_maybe.config().max_connections(), 5, "maybe: max_connections")
+    assert_eq(from_maybe.config().idle_timeout_ms(), 30000, "maybe: idle_timeout_ms")
+    assert_eq(from_maybe.config().connect_timeout_ms(), 5000, "maybe: connect_timeout_ms")
+    assert_eq(from_maybe.stats().active(), 1, "maybe: active")
+    assert_eq(from_maybe.stats().idle(), 1, "maybe: idle")
+    assert_eq(from_maybe.stats().total(), 2, "maybe: total")
+    assert_eq(from_maybe.stats().wait_count(), 0, "maybe: wait_count")
+    assert(not from_maybe.is_closed(), "maybe: open")
+
+    var pools: List[ConnectionPool] = List[ConnectionPool]::new(2)
+    pools.push(pool_with_one_active())
+    let from_list = pools.get(0)
+    assert_eq(from_list.config().min_connections(), 3, "list: min_connections")
+    assert_eq(from_list.config().max_connections(), 5, "list: max_connections")
+    assert_eq(from_list.config().idle_timeout_ms(), 30000, "list: idle_timeout_ms")
+    assert_eq(from_list.config().connect_timeout_ms(), 5000, "list: connect_timeout_ms")
+    assert_eq(from_list.stats().active(), 1, "list: active")
+    assert_eq(from_list.stats().idle(), 1, "list: idle")
+    assert_eq(from_list.stats().total(), 2, "list: total")
+    assert_eq(from_list.stats().wait_count(), 0, "list: wait_count")
+    assert(not from_list.is_closed(), "list: open")
+    return 0
+}

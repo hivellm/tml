@@ -1,0 +1,34 @@
+// Regression test for phase0w: a generic class annotation keeps its type
+// arguments, so the constructor's literal argument is checked against T.
+// `Box[I32]` resolved to the class `Box` with no arguments, the checker had no
+// T for `Box::new(42)`, the literal defaulted to I64 and the generator called
+// `Box__I32_new_I64`, which does not exist (only `Box__I32_new_I32` does).
+
+use test
+
+class Holder[T] {
+    value: T
+
+    new(value: T) {
+        this.value = value
+    }
+
+    func get(this) -> T {
+        return this.value
+    }
+}
+
+@test
+func test_generic_class_ctor_literal_takes_class_arg() -> I32 {
+    let h: Holder[I32] = Holder::new(42)
+    assert_eq(h.get(), 42, "Holder[I32] holds the I32 literal")
+    return 0
+}
+
+@test
+func test_generic_class_ctor_literal_takes_narrow_class_arg() -> I32 {
+    let h: Holder[I16] = Holder::new(-7)
+    let v: I16 = h.get()
+    assert(v == -7, "Holder[I16] holds the I16 literal")
+    return 0
+}

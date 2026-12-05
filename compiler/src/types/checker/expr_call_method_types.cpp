@@ -24,6 +24,63 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                                                   const TypePtr& obj_type,
                                                   const std::string& method_name)
     -> std::optional<TypePtr> {
+    // Closure arguments of the Maybe/Outcome methods below are checked against
+    // the function type the library signature gives them (option.tml,
+    // result.tml), with the receiver's type arguments substituted. The known
+    // parts of that type are the closure's context (see check_closure): an
+    // untyped parameter takes the payload type, and a bare literal in the body
+    // is typed by the expected return type. `ret == nullptr` stands for a
+    // method type parameter that only the closure fixes (the `U` of map[U]); a
+    // fresh type variable keeps that position open.
+    auto check_callable_arg = [this](const parser::Expr& arg, std::vector<TypePtr> params,
+                                     TypePtr ret) -> TypePtr {
+        return check_expr(arg, make_func(std::move(params), ret ? ret : env_.fresh_type_var()));
+    };
+    // The type a closure or function argument returns (resolved; it may still
+    // be a type variable), or nullptr when the argument is not callable.
+    auto callable_return = [this](const TypePtr& callable) -> TypePtr {
+        if (!callable) {
+            return nullptr;
+        }
+        TypePtr resolved = env_.resolve(callable);
+        TypePtr ret;
+        if (resolved->is<ClosureType>()) {
+            ret = resolved->as<ClosureType>().return_type;
+        } else if (resolved->is<FuncType>()) {
+            ret = resolved->as<FuncType>().return_type;
+        }
+        return ret ? env_.resolve(ret) : nullptr;
+    };
+    // `x.map_or(default, f)`: U is the default's type when the default fixes
+    // it, otherwise the closure's return type. A bare literal default does not
+    // fix U: it is checked after the closure, against U (the same order the
+    // generic signature path uses, see check_generic_method_args).
+    auto check_map_or = [&](const parser::MethodCallExpr& mcall,
+                            const TypePtr& payload) -> TypePtr {
+        const parser::Expr& default_arg = *mcall.args[0];
+        bool default_is_literal =
+            default_arg.is<parser::LiteralExpr>() ||
+            (default_arg.is<parser::UnaryExpr>() &&
+             default_arg.as<parser::UnaryExpr>().op == parser::UnaryOp::Neg &&
+             default_arg.as<parser::UnaryExpr>().operand->is<parser::LiteralExpr>());
+        if (!default_is_literal) {
+            TypePtr u_type = check_expr(default_arg);
+            if (mcall.args.size() >= 2) {
+                check_callable_arg(*mcall.args[1], {payload}, u_type);
+            }
+            return u_type;
+        }
+        TypePtr u_type;
+        if (mcall.args.size() >= 2) {
+            u_type = callable_return(check_callable_arg(*mcall.args[1], {payload}, nullptr));
+            if (u_type && u_type->is<TypeVar>()) {
+                u_type = nullptr; // the closure did not fix U
+            }
+        }
+        TypePtr default_type = u_type ? check_expr(default_arg, u_type) : check_expr(default_arg);
+        return u_type ? u_type : default_type;
+    };
+
     // Handle Ordering enum methods
     if (obj_type->is<NamedType>()) {
         auto& named = obj_type->as<NamedType>();
@@ -57,21 +114,25 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return inner_type;
             }
 
-            // unwrap_or(default), unwrap_or_else(f), unwrap_or_default() return T
+            // unwrap_or(default: T), unwrap_or_else(f: func() -> T),
+            // unwrap_or_default() return T
             if (method_name == "unwrap_or" || method_name == "unwrap_or_else" ||
                 method_name == "unwrap_or_default") {
+                if (!call.args.empty()) {
+                    if (method_name == "unwrap_or") {
+                        check_expr(*call.args[0], inner_type);
+                    } else if (method_name == "unwrap_or_else") {
+                        check_callable_arg(*call.args[0], {}, inner_type);
+                    }
+                }
                 return inner_type;
             }
 
-            // map(f: T -> U) returns Maybe[U]
+            // map(f: func(T) -> U) returns Maybe[U]
             if (method_name == "map") {
                 if (!call.args.empty()) {
-                    auto f_type = check_expr(*call.args[0]);
-                    TypePtr u_type = nullptr;
-                    if (f_type && f_type->is<ClosureType>())
-                        u_type = f_type->as<ClosureType>().return_type;
-                    else if (f_type && f_type->is<FuncType>())
-                        u_type = f_type->as<FuncType>().return_type;
+                    TypePtr u_type =
+                        callable_return(check_callable_arg(*call.args[0], {inner_type}, nullptr));
                     if (u_type) {
                         auto result = std::make_shared<Type>();
                         result->kind = NamedType{"Maybe", "", {u_type}};
@@ -81,24 +142,23 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return obj_type;
             }
 
-            // and_then(f: T -> Maybe[U]) returns Maybe[U]
+            // and_then(f: func(T) -> Maybe[U]) returns Maybe[U]
             if (method_name == "and_then") {
                 if (!call.args.empty()) {
-                    auto f_type = check_expr(*call.args[0]);
-                    TypePtr ret = nullptr;
-                    if (f_type && f_type->is<ClosureType>())
-                        ret = f_type->as<ClosureType>().return_type;
-                    else if (f_type && f_type->is<FuncType>())
-                        ret = f_type->as<FuncType>().return_type;
                     // ret is already Maybe[U] — return it directly
-                    if (ret)
+                    if (TypePtr ret = callable_return(
+                            check_callable_arg(*call.args[0], {inner_type}, nullptr))) {
                         return ret;
+                    }
                 }
                 return obj_type;
             }
 
-            // or_else(f) returns Maybe[T]
+            // or_else(f: func() -> Maybe[T]) returns Maybe[T]
             if (method_name == "or_else") {
+                if (!call.args.empty()) {
+                    check_callable_arg(*call.args[0], {}, obj_type);
+                }
                 return obj_type;
             }
 
@@ -107,8 +167,11 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return make_primitive(PrimitiveKind::Bool);
             }
 
-            // filter(predicate) returns Maybe[T]
+            // filter(predicate: func(ref T) -> Bool) returns Maybe[T]
             if (method_name == "filter") {
+                if (!call.args.empty()) {
+                    check_callable_arg(*call.args[0], {make_ref(inner_type)}, make_bool());
+                }
                 return obj_type;
             }
 
@@ -130,10 +193,10 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return obj_type;
             }
 
-            // map_or(default, f) returns U
+            // map_or(default: U, f: func(T) -> U) returns U
             if (method_name == "map_or") {
                 if (call.args.size() >= 1) {
-                    return check_expr(*call.args[0]); // Type of default
+                    return check_map_or(call, inner_type);
                 }
                 return inner_type;
             }
@@ -148,15 +211,12 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return obj_type;
             }
 
-            // ok_or_else(f) returns Outcome[T, E]
+            // ok_or_else(err_fn: func() -> E) returns Outcome[T, E]
             if (method_name == "ok_or_else") {
                 // Infer E from the closure's return type
                 if (!call.args.empty()) {
-                    TypePtr closure_type = check_expr(*call.args[0]);
-                    TypePtr err_type;
-                    if (closure_type && closure_type->is<FuncType>()) {
-                        err_type = closure_type->as<FuncType>().return_type;
-                    }
+                    TypePtr err_type =
+                        callable_return(check_callable_arg(*call.args[0], {}, nullptr));
                     if (!err_type) {
                         err_type = make_unit();
                     }
@@ -255,10 +315,10 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return obj_type;
             }
 
-            // is_just_and(pred) returns Bool
+            // is_just_and(pred: func(ref T) -> Bool) returns Bool
             if (method_name == "is_just_and") {
                 if (!call.args.empty()) {
-                    check_expr(*call.args[0]);
+                    check_callable_arg(*call.args[0], {make_ref(inner_type)}, make_bool());
                 }
                 return make_primitive(PrimitiveKind::Bool);
             }
@@ -271,22 +331,29 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return make_unit();
             }
 
-            // map_or_else(default_fn, f) returns U
+            // map_or_else(default_fn: func() -> U, f: func(T) -> U) returns U
             if (method_name == "map_or_else") {
                 if (call.args.size() >= 1) {
-                    TypePtr default_fn_type = check_expr(*call.args[0]);
-                    // Infer U from default_fn's return type
-                    if (default_fn_type && default_fn_type->is<FuncType>()) {
-                        return default_fn_type->as<FuncType>().return_type;
+                    // Infer U from default_fn's return type, then check f against it
+                    TypePtr u_type =
+                        callable_return(check_callable_arg(*call.args[0], {}, nullptr));
+                    if (call.args.size() >= 2) {
+                        check_callable_arg(*call.args[1], {inner_type}, u_type);
+                    }
+                    if (u_type && !u_type->is<TypeVar>()) {
+                        return u_type;
                     }
                 }
                 return inner_type;
             }
 
-            // iter() returns MaybeIter[T]
+            // iter() returns MaybeIter[T], declared in core::types::option. The
+            // module path lets the methods of the result (`it.next()`) resolve
+            // in a file that does not import MaybeIter.
             if (method_name == "iter") {
                 std::vector<TypePtr> type_args = {inner_type};
-                return std::make_shared<Type>(NamedType{"MaybeIter", "", std::move(type_args)});
+                return std::make_shared<Type>(
+                    NamedType{"MaybeIter", "core::types::option", std::move(type_args)});
             }
 
             // transpose() returns Outcome[Maybe[T_inner], E] for Maybe[Outcome[T_inner, E]]
@@ -389,8 +456,14 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return make_primitive(PrimitiveKind::Bool);
             }
 
-            // is_ok_and(predicate), is_err_and(predicate) return Bool
+            // is_ok_and(predicate: func(T) -> Bool),
+            // is_err_and(predicate: func(E) -> Bool) return Bool
             if (method_name == "is_ok_and" || method_name == "is_err_and") {
+                if (!call.args.empty()) {
+                    check_callable_arg(*call.args[0],
+                                       {method_name == "is_ok_and" ? ok_type : err_type},
+                                       make_bool());
+                }
                 return make_primitive(PrimitiveKind::Bool);
             }
 
@@ -404,21 +477,25 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return err_type;
             }
 
-            // unwrap_or(default), unwrap_or_else(f), unwrap_or_default() return T
+            // unwrap_or(default: T), unwrap_or_else(f: func(E) -> T),
+            // unwrap_or_default() return T
             if (method_name == "unwrap_or" || method_name == "unwrap_or_else" ||
                 method_name == "unwrap_or_default") {
+                if (!call.args.empty()) {
+                    if (method_name == "unwrap_or") {
+                        check_expr(*call.args[0], ok_type);
+                    } else if (method_name == "unwrap_or_else") {
+                        check_callable_arg(*call.args[0], {err_type}, ok_type);
+                    }
+                }
                 return ok_type;
             }
 
-            // map(f: T -> U) returns Outcome[U, E]
+            // map(f: func(T) -> U) returns Outcome[U, E]
             if (method_name == "map") {
                 if (!call.args.empty()) {
-                    auto f_type = check_expr(*call.args[0]);
-                    TypePtr u_type = nullptr;
-                    if (f_type && f_type->is<ClosureType>())
-                        u_type = f_type->as<ClosureType>().return_type;
-                    else if (f_type && f_type->is<FuncType>())
-                        u_type = f_type->as<FuncType>().return_type;
+                    TypePtr u_type =
+                        callable_return(check_callable_arg(*call.args[0], {ok_type}, nullptr));
                     if (u_type) {
                         auto result = std::make_shared<Type>();
                         result->kind = NamedType{"Outcome", "", {u_type, err_type}};
@@ -428,15 +505,11 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return obj_type;
             }
 
-            // map_err(f: E -> F) returns Outcome[T, F]
+            // map_err(f: func(E) -> F) returns Outcome[T, F]
             if (method_name == "map_err") {
                 if (!call.args.empty()) {
-                    auto f_type = check_expr(*call.args[0]);
-                    TypePtr f_err = nullptr;
-                    if (f_type && f_type->is<ClosureType>())
-                        f_err = f_type->as<ClosureType>().return_type;
-                    else if (f_type && f_type->is<FuncType>())
-                        f_err = f_type->as<FuncType>().return_type;
+                    TypePtr f_err =
+                        callable_return(check_callable_arg(*call.args[0], {err_type}, nullptr));
                     if (f_err) {
                         auto result = std::make_shared<Type>();
                         result->kind = NamedType{"Outcome", "", {ok_type, f_err}};
@@ -446,43 +519,51 @@ auto TypeChecker::check_method_call_builtin_types(const parser::MethodCallExpr& 
                 return obj_type;
             }
 
-            // map_or(default, f) returns U (the default/mapped type)
+            // map_or(default: U, f: func(T) -> U) returns U
             if (method_name == "map_or") {
                 if (call.args.size() >= 1) {
-                    return check_expr(*call.args[0]); // Type of default
+                    return check_map_or(call, ok_type);
                 }
                 return ok_type;
             }
 
-            // map_or_else(default_fn, f) returns U
+            // map_or_else(default_fn: func(E) -> U, f: func(T) -> U) returns U
             if (method_name == "map_or_else") {
                 if (call.args.size() >= 1) {
-                    TypePtr default_fn_type = check_expr(*call.args[0]);
-                    if (default_fn_type && default_fn_type->is<FuncType>()) {
-                        return default_fn_type->as<FuncType>().return_type;
+                    // Infer U from default_fn's return type, then check f against it
+                    TypePtr u_type =
+                        callable_return(check_callable_arg(*call.args[0], {err_type}, nullptr));
+                    if (call.args.size() >= 2) {
+                        check_callable_arg(*call.args[1], {ok_type}, u_type);
+                    }
+                    if (u_type && !u_type->is<TypeVar>()) {
+                        return u_type;
                     }
                 }
                 return ok_type;
             }
 
-            // and_then(f: T -> Outcome[U, E]) returns Outcome[U, E]
+            // and_then(f: func(T) -> Outcome[U, E]) returns Outcome[U, E]
             if (method_name == "and_then") {
                 if (!call.args.empty()) {
-                    auto f_type = check_expr(*call.args[0]);
-                    TypePtr ret = nullptr;
-                    if (f_type && f_type->is<ClosureType>())
-                        ret = f_type->as<ClosureType>().return_type;
-                    else if (f_type && f_type->is<FuncType>())
-                        ret = f_type->as<FuncType>().return_type;
                     // ret is already Outcome[U, E] — return directly
-                    if (ret)
+                    if (TypePtr ret = callable_return(
+                            check_callable_arg(*call.args[0], {ok_type}, nullptr))) {
                         return ret;
+                    }
                 }
                 return obj_type;
             }
 
-            // or_else(f) returns Outcome[T, F]
+            // or_else(f: func(E) -> Outcome[T, F]) returns Outcome[T, F]
             if (method_name == "or_else") {
+                if (!call.args.empty()) {
+                    TypePtr ret =
+                        callable_return(check_callable_arg(*call.args[0], {err_type}, nullptr));
+                    if (ret && !ret->is<TypeVar>()) {
+                        return ret;
+                    }
+                }
                 return obj_type;
             }
 

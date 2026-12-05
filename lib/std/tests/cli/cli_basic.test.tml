@@ -129,7 +129,7 @@ func test_matches_drop() -> I32 {
 // --- App::parse (uses real OS args) ---
 
 @test
-func test_app_parse_no_args() -> I32 {
+func test_app_parse_does_not_crash() -> I32 {
     // App::parse() reads from os::args — in test context args is just the test binary
     let app = App::new("test-app")
     let result = app.parse()

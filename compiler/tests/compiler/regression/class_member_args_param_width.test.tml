@@ -1,0 +1,36 @@
+// Regression test for phase0w: the arguments of a class constructor, a static
+// method and an instance method are checked against their parameter types.
+// The constructor's literal was checked with no expected type (I64, so the
+// generator asked for `Scaler_new_I64`), and the arguments of class methods
+// were not checked at all, so an I16 parameter received an i32 or i64 value.
+
+use test
+
+class Scaler {
+    factor: I16
+
+    new(factor: I16) {
+        this.factor = factor
+    }
+
+    func apply(this, value: I16) -> I16 {
+        return this.factor * value
+    }
+
+    static func twice(value: I16) -> I16 {
+        return value * 2
+    }
+}
+
+@test
+func test_constructor_and_method_literals_take_param_type() -> I32 {
+    let s: Scaler = Scaler::new(3)
+    assert(s.apply(100) == 300, "constructor and instance method arguments are I16")
+    return 0
+}
+
+@test
+func test_static_method_literal_takes_param_type() -> I32 {
+    assert(Scaler::twice(1000) == 2000, "static method argument is I16")
+    return 0
+}

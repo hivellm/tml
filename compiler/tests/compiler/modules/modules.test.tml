@@ -8,12 +8,13 @@ use test::{assert_eq}
 // ============================================================================
 // Core Memory Module (core::mem)
 // Functions: alloc, dealloc, read_i32, write_i32, ptr_offset
+// Units: alloc(I64) takes bytes, alloc(I32) takes a count of 4-byte slots, ptr_offset on *Unit moves bytes.
 // ============================================================================
 
 @test
 func test_mem_alloc_dealloc() -> I32 {
     // Allocate memory for 10 i32 values
-    let ptr: *Unit = alloc(10)
+    let ptr: *Unit = alloc(40)
 
     // Write a value
     write_i32(ptr, 42)
@@ -30,7 +31,7 @@ func test_mem_alloc_dealloc() -> I32 {
 
 @test
 func test_mem_multiple_writes() -> I32 {
-    let ptr: *Unit = alloc(5)
+    let ptr: *Unit = alloc(20)
 
     // Write value at base
     write_i32(ptr, 100)
@@ -45,16 +46,16 @@ func test_mem_multiple_writes() -> I32 {
 
 @test
 func test_mem_ptr_offset() -> I32 {
-    let ptr: *Unit = alloc(10)
+    let ptr: *Unit = alloc(40)
 
     // Write at base
     write_i32(ptr, 10)
 
     // Get offset pointer and write
-    let ptr1: *Unit = ptr_offset(ptr, 1)
+    let ptr1: *Unit = ptr_offset(ptr, 4)
     write_i32(ptr1, 20)
 
-    let ptr2: *Unit = ptr_offset(ptr, 2)
+    let ptr2: *Unit = ptr_offset(ptr, 8)
     write_i32(ptr2, 30)
 
     // Read back all values
@@ -68,7 +69,7 @@ func test_mem_ptr_offset() -> I32 {
 
 @test
 func test_mem_negative_values() -> I32 {
-    let ptr: *Unit = alloc(1)
+    let ptr: *Unit = alloc(4)
 
     write_i32(ptr, -100)
     let val: I32 = read_i32(ptr)
@@ -80,7 +81,7 @@ func test_mem_negative_values() -> I32 {
 
 @test
 func test_mem_zero_value() -> I32 {
-    let ptr: *Unit = alloc(1)
+    let ptr: *Unit = alloc(4)
 
     write_i32(ptr, 0)
     let val: I32 = read_i32(ptr)
@@ -128,7 +129,7 @@ func test_test_module_assert_ne() -> I32 {
 @test
 func test_combined_module_usage() -> I32 {
     // Use both test and core::mem modules together
-    let ptr: *Unit = alloc(1)
+    let ptr: *Unit = alloc(4)
     write_i32(ptr, 999)
 
     let val: I32 = read_i32(ptr)
@@ -145,22 +146,22 @@ func test_combined_module_usage() -> I32 {
 @test
 func test_array_pattern() -> I32 {
     // Simulate an array of 5 elements
-    let arr: *Unit = alloc(5)
+    let arr: *Unit = alloc(20)
 
     // Write values 0, 10, 20, 30, 40
     write_i32(arr, 0)
-    write_i32(ptr_offset(arr, 1), 10)
-    write_i32(ptr_offset(arr, 2), 20)
-    write_i32(ptr_offset(arr, 3), 30)
-    write_i32(ptr_offset(arr, 4), 40)
+    write_i32(ptr_offset(arr, 4), 10)
+    write_i32(ptr_offset(arr, 8), 20)
+    write_i32(ptr_offset(arr, 12), 30)
+    write_i32(ptr_offset(arr, 16), 40)
 
     // Sum all values
     let mut sum: I32 = 0
     sum = sum + read_i32(arr)
-    sum = sum + read_i32(ptr_offset(arr, 1))
-    sum = sum + read_i32(ptr_offset(arr, 2))
-    sum = sum + read_i32(ptr_offset(arr, 3))
     sum = sum + read_i32(ptr_offset(arr, 4))
+    sum = sum + read_i32(ptr_offset(arr, 8))
+    sum = sum + read_i32(ptr_offset(arr, 12))
+    sum = sum + read_i32(ptr_offset(arr, 16))
 
     assert_eq(sum, 100, "sum should be 0+10+20+30+40=100")
 
@@ -170,7 +171,7 @@ func test_array_pattern() -> I32 {
 
 @test
 func test_overwrite_values() -> I32 {
-    let ptr: *Unit = alloc(1)
+    let ptr: *Unit = alloc(4)
 
     // Write initial value
     write_i32(ptr, 1)

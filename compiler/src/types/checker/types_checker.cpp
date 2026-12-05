@@ -91,7 +91,8 @@ auto TypeChecker::check_array(const parser::ArrayExpr& array, TypePtr expected_t
         array.kind);
 }
 
-auto TypeChecker::check_struct_expr(const parser::StructExpr& struct_expr) -> TypePtr {
+auto TypeChecker::check_struct_expr(const parser::StructExpr& struct_expr, TypePtr expected)
+    -> TypePtr {
     std::string name = struct_expr.path.segments.empty() ? "" : struct_expr.path.segments.back();
     auto struct_def = env_.lookup_struct(name);
 
@@ -100,6 +101,34 @@ auto TypeChecker::check_struct_expr(const parser::StructExpr& struct_expr) -> Ty
         std::unordered_set<std::string> provided_fields;
         for (const auto& [field_name, field_expr] : struct_expr.fields) {
             provided_fields.insert(field_name);
+        }
+
+        // The type arguments of a generic struct, when the literal names them
+        // (`Pair[I32] { a: 1 }`) or the expected type does (`let p: Pair[I32]
+        // = Pair { a: 1 }`), stand for its type parameters in the field types,
+        // so a literal field value takes the concrete width.
+        std::unordered_map<std::string, TypePtr> field_subs;
+        if (!struct_def->type_params.empty()) {
+            if (struct_expr.generics.has_value() && !struct_expr.generics->args.empty()) {
+                const auto& args = struct_expr.generics->args;
+                for (size_t i = 0; i < struct_def->type_params.size() && i < args.size(); ++i) {
+                    if (!args[i].is_const && args[i].is_type()) {
+                        field_subs[struct_def->type_params[i]] = resolve_type(*args[i].as_type());
+                    }
+                }
+            } else if (expected) {
+                TypePtr resolved = env_.resolve(expected);
+                if (resolved && resolved->is<NamedType>() &&
+                    resolved->as<NamedType>().name == name) {
+                    const auto& expected_args = resolved->as<NamedType>().type_args;
+                    for (size_t i = 0;
+                         i < struct_def->type_params.size() && i < expected_args.size(); ++i) {
+                        if (expected_args[i] && !expected_args[i]->is<ConstGenericType>()) {
+                            field_subs[struct_def->type_params[i]] = expected_args[i];
+                        }
+                    }
+                }
+            }
         }
 
         // Check field expressions with expected field types for coercion
@@ -111,7 +140,8 @@ auto TypeChecker::check_struct_expr(const parser::StructExpr& struct_expr) -> Ty
             bool field_found = false;
             for (const auto& fld : struct_def->fields) {
                 if (fld.name == field_name) {
-                    expected_field_type = fld.type;
+                    expected_field_type =
+                        field_subs.empty() ? fld.type : substitute_type(fld.type, field_subs);
                     field_found = true;
                     break;
                 }
@@ -259,7 +289,103 @@ auto TypeChecker::check_struct_expr(const parser::StructExpr& struct_expr) -> Ty
     return make_unit();
 }
 
-auto TypeChecker::check_closure(const parser::ClosureExpr& closure) -> TypePtr {
+/// True when `type` is fully known: no unbound type variable, no generic
+/// parameter, and no bare name that is not a declared type. A bare name with
+/// no module path and no type arguments that the environment does not know is
+/// a type parameter of a library signature that leaked through an incomplete
+/// substitution (for example the `U` of `map[U]` before the closure fixed it);
+/// such a type must not be used as the context of a closure body.
+/// Also used by check_call (expr_call.cpp) for constructor parameters.
+auto is_known_type(TypeEnv& env, const TypePtr& type) -> bool {
+    if (!type) {
+        return false;
+    }
+    TypePtr resolved = env.resolve(type);
+    if (!resolved) {
+        return false;
+    }
+    if (resolved->is<TypeVar>() || resolved->is<GenericType>() ||
+        resolved->is<ConstGenericType>()) {
+        return false;
+    }
+    if (resolved->is<PrimitiveType>()) {
+        return true;
+    }
+    if (resolved->is<NamedType>()) {
+        const auto& named = resolved->as<NamedType>();
+        if (named.type_args.empty() && named.module_path.empty() &&
+            env.builtin_types().find(named.name) == env.builtin_types().end() &&
+            !env.lookup_struct(named.name) && !env.lookup_enum(named.name) &&
+            !env.lookup_class(named.name) && !env.lookup_interface(named.name) &&
+            !env.lookup_type_alias(named.name)) {
+            return false;
+        }
+        for (const auto& arg : named.type_args) {
+            if (!is_known_type(env, arg)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (resolved->is<RefType>()) {
+        return is_known_type(env, resolved->as<RefType>().inner);
+    }
+    if (resolved->is<PtrType>()) {
+        return is_known_type(env, resolved->as<PtrType>().inner);
+    }
+    if (resolved->is<ArrayType>()) {
+        return is_known_type(env, resolved->as<ArrayType>().element);
+    }
+    if (resolved->is<SliceType>()) {
+        return is_known_type(env, resolved->as<SliceType>().element);
+    }
+    if (resolved->is<TupleType>()) {
+        for (const auto& elem : resolved->as<TupleType>().elements) {
+            if (!is_known_type(env, elem)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (resolved->is<FuncType>()) {
+        const auto& func = resolved->as<FuncType>();
+        for (const auto& param : func.params) {
+            if (!is_known_type(env, param)) {
+                return false;
+            }
+        }
+        return is_known_type(env, func.return_type);
+    }
+    if (resolved->is<ClosureType>()) {
+        const auto& clos = resolved->as<ClosureType>();
+        for (const auto& param : clos.params) {
+            if (!is_known_type(env, param)) {
+                return false;
+            }
+        }
+        return is_known_type(env, clos.return_type);
+    }
+    // dyn/impl behavior, class and interface types name declared entities.
+    return true;
+}
+
+auto TypeChecker::check_closure(const parser::ClosureExpr& closure, TypePtr expected) -> TypePtr {
+    // The expected function type, when the context gives one (a parameter of
+    // type `func(A) -> R`, an annotated binding). Its known parts are the
+    // context of the closure: an untyped parameter takes the expected
+    // parameter type, and the body is checked against the expected return
+    // type, so a bare literal in the body is typed by the context instead of
+    // by the literal default. Unknown parts (a type parameter not fixed yet)
+    // are left to unification after the body has been checked.
+    const FuncType* expected_func = nullptr;
+    if (expected) {
+        TypePtr resolved_expected = env_.resolve(expected);
+        if (resolved_expected && resolved_expected->is<FuncType>()) {
+            expected_func = &resolved_expected->as<FuncType>();
+            expected = resolved_expected; // keep the FuncType alive
+        }
+    }
+
     // Save parent scope to detect captures
     auto parent_scope = env_.current_scope();
 
@@ -271,11 +397,27 @@ auto TypeChecker::check_closure(const parser::ClosureExpr& closure) -> TypePtr {
     std::vector<CapturedVar> captures;
     collect_captures_from_expr(*closure.body, temp_scope, parent_scope, captures);
 
-    // Define parameters in closure scope (reuse the same scope)
+    // An expected type with a different arity is not this closure's context;
+    // the mismatch is reported where the closure is used, as before.
+    if (expected_func && expected_func->params.size() != closure.params.size()) {
+        expected_func = nullptr;
+    }
+
+    // Define parameters in closure scope (reuse the same scope). An explicit
+    // annotation always wins; an untyped parameter takes the expected
+    // parameter type when that type is known.
     auto closure_scope = temp_scope;
     std::vector<TypePtr> param_types;
-    for (const auto& [pattern, type_opt] : closure.params) {
-        TypePtr ptype = type_opt ? resolve_type(**type_opt) : env_.fresh_type_var();
+    for (size_t param_idx = 0; param_idx < closure.params.size(); ++param_idx) {
+        const auto& [pattern, type_opt] = closure.params[param_idx];
+        TypePtr ptype;
+        if (type_opt) {
+            ptype = resolve_type(**type_opt);
+        } else if (expected_func && is_known_type(env_, expected_func->params[param_idx])) {
+            ptype = env_.resolve(expected_func->params[param_idx]);
+        } else {
+            ptype = env_.fresh_type_var();
+        }
         param_types.push_back(ptype);
         if (pattern->is<parser::IdentPattern>()) {
             auto& ident = pattern->as<parser::IdentPattern>();
@@ -292,12 +434,23 @@ auto TypeChecker::check_closure(const parser::ClosureExpr& closure) -> TypePtr {
     // Save the enclosing function's return type and set the closure's
     // return type so that `return` statements inside the closure body
     // are type-checked against the closure's declared return type.
+    //
+    // The body is checked against the closure's return type: the declared one
+    // when the source writes it (it always wins), otherwise the expected
+    // return type when the context knows it. A bare literal in the body, or
+    // in a `return` inside it, is then typed by that context.
     TypePtr saved_return_type = current_return_type_;
+    TypePtr body_expected = nullptr;
     if (closure.return_type) {
         current_return_type_ = resolve_type(**closure.return_type);
+        body_expected = current_return_type_;
+    } else if (expected_func && is_known_type(env_, expected_func->return_type)) {
+        current_return_type_ = env_.resolve(expected_func->return_type);
+        body_expected = current_return_type_;
     }
 
-    auto body_type = check_expr(*closure.body);
+    auto body_type =
+        body_expected ? check_expr(*closure.body, body_expected) : check_expr(*closure.body);
     TypePtr return_type = closure.return_type ? current_return_type_ : body_type;
 
     // Restore the enclosing function's return type

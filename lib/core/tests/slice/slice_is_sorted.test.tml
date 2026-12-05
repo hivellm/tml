@@ -6,10 +6,10 @@ use core::slice::{Slice, MutSlice}
 func test_is_sorted_ascending() -> I32 {
     let ptr: *Unit = alloc(20)
     atomic_store(ptr, 1)
-    atomic_store(ptr_offset(ptr, 1), 2)
-    atomic_store(ptr_offset(ptr, 2), 3)
-    atomic_store(ptr_offset(ptr, 3), 4)
-    atomic_store(ptr_offset(ptr, 4), 5)
+    atomic_store(ptr_offset(ptr, 4), 2)
+    atomic_store(ptr_offset(ptr, 8), 3)
+    atomic_store(ptr_offset(ptr, 12), 4)
+    atomic_store(ptr_offset(ptr, 16), 5)
 
     let s: MutSlice[I32] = MutSlice { data: ptr, len: 5 }
     assert(s.is_sorted(), "ascending should be sorted")
@@ -22,8 +22,8 @@ func test_is_sorted_ascending() -> I32 {
 func test_is_sorted_unsorted() -> I32 {
     let ptr: *Unit = alloc(12)
     atomic_store(ptr, 3)
-    atomic_store(ptr_offset(ptr, 1), 1)
-    atomic_store(ptr_offset(ptr, 2), 2)
+    atomic_store(ptr_offset(ptr, 4), 1)
+    atomic_store(ptr_offset(ptr, 8), 2)
 
     let s: MutSlice[I32] = MutSlice { data: ptr, len: 3 }
     assert(not s.is_sorted(), "unsorted should not be sorted")

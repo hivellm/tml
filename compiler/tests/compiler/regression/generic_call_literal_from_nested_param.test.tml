@@ -1,0 +1,33 @@
+// Regression test for phase0w: a type parameter bound by a parameter that
+// contains it (`m: Maybe[T]`) gives the context to a bare literal of a
+// parameter that is the type parameter itself (`default_val: T`).
+// `unwrap_or(x, 0)` with x: Maybe[I32] typed `0` as I64, the generator
+// instantiated `unwrap_or[I64]` and passed it a Maybe[I32].
+
+use test
+use std::types
+
+func pick[T](m: Maybe[T], fallback: T) -> T {
+    return when m {
+        Just(v) => v,
+        Nothing => fallback,
+    }
+}
+
+@test
+func test_local_generic_literal_takes_nested_binding() -> I32 {
+    let x: Maybe[I32] = Nothing
+    let v: I32 = pick(x, -7)
+    assert_eq(v, -7, "fallback literal is I32")
+    return 0
+}
+
+@test
+func test_library_unwrap_or_literal_takes_nested_binding() -> I32 {
+    let x: Maybe[I16] = Just(300)
+    let y: Maybe[I16] = Nothing
+    let a: I16 = unwrap_or(x, 0)
+    let b: I16 = unwrap_or(y, 12)
+    assert(a == 300 and b == 12, "unwrap_or instantiated with T = I16")
+    return 0
+}

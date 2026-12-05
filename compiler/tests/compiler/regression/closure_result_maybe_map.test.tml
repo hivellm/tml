@@ -1,0 +1,40 @@
+// Regression test for phase0w: Maybe::map with an untyped inline closure.
+// The AST generator built the result as Maybe[<LLVM type of the body>]. With a
+// bare literal (I64 by default) the body `x * 2` came out i64, so the result was
+// Maybe[I64] while the binding is Maybe[I32] (K001). The parameter of an untyped
+// closure must be the payload type and the result the closure's return type.
+
+use test
+
+@test
+func test_maybe_map_bare_literal() -> I32 {
+    let opt: Maybe[I32] = Just(5)
+    let mapped: Maybe[I32] = opt.map(do(x) x * 2)
+    assert(mapped.is_just(), "map on Just yields Just")
+    assert_eq(mapped.unwrap(), 10, "map applies the closure")
+    return 0
+}
+
+@test
+func test_maybe_map_typed_literal() -> I32 {
+    let opt: Maybe[I32] = Just(6)
+    let mapped: Maybe[I32] = opt.map(do(x) x * (2 as I32))
+    assert_eq(mapped.unwrap(), 12, "map with a typed literal in the body")
+    return 0
+}
+
+@test
+func test_maybe_map_nothing() -> I32 {
+    let opt: Maybe[I32] = Nothing
+    let mapped: Maybe[I32] = opt.map(do(x) x * 2)
+    assert(mapped.is_nothing(), "map on Nothing yields Nothing")
+    return 0
+}
+
+@test
+func test_maybe_map_to_other_type() -> I32 {
+    let opt: Maybe[I32] = Just(7)
+    let mapped: Maybe[I64] = opt.map(do(x) x as I64 + 100)
+    assert_eq(mapped.unwrap(), 107, "map to a wider payload type")
+    return 0
+}

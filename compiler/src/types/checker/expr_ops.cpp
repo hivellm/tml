@@ -34,8 +34,78 @@ static bool is_literal_zero(const parser::Expr& expr) {
     return false;
 }
 
-auto TypeChecker::check_binary(const parser::BinaryExpr& binary) -> TypePtr {
-    auto left = check_expr(*binary.left);
+/// True for an unsuffixed integer or float literal, negated or not: an operand
+/// whose type comes from its context (docs/specs/04-TYPES.md §2.1.1, rule 2).
+static bool is_context_literal(const parser::Expr& expr) {
+    const parser::Expr* leaf = &expr;
+    if (leaf->is<parser::UnaryExpr>()) {
+        const auto& unary = leaf->as<parser::UnaryExpr>();
+        if (unary.op != parser::UnaryOp::Neg) {
+            return false;
+        }
+        leaf = unary.operand.get();
+    }
+    if (!leaf->is<parser::LiteralExpr>()) {
+        return false;
+    }
+    const auto& token = leaf->as<parser::LiteralExpr>().token;
+    if (token.kind == lexer::TokenKind::IntLiteral) {
+        return token.int_value().suffix.empty();
+    }
+    if (token.kind == lexer::TokenKind::FloatLiteral) {
+        return token.float_value().suffix.empty();
+    }
+    return false;
+}
+
+auto TypeChecker::check_binary(const parser::BinaryExpr& binary, TypePtr expected) -> TypePtr {
+    // Operators whose result has the type of their operands: the expected type
+    // of the expression is the expected type of the operands. Comparisons give
+    // Bool, so their expected type says nothing about the operands; shifts take
+    // the left operand's type, and their right operand (the count) may differ.
+    const bool result_is_operand =
+        binary.op == parser::BinaryOp::Add || binary.op == parser::BinaryOp::Sub ||
+        binary.op == parser::BinaryOp::Mul || binary.op == parser::BinaryOp::Div ||
+        binary.op == parser::BinaryOp::Mod || binary.op == parser::BinaryOp::BitAnd ||
+        binary.op == parser::BinaryOp::BitOr || binary.op == parser::BinaryOp::BitXor;
+    const bool is_comparison =
+        binary.op == parser::BinaryOp::Lt || binary.op == parser::BinaryOp::Le ||
+        binary.op == parser::BinaryOp::Gt || binary.op == parser::BinaryOp::Ge ||
+        binary.op == parser::BinaryOp::Eq || binary.op == parser::BinaryOp::Ne;
+    const bool is_shift = binary.op == parser::BinaryOp::Shl || binary.op == parser::BinaryOp::Shr;
+
+    // A numeric expected type for the left operand: only for operators whose
+    // result is the left operand's type.
+    TypePtr operand_expected = nullptr;
+    if (expected && (result_is_operand || is_shift)) {
+        TypePtr resolved = env_.resolve(expected);
+        if (resolved && (is_integer_type(resolved) || is_float_type(resolved))) {
+            operand_expected = resolved;
+        }
+    }
+
+    // Rule 2 of §2.1.1, "the other operand": a bare literal on the LEFT of an
+    // arithmetic, bitwise or comparison operator takes the type of the right
+    // operand (`2 * x` with `x: I32` types `2` as I32). The right operand is
+    // then checked first, with the expected type when the result is its type.
+    const bool left_from_right = (result_is_operand || is_comparison) &&
+                                 is_context_literal(*binary.left) &&
+                                 !is_context_literal(*binary.right);
+    TypePtr early_right = nullptr;
+    TypePtr left;
+    if (left_from_right) {
+        early_right = operand_expected ? check_expr(*binary.right, operand_expected)
+                                       : check_expr(*binary.right);
+        TypePtr right_value = env_.resolve(early_right);
+        if (right_value && right_value->is<RefType>()) {
+            right_value = right_value->as<RefType>().inner;
+        }
+        left = check_expr(*binary.left, right_value);
+    } else if (operand_expected) {
+        left = check_expr(*binary.left, operand_expected);
+    } else {
+        left = check_expr(*binary.left);
+    }
 
     // Auto-deref `ref`/`mut ref` operands in value context. A binary operator
     // reads through a reference (e.g. `count + 1` where `count: mut ref I64`
@@ -63,31 +133,49 @@ auto TypeChecker::check_binary(const parser::BinaryExpr& binary) -> TypePtr {
     //
     // Bitwise/shift operators also propagate left type for the same reason.
     // Logical `and`/`or` operate on Bool and don't need propagation.
+    //
+    // Assignment and compound assignment pass the target's type the same way:
+    // `x = 5` and `x += 1` with `x: I32` store an I32.
     TypePtr right;
-    switch (binary.op) {
-    case parser::BinaryOp::Add:
-    case parser::BinaryOp::Sub:
-    case parser::BinaryOp::Mul:
-    case parser::BinaryOp::Div:
-    case parser::BinaryOp::Mod:
-    case parser::BinaryOp::Lt:
-    case parser::BinaryOp::Le:
-    case parser::BinaryOp::Gt:
-    case parser::BinaryOp::Ge:
-    case parser::BinaryOp::Eq:
-    case parser::BinaryOp::Ne:
-    case parser::BinaryOp::BitAnd:
-    case parser::BinaryOp::BitOr:
-    case parser::BinaryOp::BitXor:
-    case parser::BinaryOp::Shl:
-    case parser::BinaryOp::Shr:
-        // Propagate the DEREF'd inner type when `left` is a ref, so a bare
-        // literal RHS infers the pointee type (I64), not `mut ref I64`.
-        right = check_expr(*binary.right, deref_ref(left));
-        break;
-    default:
-        right = check_expr(*binary.right);
-        break;
+    if (left_from_right) {
+        right = early_right;
+    } else {
+        switch (binary.op) {
+        case parser::BinaryOp::Add:
+        case parser::BinaryOp::Sub:
+        case parser::BinaryOp::Mul:
+        case parser::BinaryOp::Div:
+        case parser::BinaryOp::Mod:
+        case parser::BinaryOp::Lt:
+        case parser::BinaryOp::Le:
+        case parser::BinaryOp::Gt:
+        case parser::BinaryOp::Ge:
+        case parser::BinaryOp::Eq:
+        case parser::BinaryOp::Ne:
+        case parser::BinaryOp::BitAnd:
+        case parser::BinaryOp::BitOr:
+        case parser::BinaryOp::BitXor:
+        case parser::BinaryOp::Shl:
+        case parser::BinaryOp::Shr:
+        case parser::BinaryOp::Assign:
+        case parser::BinaryOp::AddAssign:
+        case parser::BinaryOp::SubAssign:
+        case parser::BinaryOp::MulAssign:
+        case parser::BinaryOp::DivAssign:
+        case parser::BinaryOp::ModAssign:
+        case parser::BinaryOp::BitAndAssign:
+        case parser::BinaryOp::BitOrAssign:
+        case parser::BinaryOp::BitXorAssign:
+        case parser::BinaryOp::ShlAssign:
+        case parser::BinaryOp::ShrAssign:
+            // Propagate the DEREF'd inner type when `left` is a ref, so a bare
+            // literal RHS infers the pointee type (I64), not `mut ref I64`.
+            right = check_expr(*binary.right, deref_ref(left));
+            break;
+        default:
+            right = check_expr(*binary.right);
+            break;
+        }
     }
 
     auto check_binary_types = [&](const char* op_name) {
@@ -637,7 +725,7 @@ auto TypeChecker::check_index(const parser::IndexExpr& idx) -> TypePtr {
     return make_unit();
 }
 
-auto TypeChecker::check_block(const parser::BlockExpr& block) -> TypePtr {
+auto TypeChecker::check_block(const parser::BlockExpr& block, TypePtr expected) -> TypePtr {
     TML_DEBUG_LN("[check_block] Entering block with " << block.stmts.size() << " statements");
     env_.push_scope();
     TypePtr result = make_unit();
@@ -672,8 +760,24 @@ auto TypeChecker::check_block(const parser::BlockExpr& block) -> TypePtr {
             warning("Unreachable code after return", (*block.expr)->span, "S016");
         }
         TML_DEBUG_LN("[check_block] Checking trailing expression");
-        // Pass expected return type for implicit returns (array literal inference)
-        result = check_expr(**block.expr, current_return_type_);
+        const parser::Expr& tail = **block.expr;
+        if (expected) {
+            // The value of the block is its tail: the block's expected type
+            // (a typed `let`, a branch, a function's declared return) is the
+            // tail's expected type.
+            result = check_expr(tail, expected);
+        } else if (tail.is<parser::IfExpr>() || tail.is<parser::TernaryExpr>() ||
+                   tail.is<parser::IfLetExpr>() || tail.is<parser::WhenExpr>() ||
+                   tail.is<parser::BlockExpr>() || tail.is<parser::BinaryExpr>() ||
+                   tail.is<parser::StructExpr>()) {
+            // A block with no expected type (a loop body, a statement) has no
+            // context to pass into a form that carries one through; such a
+            // tail is checked as before this form took an expected type.
+            result = check_expr(tail);
+        } else {
+            // Pass expected return type for implicit returns (array literal inference)
+            result = check_expr(tail, current_return_type_);
+        }
     }
 
     // S014: Check for unused local variables before the scope is popped

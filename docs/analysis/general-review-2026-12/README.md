@@ -6,7 +6,8 @@ regarding the project's premise and the way earlier AI models built it.
 
 State reviewed: branch `fix/era0-stabilization` at `95994ff3`, v0.3.90, last
 commit 2026-07-23, with the uncommitted `phase0f` work in the tree. Files 09
-and 10 describe a later state: v0.3.92, the tree at `92affeeb`.
+and 10 describe a later state: v0.3.92, the tree at `92affeeb`. File 13
+describes v0.3.93 (`a026a6c2`) and the work towards v0.3.94.
 
 ## How to read this folder
 
@@ -29,6 +30,7 @@ re-verified) and INFERRED (a conclusion).
 | [10-full-run-file-list-2026-12-05.md](10-full-run-file-list-2026-12-05.md) | The 374 files that did not pass in that run, one by one, grouped by signature. | list for file 09 |
 | [11-layout-experiment-2026-12-05.md](11-layout-experiment-2026-12-05.md) | Does the duplicated layout logic of file 07 produce a wrong program today? | G-150 to G-154 |
 | [12-layout-experiment-probes-2026-12-05.md](12-layout-experiment-probes-2026-12-05.md) | The probe programs of that experiment, the commands, the hashes and the outputs. | list for file 11 |
+| [13-found-during-the-repairs-2026-12-05.md](13-found-during-the-repairs-2026-12-05.md) | What else did the three repairs of the follow-up branch turn up, and what is the state of each item? | G-160 to G-181 |
 
 The LLM council that weighs these facts is in `llm-council/` (method in
 `llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
@@ -132,6 +134,37 @@ summarised in `llm-council/STATUS.md`.
   segmentation fault in every run (G-151, G-152). Reported, not repaired.
 - Other paths size the same enum by other rules; what that does was not run
   (G-153).
+
+**Found during the repairs of 2026-12-05 (file 13).**
+- `tml build` produced a program only when started from the repository root.
+  Repaired in v0.3.93 (G-161).
+- `tml build` and `tml run` lose the entry point of a one-line program in
+  about one build in five, and never with the compiler's own parser (G-160).
+  Same origin as G-138.
+- `alloc` reserves items or bytes depending on the width of its argument.
+  Since v0.3.90 a bare number means bytes, and 30 calls in tests reserved a
+  quarter of what they then used (G-165).
+- Fifteen slice test files counted elements where the compiler has counted
+  bytes since April; 14 of them were failing (G-166).
+- Library structs with the same name collide in the code generator: a test
+  file gets the layout of one module's struct and the methods of the
+  other's. 29 names are declared by two or more library files; four pairs
+  showed in the full run and get a narrow repair in v0.3.94 (G-169).
+- A value kept in a local `Maybe` is not dropped: its destructor does not
+  run, and a list kept that way leaks its buffer (G-177).
+- A function called by a name that several modules declare is chosen by the
+  order of a hash table, not by the file's import. 80 library function names
+  are exposed. Not repaired (G-179).
+- A function declared twice in one file gives a warning and then an LLVM
+  error, not a diagnostic with the two lines (G-178).
+- The route table of the HTTP library keeps the address of strings that the
+  compiler frees when the inserting function returns. A lookup reads freed
+  memory; the tests of the router pass or fail with the state of the heap.
+  Older than the repairs, not repaired (G-180).
+- Two test files of the database layer free a block twice. They pass or
+  crash depending on which other files share their test program: one of them
+  passes 4 of 4 in the whole folder and 0 of 3 when the two run as a pair.
+  Not traced (G-181).
 
 **Premise.**
 - Three of the five founding pillars (stable IDs, effects and capabilities,

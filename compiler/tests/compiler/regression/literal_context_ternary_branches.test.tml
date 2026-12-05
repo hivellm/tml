@@ -1,0 +1,18 @@
+// Regression test for phase0w: the expected type of a ternary reaches both of
+// its branches. In `let v: I16 = flag ? 300 : -300` the checker passed no
+// expected type into the ternary, so both literals were typed I64 (the
+// default) and an I64 value was stored into the I16 slot.
+
+use test
+
+func pick(flag: Bool) -> I16 {
+    let v: I16 = flag ? 300 : -300
+    return v
+}
+
+@test
+func test_ternary_literal_branches_take_slot_type() -> I32 {
+    assert(pick(true) == 300, "true branch")
+    assert(pick(false) == -300, "false branch")
+    return 0
+}

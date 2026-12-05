@@ -1,0 +1,34 @@
+// Regression test for phase0w: Outcome::unwrap_or_else with an inline closure.
+// With `OutcomeIter` imported, the checker typed the closure body against the
+// generic library signature with no expected return type, so the bare literal
+// `-1` was recorded as I64 and stored into the i32 result slot (K001). A bare
+// literal in the closure body must be typed by the context: the T of the
+// receiver.
+
+use test
+use core::types::result::OutcomeIter
+
+@test
+func test_outcome_unwrap_or_else_err_negative_literal() -> I32 {
+    let result: Outcome[I32, Str] = Err("fail")
+    let value: I32 = result.unwrap_or_else(do(e) -1)
+    assert_eq(value, -1, "unwrap_or_else on Err calls the closure")
+    return 0
+}
+
+@test
+func test_outcome_unwrap_or_else_ok() -> I32 {
+    let result: Outcome[I32, Str] = Ok(50)
+    let value: I32 = result.unwrap_or_else(do(e) 0)
+    assert_eq(value, 50, "unwrap_or_else on Ok returns the value")
+    return 0
+}
+
+@test
+func test_outcome_iter_still_usable() -> I32 {
+    let result: Outcome[I32, Str] = Ok(3)
+    var it: OutcomeIter[I32] = result.iter()
+    let first: Maybe[I32] = it.next()
+    assert_eq(first.unwrap(), 3, "iter yields the Ok value")
+    return 0
+}

@@ -191,6 +191,18 @@ bool types_compatible(const TypePtr& expected, const TypePtr& actual) {
         }
     }
 
+    // A class named without type arguments (`this`, a constructor result whose
+    // arguments no context bound) is the same class as one that names them
+    // (`Box[I32]` from an annotation): neither side contradicts the other.
+    if (expected->is<ClassType>() && actual->is<ClassType>()) {
+        const auto& exp_cls = expected->as<ClassType>();
+        const auto& act_cls = actual->as<ClassType>();
+        if (exp_cls.name == act_cls.name && exp_cls.module_path == act_cls.module_path &&
+            (exp_cls.type_args.empty() || act_cls.type_args.empty())) {
+            return true;
+        }
+    }
+
     // Allow closure to be assigned to function type if signatures match
     if (expected->is<FuncType>() && actual->is<ClosureType>()) {
         const auto& func = expected->as<FuncType>();

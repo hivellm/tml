@@ -336,10 +336,19 @@ void TypeChecker::check_when_exhaustiveness(const parser::WhenExpr& when, TypePt
                                 "T087"});
 }
 
-auto TypeChecker::check_if(const parser::IfExpr& if_expr) -> TypePtr {
+auto TypeChecker::check_if(const parser::IfExpr& if_expr, TypePtr expected) -> TypePtr {
     auto cond_type = check_expr(*if_expr.condition);
     if (!types_equal(env_.resolve(cond_type), make_bool())) {
         error("If condition must be Bool", if_expr.condition->span, "T014");
+    }
+
+    // With an `else`, the value of the `if` is the value of a branch, so the
+    // expected type of the `if` is the expected type of each branch. Without
+    // one the `if` is Unit and its branch value is discarded.
+    if (expected && if_expr.else_branch) {
+        auto then_type = check_expr(*if_expr.then_branch, expected);
+        check_expr(**if_expr.else_branch, expected);
+        return then_type;
     }
 
     auto then_type = check_expr(*if_expr.then_branch);
@@ -352,16 +361,19 @@ auto TypeChecker::check_if(const parser::IfExpr& if_expr) -> TypePtr {
     return make_unit();
 }
 
-auto TypeChecker::check_ternary(const parser::TernaryExpr& ternary) -> TypePtr {
+auto TypeChecker::check_ternary(const parser::TernaryExpr& ternary, TypePtr expected) -> TypePtr {
     // Check condition is Bool
     auto cond_type = check_expr(*ternary.condition);
     if (!types_equal(env_.resolve(cond_type), make_bool())) {
         error("Ternary condition must be Bool", ternary.condition->span, "T014");
     }
 
-    // Check both branches and ensure they return the same type
-    auto true_type = check_expr(*ternary.true_value);
-    auto false_type = check_expr(*ternary.false_value);
+    // Check both branches and ensure they return the same type. The expected
+    // type of the ternary is the expected type of each branch.
+    auto true_type =
+        expected ? check_expr(*ternary.true_value, expected) : check_expr(*ternary.true_value);
+    auto false_type =
+        expected ? check_expr(*ternary.false_value, expected) : check_expr(*ternary.false_value);
 
     // Handle Never type coercion:
     // - Never coerces to any type (it's a bottom type)
@@ -380,26 +392,34 @@ auto TypeChecker::check_ternary(const parser::TernaryExpr& ternary) -> TypePtr {
     return true_type;
 }
 
-auto TypeChecker::check_if_let(const parser::IfLetExpr& if_let) -> TypePtr {
+auto TypeChecker::check_if_let(const parser::IfLetExpr& if_let, TypePtr expected) -> TypePtr {
     // Type check the scrutinee
     auto scrutinee_type = check_expr(*if_let.scrutinee);
+
+    // As for `if`: with an `else`, the expected type reaches both branches.
+    const bool branches_expected = expected && if_let.else_branch;
 
     // Type check the then branch with pattern bindings in scope
     env_.push_scope();
     bind_pattern(*if_let.pattern, scrutinee_type);
-    auto then_type = check_expr(*if_let.then_branch);
+    auto then_type = branches_expected ? check_expr(*if_let.then_branch, expected)
+                                       : check_expr(*if_let.then_branch);
     env_.pop_scope();
 
     // Type check the else branch if present
     if (if_let.else_branch) {
-        check_expr(**if_let.else_branch);
+        if (branches_expected) {
+            check_expr(**if_let.else_branch, expected);
+        } else {
+            check_expr(**if_let.else_branch);
+        }
         return then_type;
     }
 
     return make_unit();
 }
 
-auto TypeChecker::check_when(const parser::WhenExpr& when) -> TypePtr {
+auto TypeChecker::check_when(const parser::WhenExpr& when, TypePtr expected) -> TypePtr {
     auto scrutinee_type = check_expr(*when.scrutinee);
     TypePtr result_type = nullptr;
 
@@ -411,10 +431,13 @@ auto TypeChecker::check_when(const parser::WhenExpr& when) -> TypePtr {
             check_expr(**arm.guard);
         }
 
-        // Pass accumulated result_type as expected type for arm body.
-        // This allows integer literals in later arms to match the type
+        // The expected type of the `when` is the expected type of every arm.
+        // Without one, pass the accumulated result_type as expected type for
+        // the arm body: integer literals in later arms then match the type
         // established by the first arm (e.g., 0 infers as I32 not I64).
-        auto arm_type = result_type ? check_expr(*arm.body, result_type) : check_expr(*arm.body);
+        auto arm_type = expected      ? check_expr(*arm.body, expected)
+                        : result_type ? check_expr(*arm.body, result_type)
+                                      : check_expr(*arm.body);
 
         // Unify arm types with Never type coercion:
         // - Never type coerces to any type (it's a bottom type)

@@ -1,0 +1,31 @@
+// Regression test for phase0w: Outcome::map_or with an inline closure.
+// The AST generator sized the closure's result slot from the default argument.
+// A bare literal default is I64, so `map_or(0, do(v: I32) -> I32 {...})` stored
+// the closure's i32 result into an i64 slot (K001). The result type is the
+// closure's return type (the U of map_or), not the type of the default.
+
+use test
+
+@test
+func test_outcome_map_or_ok_bare_default() -> I32 {
+    let x: Outcome[I32, Str] = Ok(5)
+    let r: I32 = x.map_or(0, do(v: I32) -> I32 { return v * 10 })
+    assert_eq(r, 50, "map_or on Ok applies the closure")
+    return 0
+}
+
+@test
+func test_outcome_map_or_err_bare_default() -> I32 {
+    let x: Outcome[I32, Str] = Err("fail")
+    let r: I32 = x.map_or(99, do(v: I32) -> I32 { return v * 10 })
+    assert_eq(r, 99, "map_or on Err returns the default")
+    return 0
+}
+
+@test
+func test_outcome_map_or_expression_body() -> I32 {
+    let x: Outcome[I32, Str] = Ok(4)
+    let r: I32 = x.map_or(0, do(v) v * 3)
+    assert_eq(r, 12, "map_or with an expression-body closure")
+    return 0
+}

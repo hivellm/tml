@@ -17,6 +17,8 @@ TML_MODULE("codegen_x86")
 #include "types/module_binary.hpp"
 #include "version_generated.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -606,6 +608,278 @@ auto LLVMIRGen::generate(const parser::Module& module)
         // This skips emit_module_pure_tml_functions() entirely (~9 seconds for zlib).
         const auto& state = *options_.cached_library_state;
 
+        // A bare struct/enum name can be declared by two library modules (std::http
+        // and std::db both declare ConnectionPool). When the bootstrap took the
+        // name from one module and this worker loads only the other, the restored
+        // layout and methods belong to the wrong declaration, and they block the
+        // loaded module's own one in the supplemental scan below (the struct
+        // guards keep the first registration): its methods then compile against
+        // the other module's fields. So such a name is skipped in every captured
+        // registry and the supplemental scan registers the loaded declaration.
+        // A name is skipped only when all of these hold, so that a skip can never
+        // leave the name without any declaration:
+        //  - no loaded module that declares it was scanned by the bootstrap (else
+        //    the captured entry is that module's, or the same mixture the
+        //    bootstrap itself had);
+        //  - a loaded module that declares it (a StructDecl/EnumDecl in its own
+        //    source; a name its registry tables list without one does not
+        //    count) is one the
+        //    supplemental scan will process (not in processed_module_paths, kept
+        //    by the scan's import filter, decided by the scan's own predicate);
+        //  - that module's file is none of the files the bootstrap took the name
+        //    from (one file registered under a second module path is the same
+        //    declaration). An empty path keeps the captured entry. A directory
+        //    module (<dir>/mod.tml with `pub mod`) holds its sibling files'
+        //    sources, so one declaration is recorded under <dir>/mod.tml or
+        //    under <dir>/x.tml depending on the module that reached it: when
+        //    every file the bootstrap took the name from is the loaded module's
+        //    file or its mod.tml partner in the same directory, the two are the
+        //    same declaration too. A captured file in another directory means
+        //    the bootstrap may have registered that other declaration, so a
+        //    mod.tml partner alone does not keep the captured entry then.
+        //    Known limit: a directory in which two of its files declare the
+        //    same name (its mod.tml and a sibling) is judged one declaration
+        //    (the captured entry is kept, the behaviour before this rule).
+        // A file that loads two declaring modules of one name still gets the
+        // first-registered layout (bare names cannot hold both).
+        //
+        // The decision is computed on the registry the scan will see: the
+        // trait-impl modules are registered first (below, as before), and the
+        // essential modules the scan registers itself are taken as pending
+        // without being registered here. Registering them before the scan
+        // would change what the re-parse loop further down walks (and the
+        // iteration order of the registry) for every file.
+        // Without processed_module_paths there is no supplemental scan, and no skip.
+        const bool supplemental_scan = !state.processed_module_paths.empty();
+        {
+            // Ensure trait-impl modules (core::default, core::cmp, core::clone, etc.) are
+            // in the registry even in the fast path. These may not be loaded by the type
+            // checker because they contain only trait impls for built-in types (Maybe, etc.)
+            // and are not explicitly imported by user code.
+            static const std::vector<std::string> trait_impl_modules = {
+                "core::default",
+                "core::cmp",
+                "core::clone",
+            };
+            if (env_.module_registry()) {
+                auto reg = env_.module_registry();
+                // Determine which modules need loading (must read before writing)
+                std::vector<std::string> needs_loading;
+                {
+                    const auto& all_mods = reg->get_all_modules();
+                    for (const auto& mod_path : trait_impl_modules) {
+                        auto it = all_mods.find(mod_path);
+                        bool has_source = it != all_mods.end() && !it->second.source_code.empty();
+                        if (!has_source)
+                            needs_loading.push_back(mod_path);
+                    }
+                }
+                // Now register them (safe to modify registry here)
+                for (const auto& mod_path : needs_loading) {
+                    auto cached = types::GlobalModuleCache::instance().get(mod_path);
+                    if (cached && !cached->source_code.empty()) {
+                        reg->register_module(mod_path, std::move(*cached));
+                    } else {
+                        auto from_disk = types::load_module_from_cache(mod_path);
+                        if (from_disk && !from_disk->source_code.empty()) {
+                            reg->register_module(mod_path, std::move(*from_disk));
+                        }
+                    }
+                }
+            }
+        }
+        std::unordered_set<std::string> ambiguous_skip;
+        if (supplemental_scan && !state.type_decl_files.empty() && env_.module_registry()) {
+            auto same_file_key = [](std::string path) {
+                std::replace(path.begin(), path.end(), '\\', '/');
+                std::transform(path.begin(), path.end(), path.begin(), [](unsigned char c) {
+                    return static_cast<char>(std::tolower(c));
+                });
+                return path;
+            };
+            // Two file keys in one directory where one of the two is its mod.tml.
+            auto mod_tml_partners = [](const std::string& a, const std::string& b) {
+                const size_t sa = a.rfind('/');
+                const size_t sb = b.rfind('/');
+                if (sa == std::string::npos || sa != sb || a.compare(0, sa, b, 0, sb) != 0) {
+                    return false;
+                }
+                return a.compare(sa + 1, std::string::npos, "mod.tml") == 0 ||
+                       b.compare(sb + 1, std::string::npos, "mod.tml") == 0;
+            };
+            const PendingLibraryModules pending_essentials = missing_essential_library_modules();
+            const LibraryScanScope scan_scope = compute_library_scan_scope(&pending_essentials);
+            struct Declarers {
+                bool in_bootstrap_module = false; ///< a bootstrap-scanned module declares it
+                bool uncomparable = false; ///< a rescanned module lists it, no AST or path
+                std::vector<std::string> scanned_files; ///< file keys of rescanned declarers
+            };
+            std::unordered_map<std::string, Declarers> declarers;
+            auto consider = [&](const std::string& mod_path, const types::Module& mod) {
+                if (!mod.has_pure_tml_functions || mod.source_code.empty()) {
+                    return;
+                }
+                const bool bootstrap_module = state.processed_module_paths.count(mod_path) > 0;
+                if (!bootstrap_module && !library_scan_selects(mod_path, scan_scope)) {
+                    return; // neither captured nor rescanned: registers nothing here
+                }
+                // The captured names this module lists. For a rescanned module
+                // the decision does not take these tables as its declarations:
+                // it reads the module's own StructDecl/EnumDecl names from its
+                // AST. (An earlier form of this rule, which compared the tables'
+                // names and the registry's file paths, left out DateTime, which
+                // only one library file declares; this form keeps it.)
+                std::vector<std::string> listed;
+                auto note = [&](const std::string& name) {
+                    if (state.type_decl_files.count(name) > 0 &&
+                        local_type_decl_names.count(name) == 0) {
+                        listed.push_back(name);
+                    }
+                };
+                for (const auto& [name, def] : mod.structs) {
+                    note(name);
+                }
+                for (const auto& [name, def] : mod.internal_structs) {
+                    note(name);
+                }
+                for (const auto& [name, def] : mod.enums) {
+                    note(name);
+                }
+                for (const auto& [name, def] : mod.internal_enums) {
+                    note(name);
+                }
+                if (listed.empty()) {
+                    return;
+                }
+                if (bootstrap_module) {
+                    for (const auto& name : listed) {
+                        declarers[name].in_bootstrap_module = true;
+                    }
+                    return;
+                }
+                // A rescanned module: its own StructDecl/EnumDecl names, read
+                // from the AST the scan itself will use (parsed and cached here
+                // when needed). A module whose AST cannot be had, or with no
+                // path, cannot be compared: its names keep the captured entry.
+                const parser::Module* ast = GlobalASTCache::should_cache(mod_path)
+                                                ? library_module_ast(mod_path, mod)
+                                                : nullptr;
+                if (!ast || mod.file_path.empty()) {
+                    for (const auto& name : listed) {
+                        declarers[name].uncomparable = true;
+                    }
+                    return;
+                }
+                std::unordered_set<std::string> own_decls;
+                for (const auto& decl : ast->decls) {
+                    if (decl->is<parser::StructDecl>()) {
+                        own_decls.insert(decl->as<parser::StructDecl>().name);
+                    } else if (decl->is<parser::EnumDecl>()) {
+                        own_decls.insert(decl->as<parser::EnumDecl>().name);
+                    }
+                }
+                const std::string file_key = same_file_key(mod.file_path); // once per module
+                for (const auto& name : listed) {
+                    if (own_decls.count(name) > 0) {
+                        declarers[name].scanned_files.push_back(file_key);
+                    }
+                }
+            };
+            for (const auto& [mod_path, mod] : env_.module_registry()->get_all_modules()) {
+                consider(mod_path, mod);
+            }
+            for (const auto& [mod_path, mod] : pending_essentials) {
+                consider(mod_path, mod);
+            }
+            for (const auto& [name, d] : declarers) {
+                if (d.in_bootstrap_module || d.uncomparable || d.scanned_files.empty()) {
+                    continue;
+                }
+                bool same_declaration = false;
+                for (const auto& file : state.type_decl_files.at(name)) {
+                    if (file.empty()) {
+                        same_declaration = true; // cannot compare: keep the captured entry
+                        break;
+                    }
+                    const std::string captured_key = same_file_key(file);
+                    for (const auto& scanned : d.scanned_files) {
+                        if (scanned == captured_key) {
+                            same_declaration = true;
+                            break;
+                        }
+                    }
+                    if (same_declaration) {
+                        break;
+                    }
+                }
+                if (!same_declaration) {
+                    // Directory-module partners (no captured file equals a
+                    // scanned one here): every captured file lies beside this
+                    // scanned file, one of the two being mod.tml.
+                    for (const auto& scanned : d.scanned_files) {
+                        bool all_partners = true;
+                        for (const auto& file : state.type_decl_files.at(name)) {
+                            if (!mod_tml_partners(same_file_key(file), scanned)) {
+                                all_partners = false;
+                                break;
+                            }
+                        }
+                        if (all_partners) {
+                            same_declaration = true;
+                            break;
+                        }
+                    }
+                }
+                if (!same_declaration) {
+                    ambiguous_skip.insert(name);
+                }
+            }
+            if (!ambiguous_skip.empty()) {
+                std::vector<std::string> names(ambiguous_skip.begin(), ambiguous_skip.end());
+                std::sort(names.begin(), names.end());
+                std::string joined;
+                for (const auto& n : names) {
+                    joined += (joined.empty() ? "" : ", ") + n;
+                }
+                const std::string& file_name =
+                    options_.source_file.empty() ? module.name : options_.source_file;
+                TML_LOG_INFO("codegen", "[LIB_STATE] " << file_name
+                                                       << ": captured library types left out for "
+                                                          "the declaration this file loads: "
+                                                       << joined);
+            }
+        }
+        // True for a skipped ambiguous name and its instantiations ("Name__I32").
+        auto is_ambiguous = [&ambiguous_skip](const std::string& name) {
+            if (ambiguous_skip.empty()) {
+                return false;
+            }
+            if (ambiguous_skip.count(name) > 0) {
+                return true;
+            }
+            size_t dunder = name.find("__");
+            return dunder != std::string::npos && ambiguous_skip.count(name.substr(0, dunder)) > 0;
+        };
+        // The type part of an "Owner::Item" key (enum variants, impl constants).
+        auto owner_of = [](const std::string& key) {
+            size_t sep = key.find("::");
+            return sep == std::string::npos ? key : key.substr(0, sep);
+        };
+        // functions_ keys of the methods of a skipped name: "Name_method" for an
+        // impl method or a registered drop/derive (impl.cpp, drop.cpp), and
+        // "Name__Args_method" for an instantiation. Their values point at the
+        // other module's symbols, and a present key stops the loaded module's own
+        // registration (drop.cpp registers only when the key is absent).
+        auto is_ambiguous_function_key = [&ambiguous_skip](const std::string& key) {
+            for (const auto& name : ambiguous_skip) {
+                if (key.size() > name.size() && key.compare(0, name.size(), name) == 0 &&
+                    key[name.size()] == '_') {
+                    return true;
+                }
+            }
+            return false;
+        };
+
         // Type definitions are the same regardless of library_decls_only.
         // Strip any `%struct./%union./%class./%enum.<Name> = type ...` line whose
         // bare Name is redefined by the CURRENT module — otherwise the local
@@ -614,8 +888,10 @@ auto LLVMIRGen::generate(const parser::Module& module)
         // the library type of the same bare name is unreferenced here (the module
         // that defines a local `Row` is, by construction, not using the library
         // `Row`). Non-colliding names and generic instantiations (`Name__I32`,
-        // exact-match only) are preserved untouched.
-        if (local_type_decl_names.empty()) {
+        // exact-match only) are preserved untouched. Skipped ambiguous names lose
+        // their lines too (with their instantiations); the supplemental scan emits
+        // the loaded declaration.
+        if (local_type_decl_names.empty() && ambiguous_skip.empty()) {
             imported_type_defs = state.imported_type_defs;
         } else {
             std::ostringstream filtered;
@@ -637,7 +913,7 @@ auto LLVMIRGen::generate(const parser::Module& module)
                             break;
                         }
                         std::string name = line.substr(name_start, eq - name_start);
-                        if (local_type_decl_names.count(name) > 0) {
+                        if (local_type_decl_names.count(name) > 0 || is_ambiguous(name)) {
                             drop = true;
                         }
                         break;
@@ -711,7 +987,7 @@ auto LLVMIRGen::generate(const parser::Module& module)
             // A type the CURRENT module defines shadows the library one — do NOT
             // restore the library layout/guards for it, or the local definition
             // inherits the wrong fields (bare-name collision, see above).
-            if (local_type_decl_names.count(k) > 0) {
+            if (local_type_decl_names.count(k) > 0 || is_ambiguous(k)) {
                 continue;
             }
             if (struct_types_.find(k) == struct_types_.end()) {
@@ -733,11 +1009,14 @@ auto LLVMIRGen::generate(const parser::Module& module)
             }
         }
         for (const auto& k : state.union_types) {
+            if (is_ambiguous(k)) {
+                continue;
+            }
             union_types_.insert(k);
         }
         for (const auto& [k, v] : state.enum_variants) {
             // Locally-defined enum shadows the library one (see above).
-            if (local_type_decl_names.count(k) > 0) {
+            if (local_type_decl_names.count(k) > 0 || is_ambiguous(owner_of(k))) {
                 continue;
             }
             if (enum_variants_.find(k) == enum_variants_.end()) {
@@ -746,21 +1025,38 @@ auto LLVMIRGen::generate(const parser::Module& module)
         }
         for (const auto& [k, v] : state.enum_tag_types) {
             // Locally-defined enum shadows the library one (see above).
-            if (local_type_decl_names.count(k) > 0) {
+            if (local_type_decl_names.count(k) > 0 || is_ambiguous(k)) {
                 continue;
             }
             if (enum_tag_type_.find(k) == enum_tag_type_.end()) {
                 enum_tag_type_[k] = v;
             }
         }
+        for (const auto& [k, v] : state.enum_payload_types) {
+            // Keys are LLVM names ("%struct.Name"); a locally-defined enum with the
+            // same bare name shadows the library one (see above).
+            constexpr std::string_view kStructPrefix = "%struct.";
+            std::string bare = k.starts_with(kStructPrefix) ? k.substr(kStructPrefix.size()) : k;
+            if (local_type_decl_names.count(bare) > 0 || is_ambiguous(bare)) {
+                continue;
+            }
+            if (enum_payload_type_.find(k) == enum_payload_type_.end()) {
+                enum_payload_type_[k] = v;
+            }
+        }
         for (const auto& [k, v] : state.global_constants) {
+            // Impl constants ("Name::CONST") of a skipped name: the supplemental
+            // scan registers the loaded module's own.
+            if (is_ambiguous(owner_of(k))) {
+                continue;
+            }
             if (global_constants_.find(k) == global_constants_.end()) {
                 global_constants_[k] = ConstInfo{v.first, v.second};
             }
         }
         for (const auto& [struct_name, fields] : state.struct_fields) {
             // Locally-defined type shadows the library one (see above).
-            if (local_type_decl_names.count(struct_name) > 0) {
+            if (local_type_decl_names.count(struct_name) > 0 || is_ambiguous(struct_name)) {
                 continue;
             }
             if (struct_fields_.find(struct_name) == struct_fields_.end()) {
@@ -773,6 +1069,9 @@ auto LLVMIRGen::generate(const parser::Module& module)
             }
         }
         for (const auto& [k, v] : state.functions) {
+            if (is_ambiguous_function_key(k)) {
+                continue;
+            }
             if (functions_.find(k) == functions_.end()) {
                 functions_[k] =
                     FuncInfo{v.llvm_name, v.llvm_func_type, v.ret_type, v.param_types, v.is_extern};
@@ -812,6 +1111,11 @@ auto LLVMIRGen::generate(const parser::Module& module)
         // capture time, so the AST pointers below point into the process-wide
         // AST cache and stay valid for the life of the process.
         for (const auto& [llvm_name, info] : state.pending_library_methods) {
+            // Methods of a skipped ambiguous name belong to the other declaration;
+            // the supplemental scan defers the loaded module's own methods.
+            if (is_ambiguous(info.type_name)) {
+                continue;
+            }
             if (pending_library_methods_.find(llvm_name) == pending_library_methods_.end()) {
                 pending_library_methods_[llvm_name] = PendingLibraryMethod{
                     info.type_name, info.method, info.module_prefix, info.module_name,
@@ -868,48 +1172,16 @@ auto LLVMIRGen::generate(const parser::Module& module)
 
         // Restore SIMD type info (for @simd annotated structs)
         for (const auto& [name, info] : state.simd_types) {
+            if (is_ambiguous(name)) {
+                continue;
+            }
             if (simd_types_.find(name) == simd_types_.end()) {
                 simd_types_[name] = {info.element_llvm_type, info.lane_count};
             }
         }
 
-        // Ensure trait-impl modules (core::default, core::cmp, core::clone, etc.) are
-        // in the registry even in the fast path. These may not be loaded by the type
-        // checker because they contain only trait impls for built-in types (Maybe, etc.)
-        // and are not explicitly imported by user code.
-        {
-            static const std::vector<std::string> trait_impl_modules = {
-                "core::default",
-                "core::cmp",
-                "core::clone",
-            };
-            if (env_.module_registry()) {
-                auto reg = env_.module_registry();
-                // Determine which modules need loading (must read before writing)
-                std::vector<std::string> needs_loading;
-                {
-                    const auto& all_mods = reg->get_all_modules();
-                    for (const auto& mod_path : trait_impl_modules) {
-                        auto it = all_mods.find(mod_path);
-                        bool has_source = it != all_mods.end() && !it->second.source_code.empty();
-                        if (!has_source)
-                            needs_loading.push_back(mod_path);
-                    }
-                }
-                // Now register them (safe to modify registry here)
-                for (const auto& mod_path : needs_loading) {
-                    auto cached = types::GlobalModuleCache::instance().get(mod_path);
-                    if (cached && !cached->source_code.empty()) {
-                        reg->register_module(mod_path, std::move(*cached));
-                    } else {
-                        auto from_disk = types::load_module_from_cache(mod_path);
-                        if (from_disk && !from_disk->source_code.empty()) {
-                            reg->register_module(mod_path, std::move(*from_disk));
-                        }
-                    }
-                }
-            }
-        }
+        // (The trait-impl modules core::default, core::cmp and core::clone were
+        // registered above, before the skip decision.)
 
         // Re-parse library module ASTs for pending generic registration.
         // We need the AST pointers to be valid for pending_generic_structs_ etc.
@@ -1011,7 +1283,7 @@ auto LLVMIRGen::generate(const parser::Module& module)
         // no-op; otherwise it defers the missing modules' bodies into the
         // pending maps so reference-driven emission picks them up like any
         // other.
-        if (!state.processed_module_paths.empty()) {
+        if (supplemental_scan) {
             std::string saved_out = output_.str();
             output_.str("");
             output_.clear();

@@ -1,0 +1,18 @@
+// Regression test for phase0w: a library generic body that matches a compact
+// enum (`Maybe[I32]` is `{ i32, i32 }`) must bind the payload as i32 under the
+// cached stdlib codegen state (the "fast path" used for runs of 32+ files).
+// RangeFrom[I32]::next does `when this.start.forward_checked(1) { Just(v) => ...`;
+// the payload width comes from the enum layout map, which the cached state did
+// not capture, so the restored worker bound `v` as i64 and stored it in an I32.
+
+use test
+use core::ops::range::RangeFrom
+use core::iter
+
+@test
+func test_range_from_i32_next_payload() -> I32 {
+    var r: RangeFrom[I32] = RangeFrom { start: 40 }
+    assert_eq(r.next().unwrap(), 40, "first is 40")
+    assert_eq(r.next().unwrap(), 41, "second is 41")
+    return 0
+}

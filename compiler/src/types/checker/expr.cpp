@@ -134,6 +134,77 @@ static uint64_t get_int_max_value(PrimitiveKind kind) {
 
 // Note: extract_type_params moved to expr_call.cpp
 
+/// True when checking `lit` against `expected` gives the literal's final type:
+/// a suffixed literal, a non-numeric literal, or a numeric literal whose
+/// expected type is a numeric primitive of its kind. Otherwise the result is
+/// the default (I64 / F64), which must not replace a record that an earlier
+/// check with a real context already wrote.
+static bool literal_type_is_final(const parser::LiteralExpr& lit, const TypePtr& expected) {
+    bool is_int = lit.token.kind == lexer::TokenKind::IntLiteral;
+    bool is_float = lit.token.kind == lexer::TokenKind::FloatLiteral;
+    if (!is_int && !is_float) {
+        return true;
+    }
+    if (is_int && !lit.token.int_value().suffix.empty()) {
+        return true;
+    }
+    if (is_float && !lit.token.float_value().suffix.empty()) {
+        return true;
+    }
+    if (!expected || !expected->is<PrimitiveType>()) {
+        return false;
+    }
+    switch (expected->as<PrimitiveType>().kind) {
+    case PrimitiveKind::I8:
+    case PrimitiveKind::I16:
+    case PrimitiveKind::I32:
+    case PrimitiveKind::I64:
+    case PrimitiveKind::I128:
+    case PrimitiveKind::U8:
+    case PrimitiveKind::U16:
+    case PrimitiveKind::U32:
+    case PrimitiveKind::U64:
+    case PrimitiveKind::U128:
+        return is_int;
+    case PrimitiveKind::F32:
+    case PrimitiveKind::F64:
+        return is_float;
+    default:
+        return false;
+    }
+}
+
+void TypeChecker::note_pending_literal(const parser::LiteralExpr& lit, const TypePtr& expected,
+                                       bool negated) {
+    // Only an unsuffixed numeric literal whose context is a still-unbound
+    // variable: any other context already decided its type.
+    if (!expected || !expected->is<TypeVar>() || literal_type_is_final(lit, nullptr)) {
+        return;
+    }
+    pending_literals_.push_back(PendingLiteral{&lit, expected, negated});
+}
+
+void TypeChecker::resolve_pending_literals() {
+    // Re-check each literal against what its variable was bound to after the
+    // literal itself was checked (`let inc = do(x) x + 1; inc(a_i32)` binds x
+    // to I32 at the call). A variable still unbound keeps the default.
+    auto pending = std::move(pending_literals_);
+    pending_literals_.clear();
+    for (const auto& p : pending) {
+        TypePtr bound = env_.resolve(p.var);
+        if (!bound || bound->is<TypeVar>()) {
+            continue;
+        }
+        bool is_int = p.lit->token.kind == lexer::TokenKind::IntLiteral;
+        if ((is_int && !is_integer_type(bound)) || (!is_int && !is_float_type(bound))) {
+            continue;
+        }
+        if (auto result = check_literal(*p.lit, bound, p.negated)) {
+            env_.set_expr_type(p.lit, result);
+        }
+    }
+}
+
 auto TypeChecker::check_expr(const parser::Expr& expr) -> TypePtr {
     return std::visit(
         [this, &expr](const auto& e) -> TypePtr {
@@ -157,6 +228,16 @@ auto TypeChecker::check_expr(const parser::Expr& expr) -> TypePtr {
             } else if constexpr (std::is_same_v<T, parser::BinaryExpr>) {
                 return check_binary(e);
             } else if constexpr (std::is_same_v<T, parser::UnaryExpr>) {
+                // `-<literal>` is one literal: it is checked with the negation,
+                // so the minimum of a signed type (`-9223372036854775808`) is
+                // accepted, the same as on the path with an expected type.
+                if (e.op == parser::UnaryOp::Neg && e.operand->template is<parser::LiteralExpr>()) {
+                    const auto kind = e.operand->template as<parser::LiteralExpr>().token.kind;
+                    if (kind == lexer::TokenKind::IntLiteral ||
+                        kind == lexer::TokenKind::FloatLiteral) {
+                        return check_expr(expr, nullptr);
+                    }
+                }
                 return check_unary(e);
             } else if constexpr (std::is_same_v<T, parser::CallExpr>) {
                 return check_call(e);
@@ -226,6 +307,11 @@ auto TypeChecker::check_expr(const parser::Expr& expr) -> TypePtr {
 }
 
 auto TypeChecker::check_expr(const parser::Expr& expr, TypePtr expected_type) -> TypePtr {
+    // An expected type that is a type variable bound by unification stands for
+    // its binding; an unbound one gives no more context than none.
+    if (expected_type) {
+        expected_type = env_.resolve(expected_type);
+    }
     return std::visit(
         [this, &expr, &expected_type](const auto& e) -> TypePtr {
             using T = std::decay_t<decltype(e)>;
@@ -236,10 +322,13 @@ auto TypeChecker::check_expr(const parser::Expr& expr, TypePtr expected_type) ->
                 // use it instead of defaulting to I32 in `lower_literal`.
                 // Without this, an unsuffixed `138` in `i <= 138` (where
                 // `i: I64`) gets emitted as `sext i32 138 to i64` at the
-                // LLVM level.
-                if (result) {
+                // LLVM level. A default result (no numeric context) does not
+                // replace a record an earlier check with a context wrote.
+                if (result &&
+                    (literal_type_is_final(e, expected_type) || !env_.get_expr_type(&e))) {
                     env_.set_expr_type(&e, result);
                 }
+                note_pending_literal(e, expected_type, false);
                 return result;
             } else if constexpr (std::is_same_v<T, parser::UnaryExpr>) {
                 // For unary expressions like -5, propagate expected type to operand
@@ -255,15 +344,18 @@ auto TypeChecker::check_expr(const parser::Expr& expr, TypePtr expected_type) ->
                             return expected_type; // Return expected type to continue checking
                         }
                     }
-                    auto result = check_literal(e.operand->template as<parser::LiteralExpr>(),
-                                                expected_type, true /* is_negated */);
+                    const auto& lit = e.operand->template as<parser::LiteralExpr>();
+                    auto result = check_literal(lit, expected_type, true /* is_negated */);
                     // W3: record the resolved literal type for HIR lowering.
                     // The HIR lowerer consults this via `expr_types_` before
                     // falling back to the I32 default. Store against the
-                    // LiteralExpr node (the actual leaf HIR will lower).
-                    if (result) {
-                        env_.set_expr_type(&e.operand->template as<parser::LiteralExpr>(), result);
+                    // LiteralExpr node (the actual leaf HIR will lower). A
+                    // default result does not replace an earlier context record.
+                    if (result &&
+                        (literal_type_is_final(lit, expected_type) || !env_.get_expr_type(&lit))) {
+                        env_.set_expr_type(&lit, result);
                     }
+                    note_pending_literal(lit, expected_type, true);
                     return result;
                 }
                 return check_unary(e);
@@ -301,8 +393,10 @@ auto TypeChecker::check_expr(const parser::Expr& expr, TypePtr expected_type) ->
                 }
                 return make_tuple(std::move(element_types));
             } else if constexpr (std::is_same_v<T, parser::ClosureExpr>) {
-                // For closures, propagate expected type to resolve untyped params
-                auto result = check_closure(e);
+                // For closures, propagate the expected type: its known parts
+                // type the untyped params and the body (see check_closure);
+                // the unification below fills what was still unknown.
+                auto result = check_closure(e, expected_type);
                 // If expected type is a FuncType, unify closure param types with it
                 if (expected_type && result) {
                     if (expected_type->template is<FuncType>() &&
@@ -329,6 +423,23 @@ auto TypeChecker::check_expr(const parser::Expr& expr, TypePtr expected_type) ->
                         std::static_pointer_cast<void>(env_.resolve(clos.return_type));
                 }
                 return result;
+            } else if constexpr (std::is_same_v<T, parser::IfExpr>) {
+                // The forms below pass a value through unchanged (a branch, an
+                // arm, a block's tail, an operand, a field): the expected type
+                // reaches the value they pass (docs/specs/04-TYPES.md §2.1.1).
+                return check_if(e, expected_type);
+            } else if constexpr (std::is_same_v<T, parser::TernaryExpr>) {
+                return check_ternary(e, expected_type);
+            } else if constexpr (std::is_same_v<T, parser::IfLetExpr>) {
+                return check_if_let(e, expected_type);
+            } else if constexpr (std::is_same_v<T, parser::WhenExpr>) {
+                return check_when(e, expected_type);
+            } else if constexpr (std::is_same_v<T, parser::BlockExpr>) {
+                return check_block(e, expected_type);
+            } else if constexpr (std::is_same_v<T, parser::BinaryExpr>) {
+                return check_binary(e, expected_type);
+            } else if constexpr (std::is_same_v<T, parser::StructExpr>) {
+                return check_struct_expr(e, expected_type);
             } else {
                 // For other expressions, fall back to regular check_expr
                 return check_expr(expr);
@@ -361,6 +472,13 @@ auto TypeChecker::check_literal(const parser::LiteralExpr& lit, TypePtr expected
                   lit.token.span, "T051");
         }
     };
+
+    // An expected type that is a type variable already bound by unification
+    // stands for its binding (e.g. a closure parameter's type variable bound
+    // to I32). An unbound variable gives no context.
+    if (expected_type) {
+        expected_type = env_.resolve(expected_type);
+    }
 
     switch (lit.token.kind) {
     case lexer::TokenKind::IntLiteral: {

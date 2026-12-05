@@ -1,0 +1,36 @@
+// Regression test for phase0w: a pointer's offset() count may be I32 or I64
+// (the checker accepts both). The generator always emitted `sext i32 <count>`,
+// so a count of type I64 — `p.offset(-1)`, whose literal defaults to I64 —
+// produced invalid IR (`sext i32` of an i64 value).
+
+use test
+
+@test
+func test_ptr_offset_i64_negative_literal() -> I32 {
+    let mut x: I32 = 999
+    let mut result: I32 = 0
+    lowlevel {
+        let p: *I32 = &x
+        let p1: *I32 = p.offset(1)
+        let p2: *I32 = p1.offset(-1)
+        result = p2.read()
+    }
+    assert_eq(result, 999, "offset(1).offset(-1) reads the original value")
+    return 0
+}
+
+@test
+func test_ptr_offset_i32_and_i64_counts() -> I32 {
+    let mut x: I32 = 5
+    let mut result: I32 = 0
+    let back: I32 = -1
+    let fwd: I64 = 1
+    lowlevel {
+        let p: *I32 = &x
+        let p1: *I32 = p.offset(fwd)
+        let p2: *I32 = p1.offset(back)
+        result = p2.read()
+    }
+    assert_eq(result, 5, "an I64 and an I32 count both move by elements")
+    return 0
+}

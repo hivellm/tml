@@ -16,7 +16,104 @@ TML_MODULE("codegen_x86")
 
 #include "codegen/llvm/llvm_ir_gen.hpp"
 
+#include <functional>
+
 namespace tml::codegen {
+
+auto LLVMIRGen::checker_result_type(const void* node) -> types::TypePtr {
+    types::TypePtr type = env_.get_expr_type(node);
+    if (!type) {
+        return nullptr;
+    }
+    type = apply_type_substitutions(type, current_type_subs_);
+    if (contains_unresolved_generic(type)) {
+        return nullptr;
+    }
+    // Fully known: every leaf is a primitive or a declared type. A bare name
+    // with no module path and no type arguments that the environment does not
+    // declare is a type parameter that the checker never bound.
+    std::function<bool(const types::TypePtr&)> fully_known =
+        [&](const types::TypePtr& t) -> bool {
+        if (!t) {
+            return false;
+        }
+        if (t->is<types::TypeVar>() || t->is<types::GenericType>() ||
+            t->is<types::ConstGenericType>()) {
+            return false;
+        }
+        if (t->is<types::NamedType>()) {
+            const auto& named = t->as<types::NamedType>();
+            if (named.type_args.empty() && named.module_path.empty() &&
+                env_.builtin_types().find(named.name) == env_.builtin_types().end() &&
+                !env_.lookup_struct(named.name) && !env_.lookup_enum(named.name) &&
+                !env_.lookup_class(named.name) && !env_.lookup_interface(named.name) &&
+                !env_.lookup_type_alias(named.name)) {
+                return false;
+            }
+            // A generic declaration named without all of its type arguments
+            // (the checker's `Maybe` for `do(_x) Nothing`, whose payload no
+            // context fixed) has no layout: `%struct.Maybe` is unsized.
+            size_t declared_params = 0;
+            if (auto enum_def = env_.lookup_enum(named.name)) {
+                declared_params = enum_def->type_params.size();
+            } else if (auto struct_def = env_.lookup_struct(named.name)) {
+                declared_params = struct_def->type_params.size();
+            } else if (auto class_def = env_.lookup_class(named.name)) {
+                declared_params = class_def->type_params.size();
+            }
+            if (named.type_args.size() < declared_params) {
+                return false;
+            }
+            for (const auto& arg : named.type_args) {
+                if (!fully_known(arg)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (t->is<types::RefType>()) {
+            return fully_known(t->as<types::RefType>().inner);
+        }
+        if (t->is<types::PtrType>()) {
+            return fully_known(t->as<types::PtrType>().inner);
+        }
+        if (t->is<types::ArrayType>()) {
+            return fully_known(t->as<types::ArrayType>().element);
+        }
+        if (t->is<types::SliceType>()) {
+            return fully_known(t->as<types::SliceType>().element);
+        }
+        if (t->is<types::TupleType>()) {
+            for (const auto& elem : t->as<types::TupleType>().elements) {
+                if (!fully_known(elem)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (t->is<types::FuncType>()) {
+            const auto& func = t->as<types::FuncType>();
+            for (const auto& param : func.params) {
+                if (!fully_known(param)) {
+                    return false;
+                }
+            }
+            return fully_known(func.return_type);
+        }
+        if (t->is<types::ClosureType>()) {
+            const auto& clos = t->as<types::ClosureType>();
+            for (const auto& param : clos.params) {
+                if (!fully_known(param)) {
+                    return false;
+                }
+            }
+            return fully_known(clos.return_type);
+        }
+        // Primitive, dyn/impl behavior, class and interface types.
+        return true;
+    };
+    return fully_known(type) ? type : nullptr;
+}
 
 // Helper: extract the effective value expression from a closure body.
 // Handles cases like `do(x) { return x * 2 }` where the `return` would
@@ -126,6 +223,61 @@ auto LLVMIRGen::gen_maybe_method(const parser::MethodCallExpr& call, const std::
         std::string nothing_result = fresh_reg();
         emit_line("  " + nothing_result + " = load " + enum_type_name + ", ptr " + nothing_alloca);
         return nothing_result;
+    };
+
+    // The type checker's resolved type for this call (Maybe[U] for map, U for
+    // map_or, Outcome[T, E] for ok_or_else, ...). It is the one source of the
+    // type a closure inlined below produces: the result slot and the result
+    // value take it. nullptr when there is no complete record (a library body
+    // checked in another environment, or an optional-chained call whose record
+    // is the flattened chain type); the method then falls back to the
+    // closure's declared return type, then to the type its body produces.
+    auto checked_call_type = [&]() -> types::TypePtr {
+        return call.optional_chain ? nullptr : checker_result_type(&call);
+    };
+    // Type argument `index` of the checked call type when that is `enum_name[...]`.
+    auto checked_call_type_arg = [&](const std::string& enum_name,
+                                     size_t index) -> types::TypePtr {
+        types::TypePtr call_type = checked_call_type();
+        if (call_type && call_type->is<types::NamedType>()) {
+            const auto& call_named = call_type->as<types::NamedType>();
+            if (call_named.name == enum_name && index < call_named.type_args.size()) {
+                return call_named.type_args[index];
+            }
+        }
+        return nullptr;
+    };
+    // The closure's declared return type, when the source writes one.
+    auto declared_return_type = [&](const parser::ClosureExpr& closure) -> types::TypePtr {
+        if (closure.return_type) {
+            return resolve_parser_type_with_subs(**closure.return_type, current_type_subs_);
+        }
+        return nullptr;
+    };
+    // A value of the Maybe type `maybe_llvm_type` (the struct form, or "ptr"
+    // for the nullable-pointer form): Just(payload) when `payload` is given,
+    // Nothing otherwise.
+    auto build_maybe = [&](const std::string& maybe_llvm_type,
+                           const std::optional<std::pair<std::string, std::string>>& payload)
+        -> std::string {
+        if (maybe_llvm_type == "ptr") {
+            return payload ? payload->second : "null";
+        }
+        std::string slot = fresh_reg();
+        emit_line("  " + slot + " = alloca " + maybe_llvm_type);
+        std::string tag_ptr = fresh_reg();
+        emit_line("  " + tag_ptr + " = getelementptr inbounds " + maybe_llvm_type + ", ptr " +
+                  slot + ", i32 0, i32 0");
+        emit_line("  store i32 " + std::string(payload ? "0" : "1") + ", ptr " + tag_ptr);
+        if (payload) {
+            std::string data_ptr = fresh_reg();
+            emit_line("  " + data_ptr + " = getelementptr inbounds " + maybe_llvm_type + ", ptr " +
+                      slot + ", i32 0, i32 1");
+            emit_line("  store " + payload->first + " " + payload->second + ", ptr " + data_ptr);
+        }
+        std::string value = fresh_reg();
+        emit_line("  " + value + " = load " + maybe_llvm_type + ", ptr " + slot);
+        return value;
     };
 
     // unwrap() -> T (get the value from Just, panics on Nothing)
@@ -285,20 +437,29 @@ auto LLVMIRGen::gen_maybe_method(const parser::MethodCallExpr& call, const std::
         emit_line("  store " + inner_llvm_type + " " + just_val + ", ptr " + param_alloca);
         locals_[param_name] = VarInfo{param_alloca, inner_llvm_type, inner_type, std::nullopt};
 
+        // The closure's result type U: the checker's Maybe[U] for this call,
+        // else the declared return type. Unknown: the body's own type.
+        types::TypePtr mapped_semantic = checked_call_type_arg("Maybe", 0);
+        if (!mapped_semantic) {
+            mapped_semantic = declared_return_type(closure);
+        }
+        std::string slot_type =
+            mapped_semantic ? llvm_type_from_semantic(mapped_semantic, true) : inner_llvm_type;
+
         // Set up closure return redirect for `return` inside the map closure.
         std::string map_merge = fresh_label("map_closure_merge");
         std::string map_ret_alloca = fresh_reg();
-        emit_line("  " + map_ret_alloca + " = alloca " + inner_llvm_type);
+        emit_line("  " + map_ret_alloca + " = alloca " + slot_type);
         std::string saved_closure_alloca = closure_return_alloca_;
         std::string saved_closure_type = closure_return_type_;
         std::string saved_closure_label = closure_return_label_;
         closure_return_alloca_ = map_ret_alloca;
-        closure_return_type_ = inner_llvm_type;
+        closure_return_type_ = slot_type;
         closure_return_label_ = map_merge;
 
         const auto& value_expr = get_closure_value_expr(*closure.body);
         std::string mapped_val = gen_expr(value_expr);
-        std::string mapped_type = last_expr_type_;
+        std::string mapped_type = mapped_semantic ? slot_type : last_expr_type_;
 
         // Restore redirect state
         closure_return_alloca_ = saved_closure_alloca;
@@ -320,7 +481,14 @@ auto LLVMIRGen::gen_maybe_method(const parser::MethodCallExpr& call, const std::
         // Create Just(mapped_val) — for nullable, just use the value directly
         std::string result_type_name = enum_type_name;
         std::string just_result;
-        if (is_nullable) {
+        if (mapped_semantic) {
+            // Maybe[U] as the checker resolved it (struct form, or "ptr" when
+            // U is a pointer-like payload), independent of the receiver's form.
+            auto result_semantic = std::make_shared<types::Type>();
+            result_semantic->kind = types::NamedType{"Maybe", "", {mapped_semantic}};
+            result_type_name = llvm_type_from_semantic(result_semantic, true);
+            just_result = build_maybe(result_type_name, std::make_pair(mapped_type, mapped_val));
+        } else if (is_nullable) {
             just_result = mapped_val;
             result_type_name = "ptr";
         } else {
@@ -351,7 +519,9 @@ auto LLVMIRGen::gen_maybe_method(const parser::MethodCallExpr& call, const std::
         emit_line(is_nothing_label + ":");
         current_block_ = is_nothing_label;
         std::string nothing_result;
-        if (result_type_name == "ptr" || is_nullable) {
+        if (mapped_semantic) {
+            nothing_result = build_maybe(result_type_name, std::nullopt);
+        } else if (result_type_name == "ptr" || is_nullable) {
             nothing_result = "null";
         } else if (result_type_name == enum_type_name) {
             nothing_result = make_nothing();
@@ -410,20 +580,28 @@ auto LLVMIRGen::gen_maybe_method(const parser::MethodCallExpr& call, const std::
         emit_line("  store " + inner_llvm_type + " " + just_val + ", ptr " + param_alloca);
         locals_[param_name] = VarInfo{param_alloca, inner_llvm_type, inner_type, std::nullopt};
 
+        // The result type Maybe[U]: the checker's type for this call, else the
+        // closure's declared return type, else the receiver's type.
+        types::TypePtr result_semantic = checked_call_type();
+        if (!result_semantic) {
+            result_semantic = declared_return_type(closure);
+        }
+        std::string result_type_name =
+            result_semantic ? llvm_type_from_semantic(result_semantic, true) : enum_type_name;
+
         // Set up closure return redirect so `return` inside the closure body
         // stores the value and branches instead of emitting function-level `ret`
         std::string closure_merge = fresh_label("closure_merge");
         std::string ret_alloca = fresh_reg();
-        emit_line("  " + ret_alloca + " = alloca " + enum_type_name);
+        emit_line("  " + ret_alloca + " = alloca " + result_type_name);
         std::string saved_closure_alloca = closure_return_alloca_;
         std::string saved_closure_type = closure_return_type_;
         std::string saved_closure_label = closure_return_label_;
         closure_return_alloca_ = ret_alloca;
-        closure_return_type_ = enum_type_name;
+        closure_return_type_ = result_type_name;
         closure_return_label_ = closure_merge;
 
         std::string closure_result = gen_expr(get_closure_value_expr(*closure.body));
-        std::string closure_type = last_expr_type_;
 
         // Restore redirect state
         closure_return_alloca_ = saved_closure_alloca;
@@ -432,29 +610,35 @@ auto LLVMIRGen::gen_maybe_method(const parser::MethodCallExpr& call, const std::
 
         // If the body produced a value normally (no return), store it
         if (!block_terminated_) {
-            emit_line("  store " + enum_type_name + " " + closure_result + ", ptr " + ret_alloca);
+            emit_line("  store " + result_type_name + " " + closure_result + ", ptr " +
+                      ret_alloca);
             emit_line("  br label %" + closure_merge);
         }
         emit_line(closure_merge + ":");
         current_block_ = closure_merge;
         block_terminated_ = false;
         std::string merged_result = fresh_reg();
-        emit_line("  " + merged_result + " = load " + enum_type_name + ", ptr " + ret_alloca);
+        emit_line("  " + merged_result + " = load " + result_type_name + ", ptr " + ret_alloca);
         std::string just_end_block = current_block_;
         locals_.erase(param_name);
         emit_line("  br label %" + end_label);
 
-        // nothing block: propagate Nothing
+        // nothing block: propagate Nothing. The receiver is that Nothing only
+        // when the result type is the receiver's type; otherwise a Nothing of
+        // the result type is built.
         emit_line(is_nothing_label + ":");
         current_block_ = is_nothing_label;
+        std::string nothing_result = result_type_name == enum_type_name
+                                         ? receiver
+                                         : build_maybe(result_type_name, std::nullopt);
         emit_line("  br label %" + end_label);
 
         emit_line(end_label + ":");
         current_block_ = end_label;
         std::string result = fresh_reg();
-        emit_line("  " + result + " = phi " + enum_type_name + " [ " + merged_result + ", %" +
-                  just_end_block + " ], [ " + receiver + ", %" + is_nothing_label + " ]");
-        last_expr_type_ = enum_type_name;
+        emit_line("  " + result + " = phi " + result_type_name + " [ " + merged_result + ", %" +
+                  just_end_block + " ], [ " + nothing_result + ", %" + is_nothing_label + " ]");
+        last_expr_type_ = result_type_name;
         return result;
     }
 
@@ -818,15 +1002,23 @@ auto LLVMIRGen::gen_maybe_method(const parser::MethodCallExpr& call, const std::
             return "0";
         }
 
-        // Generate default value first
-        std::string default_val = gen_expr(*call.args[0]);
-        std::string default_type = last_expr_type_;
-
         if (!call.args[1]->is<parser::ClosureExpr>()) {
             report_error("map_or requires a closure as second argument", call.span, "C020");
-            return default_val;
+            return gen_expr(*call.args[0]);
         }
         auto& closure = call.args[1]->as<parser::ClosureExpr>();
+
+        // Generate default value first (before the branch, so it dominates the
+        // phi). The result type U is the checker's type for this call — the
+        // closure's return type, which also typed the default — else the
+        // closure's declared return type, else the default's own type.
+        std::string default_val = gen_expr(*call.args[0]);
+        types::TypePtr result_semantic = checked_call_type();
+        if (!result_semantic) {
+            result_semantic = declared_return_type(closure);
+        }
+        std::string default_type =
+            result_semantic ? llvm_type_from_semantic(result_semantic, true) : last_expr_type_;
 
         std::string is_just_label = fresh_label("maybe_map_or_just");
         std::string is_nothing_label = fresh_label("maybe_map_or_nothing");
@@ -1453,26 +1645,35 @@ auto LLVMIRGen::gen_maybe_method(const parser::MethodCallExpr& call, const std::
             }
             auto& closure = call.args[0]->as<parser::ClosureExpr>();
 
+            // E: the checker's Outcome[T, E] for this call, else the closure's
+            // declared return type. When neither is known, E is the type the
+            // body produces.
+            types::TypePtr known_err_type = checked_call_type_arg("Outcome", 1);
+            if (!known_err_type) {
+                known_err_type = declared_return_type(closure);
+            }
+            std::string known_err_llvm =
+                known_err_type ? llvm_type_from_semantic(known_err_type, true) : "";
+
             // Set up closure return redirect so a bare `return X` inside the
             // closure body lowers into a store+branch, not a function ret.
             std::string oe_merge = fresh_label("ok_or_else_merge");
-            // We don't yet know E's LLVM type — allocate an i64 slot which
-            // is large enough for any primitive or pointer payload.
+            // Without a known E, allocate an i64 slot, which is large enough
+            // for any primitive or pointer payload.
+            std::string oe_slot_type = known_err_type ? known_err_llvm : "i64";
             std::string oe_alloca = fresh_reg();
-            emit_line("  " + oe_alloca + " = alloca i64");
+            emit_line("  " + oe_alloca + " = alloca " + oe_slot_type);
             std::string saved_ca = closure_return_alloca_;
             std::string saved_ct = closure_return_type_;
             std::string saved_cl = closure_return_label_;
             closure_return_alloca_ = oe_alloca;
-            // closure_return_type_ will be set once we see the body's type;
-            // leave as "i64" placeholder — unused for normal-flow returns.
-            closure_return_type_ = "i64";
+            closure_return_type_ = oe_slot_type;
             closure_return_label_ = oe_merge;
 
             const auto& value_expr = get_closure_value_expr(*closure.body);
             err_val = gen_expr(value_expr);
-            err_llvm_type = last_expr_type_;
-            err_semantic_type = last_semantic_type_;
+            err_llvm_type = known_err_type ? known_err_llvm : last_expr_type_;
+            err_semantic_type = known_err_type ? known_err_type : last_semantic_type_;
 
             closure_return_alloca_ = saved_ca;
             closure_return_type_ = saved_ct;
@@ -1570,22 +1771,139 @@ auto LLVMIRGen::gen_maybe_method(const parser::MethodCallExpr& call, const std::
     // map_or_else(default_fn, f) — return f(value) if Just, else default_fn()
     if (method == "map_or_else") {
         emit_coverage("Maybe::map_or_else");
-        // Approximation: return inner value or 0
-        std::string just_val = extract_just_value();
+        if (call.args.size() < 2) {
+            report_error("map_or_else requires a default closure and a mapping closure",
+                         call.span, "C018");
+            return "0";
+        }
+        if (!call.args[0]->is<parser::ClosureExpr>() || !call.args[1]->is<parser::ClosureExpr>()) {
+            report_error("map_or_else requires closure arguments", call.span, "C016");
+            return "0";
+        }
+        auto& default_fn = call.args[0]->as<parser::ClosureExpr>();
+        auto& map_fn = call.args[1]->as<parser::ClosureExpr>();
+
+        // The result type U: the checker's type for this call, else a declared
+        // return type of either closure, else the type of default_fn's body.
+        types::TypePtr result_semantic = checked_call_type();
+        if (!result_semantic) {
+            result_semantic = declared_return_type(map_fn);
+        }
+        if (!result_semantic) {
+            result_semantic = declared_return_type(default_fn);
+        }
+        if (!result_semantic) {
+            result_semantic = infer_expr_type(get_closure_value_expr(*default_fn.body));
+        }
+        if (!result_semantic) {
+            report_error("map_or_else: cannot determine the result type of the closures",
+                         call.span, "C016");
+            return "0";
+        }
+        std::string result_type = llvm_type_from_semantic(result_semantic, true);
+
+        // Inline `closure` (its parameter, if any, bound to `arg`) and return
+        // its value, of type `result_type`. A `return` inside the body stores
+        // into the result slot and branches to the merge block.
+        auto inline_closure = [&](const parser::ClosureExpr& closure,
+                                  const std::optional<std::string>& arg) -> std::string {
+            std::string param_name;
+            if (arg && !closure.params.empty() &&
+                closure.params[0].first->is<parser::IdentPattern>()) {
+                param_name = closure.params[0].first->as<parser::IdentPattern>().name;
+                std::string param_alloca = fresh_reg();
+                emit_line("  " + param_alloca + " = alloca " + inner_llvm_type);
+                emit_line("  store " + inner_llvm_type + " " + *arg + ", ptr " + param_alloca);
+                locals_[param_name] =
+                    VarInfo{param_alloca, inner_llvm_type, inner_type, std::nullopt};
+            }
+            std::string merge = fresh_label("map_or_else_merge");
+            std::string ret_alloca = fresh_reg();
+            emit_line("  " + ret_alloca + " = alloca " + result_type);
+            std::string saved_ca = closure_return_alloca_;
+            std::string saved_ct = closure_return_type_;
+            std::string saved_cl = closure_return_label_;
+            closure_return_alloca_ = ret_alloca;
+            closure_return_type_ = result_type;
+            closure_return_label_ = merge;
+
+            std::string value = gen_expr(get_closure_value_expr(*closure.body));
+
+            closure_return_alloca_ = saved_ca;
+            closure_return_type_ = saved_ct;
+            closure_return_label_ = saved_cl;
+
+            if (!block_terminated_) {
+                emit_line("  store " + result_type + " " + value + ", ptr " + ret_alloca);
+                emit_line("  br label %" + merge);
+            }
+            emit_line(merge + ":");
+            current_block_ = merge;
+            block_terminated_ = false;
+            std::string loaded = fresh_reg();
+            emit_line("  " + loaded + " = load " + result_type + ", ptr " + ret_alloca);
+            if (!param_name.empty()) {
+                locals_.erase(param_name);
+            }
+            return loaded;
+        };
+
+        std::string is_just_label = fresh_label("maybe_map_or_else_just");
+        std::string is_nothing_label = fresh_label("maybe_map_or_else_nothing");
+        std::string end_label = fresh_label("maybe_map_or_else_end");
+
         std::string is_just = fresh_reg();
         emit_line("  " + is_just + " = icmp eq i32 " + tag_val + ", 0");
+        emit_line("  br i1 " + is_just + ", label %" + is_just_label + ", label %" +
+                  is_nothing_label);
+
+        // just block: f(value)
+        emit_line(is_just_label + ":");
+        current_block_ = is_just_label;
+        std::string just_val = extract_just_value();
+        std::string mapped = inline_closure(map_fn, just_val);
+        std::string just_end_block = current_block_;
+        emit_line("  br label %" + end_label);
+
+        // nothing block: default_fn()
+        emit_line(is_nothing_label + ":");
+        current_block_ = is_nothing_label;
+        std::string defaulted = inline_closure(default_fn, std::nullopt);
+        std::string nothing_end_block = current_block_;
+        emit_line("  br label %" + end_label);
+
+        emit_line(end_label + ":");
+        current_block_ = end_label;
         std::string result = fresh_reg();
-        emit_line("  " + result + " = select i1 " + is_just + ", " + inner_llvm_type + " " +
-                  just_val + ", " + inner_llvm_type + " 0");
-        last_expr_type_ = inner_llvm_type;
+        emit_line("  " + result + " = phi " + result_type + " [ " + mapped + ", %" +
+                  just_end_block + " ], [ " + defaulted + ", %" + nothing_end_block + " ]");
+        last_expr_type_ = result_type;
         return result;
     }
 
-    // iter() — return self (test iteration via step)
-    if (method == "iter") {
-        emit_coverage("Maybe::iter");
-        last_expr_type_ = enum_type_name;
-        return receiver;
+    // iter() — MaybeIter[T] { value: this }, as core::types::option declares it;
+    // MaybeIter::next() then yields the value once and Nothing afterwards.
+    // Inlined only while the instantiation is exactly that one field of the
+    // receiver's type; otherwise (another layout, or an instantiation over a
+    // still-unresolved generic) the library method is called instead.
+    if (method == "iter" && inner_type) {
+        std::string iter_name = require_struct_instantiation("MaybeIter", {inner_type});
+        auto fields_it = struct_fields_.find(iter_name);
+        const bool one_value_field = !iter_name.ends_with("__UNRESOLVED") &&
+                                     fields_it != struct_fields_.end() &&
+                                     fields_it->second.size() == 1 &&
+                                     fields_it->second[0].llvm_type == enum_type_name;
+        if (one_value_field) {
+            emit_coverage("Maybe::iter");
+            std::string iter_type = "%struct." + iter_name;
+            std::string result = fresh_reg();
+            emit_line("  " + result + " = insertvalue " + iter_type + " undef, " +
+                      enum_type_name + " " + receiver + ", 0");
+            last_expr_type_ = iter_type;
+            last_semantic_type_ = std::make_shared<types::Type>(
+                types::NamedType{"MaybeIter", "core::types::option", {inner_type}});
+            return result;
+        }
     }
 
     // Method not handled

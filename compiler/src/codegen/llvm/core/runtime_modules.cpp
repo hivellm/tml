@@ -230,14 +230,11 @@ void LLVMIRGen::emit_module_lowlevel_decls() {
     emit_line("");
 }
 
-void LLVMIRGen::emit_module_pure_tml_functions(
-    const std::unordered_set<std::string>& skip_modules) {
-    // Emit LLVM IR for pure TML functions from imported modules
+auto LLVMIRGen::missing_essential_library_modules() const -> PendingLibraryModules {
+    PendingLibraryModules missing;
     if (!env_.module_registry()) {
-        TML_LOG_INFO("codegen", "no module_registry, returning");
-        return;
+        return missing;
     }
-
     auto registry = env_.module_registry();
 
     // Ensure essential library modules are in the ModuleRegistry even if not
@@ -283,9 +280,7 @@ void LLVMIRGen::emit_module_pure_tml_functions(
             // Try GlobalModuleCache first (populated by type checker during this run)
             auto cached = types::GlobalModuleCache::instance().get(mod_path);
             if (cached) {
-                registry->register_module(mod_path, std::move(*cached));
-                TML_DEBUG_LN("[MODULE] Auto-registered essential module from GlobalModuleCache: "
-                             << mod_path);
+                missing.emplace_back(mod_path, std::move(*cached));
             } else {
                 // Fall back to binary meta cache (.tml.meta files on disk).
                 // This handles trait-impl modules (core::default, core::cmp, etc.)
@@ -293,20 +288,56 @@ void LLVMIRGen::emit_module_pure_tml_functions(
                 // because user code doesn't explicitly import them.
                 auto from_disk = types::load_module_from_cache(mod_path);
                 if (from_disk && !from_disk->source_code.empty()) {
-                    registry->register_module(mod_path, std::move(*from_disk));
-                    TML_DEBUG_LN(
-                        "[MODULE] Auto-registered essential module from disk cache: " << mod_path);
+                    missing.emplace_back(mod_path, std::move(*from_disk));
                 }
             }
         }
     }
+    return missing;
+}
 
-    const auto& all_modules = registry->get_all_modules();
+void LLVMIRGen::register_essential_library_modules() {
+    if (!env_.module_registry()) {
+        return;
+    }
+    auto registry = env_.module_registry();
+    // The paths are distinct, so registering one never changes whether another
+    // is missing: collecting first and registering after, in the same order, is
+    // the same as registering each as it is found.
+    for (auto& [mod_path, mod] : missing_essential_library_modules()) {
+        registry->register_module(mod_path, std::move(mod));
+        TML_DEBUG_LN("[MODULE] Auto-registered essential module: " << mod_path);
+    }
+}
+
+auto LLVMIRGen::compute_library_scan_scope(const PendingLibraryModules* pending) const
+    -> LibraryScanScope {
+    LibraryScanScope scope;
+    if (!env_.module_registry()) {
+        return scope;
+    }
+    const auto& registered = env_.module_registry()->get_all_modules();
+    // The registry as the scan will see it: the registered modules, then the
+    // pending ones (never registered under the same path).
+    auto find_module = [&](const std::string& path) -> const types::Module* {
+        auto it = registered.find(path);
+        if (it != registered.end()) {
+            return &it->second;
+        }
+        if (pending) {
+            for (const auto& [pending_path, mod] : *pending) {
+                if (pending_path == path) {
+                    return &mod;
+                }
+            }
+        }
+        return nullptr;
+    };
 
     // Collect imported module paths AND type names for filtering
     // This dramatically reduces codegen time by skipping unneeded modules
-    std::unordered_set<std::string> imported_types;
-    std::unordered_set<std::string> imported_module_paths;
+    auto& imported_types = scope.imported_types;
+    auto& imported_module_paths = scope.imported_module_paths;
     const auto& all_imports = env_.all_imports();
     for (const auto& [name, sym] : all_imports) {
         imported_types.insert(sym.original_name);
@@ -327,23 +358,23 @@ void LLVMIRGen::emit_module_pure_tml_functions(
         while (!worklist.empty()) {
             std::string path = std::move(worklist.back());
             worklist.pop_back();
-            auto it = all_modules.find(path);
-            if (it == all_modules.end())
+            const types::Module* path_module = find_module(path);
+            if (!path_module)
                 continue;
-            for (const auto& dep : it->second.private_imports) {
+            for (const auto& dep : path_module->private_imports) {
                 // private_imports may contain symbol-level paths like
                 // "std::net::sys::RawSocket" where the actual module is
                 // "std::net::sys". Try exact match first, then strip last
                 // segment(s) to find the real module.
                 std::string resolved = dep;
-                if (all_modules.find(resolved) == all_modules.end()) {
+                if (!find_module(resolved)) {
                     // Strip last segment (likely a symbol name, not a module)
                     auto sep = resolved.rfind("::");
                     if (sep != std::string::npos) {
                         resolved = resolved.substr(0, sep);
                     }
                     // If still not found, try one more level
-                    if (all_modules.find(resolved) == all_modules.end()) {
+                    if (!find_module(resolved)) {
                         sep = resolved.rfind("::");
                         if (sep != std::string::npos) {
                             resolved = resolved.substr(0, sep);
@@ -364,9 +395,9 @@ void LLVMIRGen::emit_module_pure_tml_functions(
     // --- Compute conditional sync module requirements ---
     // Only include sync essential modules when sync/thread is actually imported.
     // This avoids processing ~1400 lines of atomic.tml + mutex/condvar for non-sync tests.
-    bool needs_sync_atomic_essential = false;
-    bool needs_sync_mutex_essential = false;
-    bool needs_sync_condvar_essential = false;
+    bool& needs_sync_atomic_essential = scope.needs_sync_atomic;
+    bool& needs_sync_mutex_essential = scope.needs_sync_mutex;
+    bool& needs_sync_condvar_essential = scope.needs_sync_condvar;
 
     for (const auto& imported_path : imported_module_paths) {
         // Any sync/thread import needs atomic (for Ordering used by all sync types)
@@ -400,6 +431,143 @@ void LLVMIRGen::emit_module_pure_tml_functions(
     if (imported_types.count("Arc") || imported_types.count("Weak")) {
         needs_sync_atomic_essential = true;
     }
+    return scope;
+}
+
+auto LLVMIRGen::library_scan_selects(const std::string& module_name,
+                                     const LibraryScanScope& scope) const -> bool {
+    const auto& imported_module_paths = scope.imported_module_paths;
+    if (imported_module_paths.empty()) {
+        return true;
+    }
+    // Check if this module path matches, is a parent/child, or sibling of an imported
+    // module
+    for (const auto& imported_path : imported_module_paths) {
+        if (module_name == imported_path) {
+            return true;
+        }
+        // Module is parent of imported (e.g., core::unicode for core::unicode::char)
+        if (imported_path.find(module_name + "::") == 0) {
+            return true;
+        }
+        // Module is child of imported (e.g., core::unicode::char for core::unicode)
+        if (module_name.find(imported_path + "::") == 0) {
+            return true;
+        }
+        // Sibling module: same parent prefix (e.g., core::unicode::unicode_data
+        // is sibling of core::unicode::char -- both under core::unicode)
+        auto mod_sep = module_name.rfind("::");
+        auto imp_sep = imported_path.rfind("::");
+        if (mod_sep != std::string::npos && imp_sep != std::string::npos) {
+            std::string mod_parent = module_name.substr(0, mod_sep);
+            std::string imp_parent = imported_path.substr(0, imp_sep);
+            if (mod_parent == imp_parent) {
+                return true;
+            }
+        }
+    }
+
+    // Essential modules: core always needed, sync conditionally
+    static const std::unordered_set<std::string> core_essential_modules = {
+        "core::ordering",
+        "core::alloc",
+        "core::option",
+        "core::types",
+        "core::ops",
+        "core::ops::arith",
+        "core::str",
+        "std::collections::List",
+        "std::collections::buffer",
+        "std::text",
+        "core::fmt::impls",
+        "core::fmt::helpers",
+    };
+    if (core_essential_modules.count(module_name) > 0) {
+        return true;
+    }
+    if ((module_name == "std::sync::atomic" && scope.needs_sync_atomic) ||
+        (module_name == "std::sync::mutex" && scope.needs_sync_mutex) ||
+        (module_name == "std::sync::condvar" && scope.needs_sync_condvar)) {
+        return true;
+    }
+    std::string last_segment = module_name;
+    auto last_sep = module_name.rfind("::");
+    if (last_sep != std::string::npos) {
+        last_segment = module_name.substr(last_sep + 2);
+    }
+    static const std::unordered_set<std::string> essential_last_segments = {
+        "ordering",
+        "alloc",
+        "option",
+    };
+    return essential_last_segments.count(last_segment) > 0;
+}
+
+auto LLVMIRGen::library_module_ast(const std::string& module_name, const types::Module& module)
+    -> const parser::Module* {
+    const parser::Module* cached_ast = nullptr;
+    if (GlobalASTCache::should_cache(module_name)) {
+        cached_ast = GlobalASTCache::instance().get(module_name);
+    }
+    if (cached_ast) {
+        TML_DEBUG_LN("[CODEGEN] AST cache hit for: " << module_name);
+        return cached_ast;
+    }
+
+    auto mod_name = std::filesystem::path(module.file_path).stem().string();
+    auto source = lexer::Source::from_string(module.source_code, module.file_path);
+    lexer::Lexer lex(source);
+    auto tokens = lex.tokenize();
+
+    if (lex.has_errors()) {
+        TML_DEBUG_LN("[MODULE] Lex errors for: " << module_name);
+        return nullptr;
+    }
+
+    parser::Parser parser(std::move(tokens));
+    auto parse_result = parser.parse_module(mod_name);
+
+    if (std::holds_alternative<std::vector<parser::ParseError>>(parse_result)) {
+        const auto& errs = std::get<std::vector<parser::ParseError>>(parse_result);
+        TML_DEBUG_LN("[MODULE] Parse errors for: " << module_name << " (" << errs.size()
+                                                   << " errors)");
+        for (const auto& e : errs) {
+            TML_DEBUG_LN("[MODULE]   " << e.span.start.line << ":" << e.span.start.column << " "
+                                       << e.message);
+        }
+        return nullptr;
+    }
+
+    auto parsed_mod = std::get<parser::Module>(std::move(parse_result));
+
+    if (GlobalASTCache::should_cache(module_name)) {
+        GlobalASTCache::instance().put(module_name, std::move(parsed_mod));
+        TML_DEBUG_LN("[CODEGEN] AST cached: " << module_name);
+        return GlobalASTCache::instance().get(module_name);
+    }
+    imported_module_asts_.push_back(std::move(parsed_mod));
+    return &imported_module_asts_.back();
+}
+
+void LLVMIRGen::emit_module_pure_tml_functions(
+    const std::unordered_set<std::string>& skip_modules) {
+    // Emit LLVM IR for pure TML functions from imported modules
+    if (!env_.module_registry()) {
+        TML_LOG_INFO("codegen", "no module_registry, returning");
+        return;
+    }
+
+    auto registry = env_.module_registry();
+    register_essential_library_modules();
+    const auto& all_modules = registry->get_all_modules();
+
+    // The module selection (imports, transitive imports, sync essentials).
+    LibraryScanScope scope = compute_library_scan_scope();
+    auto& imported_types = scope.imported_types;
+    const auto& imported_module_paths = scope.imported_module_paths;
+    const bool needs_sync_atomic_essential = scope.needs_sync_atomic;
+    const bool needs_sync_mutex_essential = scope.needs_sync_mutex;
+    const bool needs_sync_condvar_essential = scope.needs_sync_condvar;
 
     // Build dynamic always_generate set based on actual import needs
     // This replaces the static set that generated ALL sync types unconditionally
@@ -578,134 +746,14 @@ void LLVMIRGen::emit_module_pure_tml_functions(
 
         // Early skip: Only process modules that were actually imported from
         // This avoids expensive re-parsing of modules we don't need
-        if (!imported_module_paths.empty()) {
-            bool should_process = false;
-
-            // Check if this module path matches, is a parent/child, or sibling of an imported
-            // module
-            for (const auto& imported_path : imported_module_paths) {
-                if (module_name == imported_path) {
-                    should_process = true;
-                    break;
-                }
-                // Module is parent of imported (e.g., core::unicode for core::unicode::char)
-                if (imported_path.find(module_name + "::") == 0) {
-                    should_process = true;
-                    break;
-                }
-                // Module is child of imported (e.g., core::unicode::char for core::unicode)
-                if (module_name.find(imported_path + "::") == 0) {
-                    should_process = true;
-                    break;
-                }
-                // Sibling module: same parent prefix (e.g., core::unicode::unicode_data
-                // is sibling of core::unicode::char -- both under core::unicode)
-                auto mod_sep = module_name.rfind("::");
-                auto imp_sep = imported_path.rfind("::");
-                if (mod_sep != std::string::npos && imp_sep != std::string::npos) {
-                    std::string mod_parent = module_name.substr(0, mod_sep);
-                    std::string imp_parent = imported_path.substr(0, imp_sep);
-                    if (mod_parent == imp_parent) {
-                        should_process = true;
-                        break;
-                    }
-                }
-            }
-
-            // Essential modules: core always needed, sync conditionally
-            if (!should_process) {
-                static const std::unordered_set<std::string> core_essential_modules = {
-                    "core::ordering",
-                    "core::alloc",
-                    "core::option",
-                    "core::types",
-                    "core::ops",
-                    "core::ops::arith",
-                    "core::str",
-                    "std::collections::List",
-                    "std::collections::buffer",
-                    "std::text",
-                    "core::fmt::impls",
-                    "core::fmt::helpers",
-                };
-                should_process = core_essential_modules.count(module_name) > 0;
-                if (!should_process) {
-                    if (module_name == "std::sync::atomic" && needs_sync_atomic_essential)
-                        should_process = true;
-                    else if (module_name == "std::sync::mutex" && needs_sync_mutex_essential)
-                        should_process = true;
-                    else if (module_name == "std::sync::condvar" && needs_sync_condvar_essential)
-                        should_process = true;
-                }
-                if (!should_process) {
-                    std::string last_segment = module_name;
-                    auto last_sep = module_name.rfind("::");
-                    if (last_sep != std::string::npos) {
-                        last_segment = module_name.substr(last_sep + 2);
-                    }
-                    static const std::unordered_set<std::string> essential_last_segments = {
-                        "ordering",
-                        "alloc",
-                        "option",
-                    };
-                    should_process = essential_last_segments.count(last_segment) > 0;
-                }
-            }
-
-            if (!should_process) {
-                TML_DEBUG_LN("[MODULE] Early skip module: " << module_name);
-                continue;
-            }
+        if (!library_scan_selects(module_name, scope)) {
+            TML_DEBUG_LN("[MODULE] Early skip module: " << module_name);
+            continue;
         }
 
         // Parse or retrieve cached AST
-        const parser::Module* cached_ast = nullptr;
-        if (GlobalASTCache::should_cache(module_name)) {
-            cached_ast = GlobalASTCache::instance().get(module_name);
-        }
-
-        const parser::Module* parsed_module_ptr = nullptr;
         auto mod_name = std::filesystem::path(module.file_path).stem().string();
-
-        if (cached_ast) {
-            TML_DEBUG_LN("[CODEGEN] AST cache hit for: " << module_name);
-            parsed_module_ptr = cached_ast;
-        } else {
-            auto source = lexer::Source::from_string(module.source_code, module.file_path);
-            lexer::Lexer lex(source);
-            auto tokens = lex.tokenize();
-
-            if (lex.has_errors()) {
-                TML_DEBUG_LN("[MODULE] Lex errors for: " << module_name);
-                continue;
-            }
-
-            parser::Parser parser(std::move(tokens));
-            auto parse_result = parser.parse_module(mod_name);
-
-            if (std::holds_alternative<std::vector<parser::ParseError>>(parse_result)) {
-                const auto& errs = std::get<std::vector<parser::ParseError>>(parse_result);
-                TML_DEBUG_LN("[MODULE] Parse errors for: " << module_name << " (" << errs.size()
-                                                           << " errors)");
-                for (const auto& e : errs) {
-                    TML_DEBUG_LN("[MODULE]   " << e.span.start.line << ":" << e.span.start.column
-                                               << " " << e.message);
-                }
-                continue;
-            }
-
-            auto parsed_mod = std::get<parser::Module>(std::move(parse_result));
-
-            if (GlobalASTCache::should_cache(module_name)) {
-                GlobalASTCache::instance().put(module_name, std::move(parsed_mod));
-                parsed_module_ptr = GlobalASTCache::instance().get(module_name);
-                TML_DEBUG_LN("[CODEGEN] AST cached: " << module_name);
-            } else {
-                imported_module_asts_.push_back(std::move(parsed_mod));
-                parsed_module_ptr = &imported_module_asts_.back();
-            }
-        }
-
+        const parser::Module* parsed_module_ptr = library_module_ast(module_name, module);
         if (!parsed_module_ptr) {
             continue;
         }
@@ -968,14 +1016,21 @@ void LLVMIRGen::emit_module_pure_tml_functions(
         // IMPORTANT: Register ALL structs/enums, not just public ones!
         // Private types like StackNode[T] are still used internally and need to be
         // instantiated when size_of[T]() or similar intrinsics are called.
+        // Record each StructDecl/EnumDecl's file for capture_library_state(). A
+        // `pub use` re-export is a UseDecl and records nothing. A directory module
+        // (a mod.tml with `pub mod`) holds the sources of its sibling files, so a
+        // declaration reached through it is recorded under <dir>/mod.tml, and the
+        // same declaration reached through the sibling's own module under <dir>/x.tml.
         for (const auto& decl : parsed_module.decls) {
             if (decl->is<parser::StructDecl>()) {
                 const auto& s = decl->as<parser::StructDecl>();
+                library_type_decl_files_[s.name].insert(info.module_ptr->file_path);
                 // Register all structs (public AND private) for generic instantiation
                 // Private types are needed for internal use (e.g., size_of[StackNode[T]])
                 gen_struct_decl(s);
             } else if (decl->is<parser::EnumDecl>()) {
                 const auto& e = decl->as<parser::EnumDecl>();
+                library_type_decl_files_[e.name].insert(info.module_ptr->file_path);
                 // Register all enums (public AND private) for generic instantiation
                 gen_enum_decl(e);
             } else if (decl->is<parser::ClassDecl>()) {

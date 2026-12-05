@@ -622,6 +622,7 @@ auto LLVMIRGen::capture_library_state(const std::string& full_ir,
     // Capture enum variants and @repr tag widths
     state->enum_variants = enum_variants_;
     state->enum_tag_types = enum_tag_type_;
+    state->enum_payload_types = enum_payload_type_;
 
     // Capture global constants
     for (const auto& [k, v] : global_constants_) {
@@ -759,6 +760,10 @@ auto LLVMIRGen::capture_library_state(const std::string& full_ir,
     // Capture which modules were processed during emit_module_pure_tml_functions().
     // Workers use this to detect when they need supplemental module processing.
     state->processed_module_paths = processed_module_paths_;
+
+    // Declaring files of each struct/enum bare name, so a worker can tell when a
+    // captured name belongs to another module than the one it loaded.
+    state->type_decl_files = library_type_decl_files_;
 
     // Capture SIMD type info (for @simd annotated structs)
     for (const auto& [name, info] : simd_types_) {

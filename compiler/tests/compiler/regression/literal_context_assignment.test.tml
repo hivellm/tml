@@ -1,0 +1,17 @@
+// Regression test for phase0w: an assignment passes the target's type to the
+// value. `x = 500` and `x += 7` with `x: I16` typed the literals I64 (the
+// default), because the checker gave the right side of an assignment no
+// expected type, so an I64 value was written into the I16 slot.
+
+use test
+
+@test
+func test_assign_literal_takes_target_type() -> I32 {
+    var x: I16 = 0
+    x = 500
+    x += 7
+    x -= 2
+    x *= 2
+    assert(x == 1010, "assignment and compound assignment keep I16")
+    return 0
+}

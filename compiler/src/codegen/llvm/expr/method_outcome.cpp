@@ -84,6 +84,65 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
     std::string ok_llvm_type = llvm_type_from_semantic(ok_type, true);
     std::string err_llvm_type = llvm_type_from_semantic(err_type, true);
 
+    // The type checker's resolved type for this call (Outcome[U, E] for map,
+    // U for map_or, Outcome[T, F] for map_err/or_else, ...). It is the one
+    // source of the type a closure or function reference inlined below
+    // produces: the result slot and the result value take it. nullptr when
+    // there is no complete record (a library body checked in another
+    // environment, or an optional-chained call whose record is the flattened
+    // chain type); the method then falls back to the closure's declared
+    // return type, then to its previous behaviour.
+    auto checked_call_type = [&]() -> types::TypePtr {
+        return call.optional_chain ? nullptr : checker_result_type(&call);
+    };
+    // The closure's declared return type, when the source writes one.
+    auto declared_return_type = [&](const parser::Expr& arg) -> types::TypePtr {
+        if (arg.is<parser::ClosureExpr>()) {
+            const auto& closure = arg.as<parser::ClosureExpr>();
+            if (closure.return_type) {
+                return resolve_parser_type_with_subs(**closure.return_type, current_type_subs_);
+            }
+        }
+        return nullptr;
+    };
+    // A value of the Outcome type `outcome_llvm_type` with variant `tag`
+    // (0 = Ok, 1 = Err) carrying `payload_val` of type `payload_llvm_type`.
+    auto build_outcome = [&](const std::string& outcome_llvm_type, int tag,
+                             const std::string& payload_llvm_type,
+                             const std::string& payload_val) -> std::string {
+        std::string slot = fresh_reg();
+        emit_line("  " + slot + " = alloca " + outcome_llvm_type);
+        std::string tag_ptr = fresh_reg();
+        emit_line("  " + tag_ptr + " = getelementptr inbounds " + outcome_llvm_type + ", ptr " +
+                  slot + ", i32 0, i32 0");
+        emit_line("  store i32 " + std::to_string(tag) + ", ptr " + tag_ptr);
+        // A Unit payload (`Outcome[Unit, E]`'s Ok) carries no data to store.
+        if (payload_llvm_type != "void" && payload_llvm_type != "{}") {
+            std::string data_ptr = fresh_reg();
+            emit_line("  " + data_ptr + " = getelementptr inbounds " + outcome_llvm_type +
+                      ", ptr " + slot + ", i32 0, i32 1");
+            emit_line("  store " + payload_llvm_type + " " + payload_val + ", ptr " + data_ptr);
+        }
+        std::string value = fresh_reg();
+        emit_line("  " + value + " = load " + outcome_llvm_type + ", ptr " + slot);
+        return value;
+    };
+    // The receiver's payload of variant `payload_llvm_type` (field 1).
+    auto load_payload = [&](const std::string& payload_llvm_type) -> std::string {
+        if (payload_llvm_type == "void") {
+            return "undef"; // Unit payload: no data (build_outcome stores none)
+        }
+        std::string slot = fresh_reg();
+        emit_line("  " + slot + " = alloca " + enum_type_name);
+        emit_line("  store " + enum_type_name + " " + receiver + ", ptr " + slot);
+        std::string data_ptr = fresh_reg();
+        emit_line("  " + data_ptr + " = getelementptr inbounds " + enum_type_name + ", ptr " +
+                  slot + ", i32 0, i32 1");
+        std::string value = fresh_reg();
+        emit_line("  " + value + " = load " + payload_llvm_type + ", ptr " + data_ptr);
+        return value;
+    };
+
     // unwrap() -> T (get the Ok value)
     if (method == "unwrap" || method == "expect") {
         emit_coverage(method == "expect" ? "Outcome::expect" : "Outcome::unwrap");
@@ -849,6 +908,22 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
         std::string ok_val = fresh_reg();
         emit_line("  " + ok_val + " = load " + ok_llvm_type + ", ptr " + data_ptr);
 
+        // The mapped type U: the checker's Outcome[U, E] for this call, else
+        // the closure's declared return type. Unknown: the closure body's own
+        // type, or T for a function reference.
+        types::TypePtr result_semantic = checked_call_type();
+        types::TypePtr mapped_semantic;
+        if (result_semantic && result_semantic->is<types::NamedType>() &&
+            result_semantic->as<types::NamedType>().name == "Outcome" &&
+            result_semantic->as<types::NamedType>().type_args.size() == 2) {
+            mapped_semantic = result_semantic->as<types::NamedType>().type_args[0];
+        } else {
+            result_semantic = nullptr;
+            mapped_semantic = declared_return_type(*call.args[0]);
+        }
+        std::string mapped_llvm =
+            mapped_semantic ? llvm_type_from_semantic(mapped_semantic, true) : ok_llvm_type;
+
         std::string mapped_val;
         std::string mapped_type;
         if (is_closure) {
@@ -864,16 +939,16 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
 
             std::string merge = fresh_label("map_ok_merge");
             std::string ret_alloca = fresh_reg();
-            emit_line("  " + ret_alloca + " = alloca " + ok_llvm_type);
+            emit_line("  " + ret_alloca + " = alloca " + mapped_llvm);
             std::string saved_ca = closure_return_alloca_;
             std::string saved_ct = closure_return_type_;
             std::string saved_cl = closure_return_label_;
             closure_return_alloca_ = ret_alloca;
-            closure_return_type_ = ok_llvm_type;
+            closure_return_type_ = mapped_llvm;
             closure_return_label_ = merge;
 
             mapped_val = gen_expr(get_closure_value_expr_outcome(*closure.body));
-            mapped_type = last_expr_type_;
+            mapped_type = mapped_semantic ? mapped_llvm : last_expr_type_;
 
             closure_return_alloca_ = saved_ca;
             closure_return_type_ = saved_ct;
@@ -890,19 +965,23 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
             emit_line("  " + mapped_val + " = load " + mapped_type + ", ptr " + ret_alloca);
             locals_.erase(param_name);
         } else {
-            // Function reference - we need to infer the return type
+            // Function reference: it returns U (T when U is not known)
             auto& ident = call.args[0]->as<parser::IdentExpr>();
             std::string fn_name = "@tml_" + get_suite_prefix() + ident.name;
-            // For now, assume the mapped type is the same as ok_type
-            // The type checker should have already validated this
-            mapped_type = ok_llvm_type;
+            mapped_type = mapped_llvm;
             mapped_val = fresh_reg();
             emit_line("  " + mapped_val + " = call " + mapped_type + " " + fn_name + "(" +
                       ok_llvm_type + " " + ok_val + ")");
         }
 
         std::string result_type_name = enum_type_name;
-        if (mapped_type != ok_llvm_type) {
+        if (result_semantic) {
+            result_type_name = llvm_type_from_semantic(result_semantic, true);
+        } else if (mapped_semantic) {
+            auto declared_result = std::make_shared<types::Type>();
+            declared_result->kind = types::NamedType{"Outcome", "", {mapped_semantic, err_type}};
+            result_type_name = llvm_type_from_semantic(declared_result, true);
+        } else if (mapped_type != ok_llvm_type) {
             types::TypePtr mapped_semantic_type = semantic_type_from_llvm(mapped_type);
             std::vector<types::TypePtr> new_type_args = {mapped_semantic_type, err_type};
             std::string new_mangled = require_enum_instantiation("Outcome", new_type_args);
@@ -980,8 +1059,17 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
             return "0";
         }
 
+        // Generate default value first (before the branch, so it dominates the
+        // phi). The result type U is the checker's type for this call — the
+        // closure's return type, which also typed the default — else the
+        // closure's declared return type, else the default's own type.
         std::string default_val = gen_expr(*call.args[0]);
-        std::string default_type = last_expr_type_;
+        types::TypePtr result_semantic = checked_call_type();
+        if (!result_semantic) {
+            result_semantic = declared_return_type(*call.args[1]);
+        }
+        std::string default_type =
+            result_semantic ? llvm_type_from_semantic(result_semantic, true) : last_expr_type_;
 
         std::string is_ok_label = fresh_label("map_or_ok");
         std::string is_err_label = fresh_label("map_or_err");
@@ -1096,6 +1184,15 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
         std::string ok_val = fresh_reg();
         emit_line("  " + ok_val + " = load " + ok_llvm_type + ", ptr " + data_ptr);
 
+        // The result type Outcome[U, E]: the checker's type for this call, else
+        // the closure's declared return type, else the receiver's type.
+        types::TypePtr result_semantic = checked_call_type();
+        if (!result_semantic) {
+            result_semantic = declared_return_type(*call.args[0]);
+        }
+        std::string result_type_name =
+            result_semantic ? llvm_type_from_semantic(result_semantic, true) : enum_type_name;
+
         std::string closure_result;
         if (is_closure) {
             auto& closure = call.args[0]->as<parser::ClosureExpr>();
@@ -1110,12 +1207,12 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
 
             std::string merge = fresh_label("and_then_merge");
             std::string ret_alloca = fresh_reg();
-            emit_line("  " + ret_alloca + " = alloca " + enum_type_name);
+            emit_line("  " + ret_alloca + " = alloca " + result_type_name);
             std::string saved_ca = closure_return_alloca_;
             std::string saved_ct = closure_return_type_;
             std::string saved_cl = closure_return_label_;
             closure_return_alloca_ = ret_alloca;
-            closure_return_type_ = enum_type_name;
+            closure_return_type_ = result_type_name;
             closure_return_label_ = merge;
 
             closure_result = gen_expr(get_closure_value_expr_outcome(*closure.body));
@@ -1125,7 +1222,7 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
             closure_return_label_ = saved_cl;
 
             if (!block_terminated_) {
-                emit_line("  store " + enum_type_name + " " + closure_result + ", ptr " +
+                emit_line("  store " + result_type_name + " " + closure_result + ", ptr " +
                           ret_alloca);
                 emit_line("  br label %" + merge);
             }
@@ -1133,29 +1230,38 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
             current_block_ = merge;
             block_terminated_ = false;
             closure_result = fresh_reg();
-            emit_line("  " + closure_result + " = load " + enum_type_name + ", ptr " + ret_alloca);
+            emit_line("  " + closure_result + " = load " + result_type_name + ", ptr " +
+                      ret_alloca);
             locals_.erase(param_name);
         } else {
             auto& ident = call.args[0]->as<parser::IdentExpr>();
             std::string fn_name = "@tml_" + get_suite_prefix() + ident.name;
-            // For and_then, the function returns the same Outcome type as the receiver
+            // The function returns the result type Outcome[U, E]
             closure_result = fresh_reg();
-            emit_line("  " + closure_result + " = call " + enum_type_name + " " + fn_name + "(" +
+            emit_line("  " + closure_result + " = call " + result_type_name + " " + fn_name + "(" +
                       ok_llvm_type + " " + ok_val + ")");
         }
         std::string ok_end_block = current_block_;
         emit_line("  br label %" + end_label);
 
+        // err block: propagate Err(e). The receiver is that Err only when the
+        // result type is the receiver's type; otherwise an Err of the result
+        // type is built from the receiver's error value.
         emit_line(is_err_label + ":");
         current_block_ = is_err_label;
+        std::string err_result = receiver;
+        if (result_type_name != enum_type_name) {
+            err_result =
+                build_outcome(result_type_name, 1, err_llvm_type, load_payload(err_llvm_type));
+        }
         emit_line("  br label %" + end_label);
 
         emit_line(end_label + ":");
         current_block_ = end_label;
         std::string result = fresh_reg();
-        emit_line("  " + result + " = phi " + enum_type_name + " [ " + closure_result + ", %" +
-                  ok_end_block + " ], [ " + receiver + ", %" + is_err_label + " ]");
-        last_expr_type_ = enum_type_name;
+        emit_line("  " + result + " = phi " + result_type_name + " [ " + closure_result + ", %" +
+                  ok_end_block + " ], [ " + err_result + ", %" + is_err_label + " ]");
+        last_expr_type_ = result_type_name;
         return result;
     }
 
@@ -1177,12 +1283,28 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
         std::string is_err_label = fresh_label("or_else_err");
         std::string end_label = fresh_label("or_else_end");
 
+        // The result type Outcome[T, F]: the checker's type for this call, else
+        // the closure's declared return type, else the receiver's type.
+        types::TypePtr result_semantic = checked_call_type();
+        if (!result_semantic) {
+            result_semantic = declared_return_type(*call.args[0]);
+        }
+        std::string result_type_name =
+            result_semantic ? llvm_type_from_semantic(result_semantic, true) : enum_type_name;
+
         std::string is_ok = fresh_reg();
         emit_line("  " + is_ok + " = icmp eq i32 " + tag_val + ", 0");
         emit_line("  br i1 " + is_ok + ", label %" + is_ok_label + ", label %" + is_err_label);
 
+        // ok block: propagate Ok(v). The receiver is that Ok only when the
+        // result type is the receiver's type; otherwise an Ok of the result
+        // type is built from the receiver's value.
         emit_line(is_ok_label + ":");
         current_block_ = is_ok_label;
+        std::string ok_result = receiver;
+        if (result_type_name != enum_type_name) {
+            ok_result = build_outcome(result_type_name, 0, ok_llvm_type, load_payload(ok_llvm_type));
+        }
         emit_line("  br label %" + end_label);
 
         emit_line(is_err_label + ":");
@@ -1210,12 +1332,12 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
 
             std::string merge = fresh_label("or_else_merge");
             std::string ret_alloca = fresh_reg();
-            emit_line("  " + ret_alloca + " = alloca " + enum_type_name);
+            emit_line("  " + ret_alloca + " = alloca " + result_type_name);
             std::string saved_ca = closure_return_alloca_;
             std::string saved_ct = closure_return_type_;
             std::string saved_cl = closure_return_label_;
             closure_return_alloca_ = ret_alloca;
-            closure_return_type_ = enum_type_name;
+            closure_return_type_ = result_type_name;
             closure_return_label_ = merge;
 
             closure_result = gen_expr(get_closure_value_expr_outcome(*closure.body));
@@ -1225,7 +1347,7 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
             closure_return_label_ = saved_cl;
 
             if (!block_terminated_) {
-                emit_line("  store " + enum_type_name + " " + closure_result + ", ptr " +
+                emit_line("  store " + result_type_name + " " + closure_result + ", ptr " +
                           ret_alloca);
                 emit_line("  br label %" + merge);
             }
@@ -1233,14 +1355,15 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
             current_block_ = merge;
             block_terminated_ = false;
             closure_result = fresh_reg();
-            emit_line("  " + closure_result + " = load " + enum_type_name + ", ptr " + ret_alloca);
+            emit_line("  " + closure_result + " = load " + result_type_name + ", ptr " +
+                      ret_alloca);
             locals_.erase(param_name);
         } else {
             auto& ident = call.args[0]->as<parser::IdentExpr>();
             std::string fn_name = "@tml_" + get_suite_prefix() + ident.name;
-            // For or_else, the function returns the same Outcome type as the receiver
+            // The function returns the result type Outcome[T, F]
             closure_result = fresh_reg();
-            emit_line("  " + closure_result + " = call " + enum_type_name + " " + fn_name + "(" +
+            emit_line("  " + closure_result + " = call " + result_type_name + " " + fn_name + "(" +
                       err_llvm_type + " " + err_val + ")");
         }
         std::string err_end_block = current_block_;
@@ -1249,9 +1372,9 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
         emit_line(end_label + ":");
         current_block_ = end_label;
         std::string result = fresh_reg();
-        emit_line("  " + result + " = phi " + enum_type_name + " [ " + receiver + ", %" +
+        emit_line("  " + result + " = phi " + result_type_name + " [ " + ok_result + ", %" +
                   is_ok_label + " ], [ " + closure_result + ", %" + err_end_block + " ]");
-        last_expr_type_ = enum_type_name;
+        last_expr_type_ = result_type_name;
         return result;
     }
 
@@ -1461,11 +1584,141 @@ auto LLVMIRGen::gen_outcome_method(const parser::MethodCallExpr& call, const std
         return receiver;
     }
 
-    // map_err(f) — for codegen, return self (the err transformation is approximated)
+    // map_err(f) -> Outcome[T, F]: Err(e) becomes Err(f(e)), Ok(v) stays Ok(v)
     if (method == "map_err") {
         emit_coverage("Outcome::map_err");
-        last_expr_type_ = enum_type_name;
-        return receiver;
+        if (call.args.empty()) {
+            report_error("map_err requires a function argument", call.span, "C017");
+            return receiver;
+        }
+        bool is_closure = call.args[0]->is<parser::ClosureExpr>();
+        bool is_func_ref = call.args[0]->is<parser::IdentExpr>();
+        if (!is_closure && !is_func_ref) {
+            report_error("map_err requires a closure or function reference", call.span, "C021");
+            return receiver;
+        }
+
+        // F: the checker's Outcome[T, F] for this call, else the closure's
+        // declared return type (or the referenced function's return type).
+        // When neither is known, F is the type the closure body produces,
+        // which is why the err block is generated before the ok block.
+        types::TypePtr mapped_err_semantic;
+        if (types::TypePtr call_type = checked_call_type();
+            call_type && call_type->is<types::NamedType>() &&
+            call_type->as<types::NamedType>().name == "Outcome" &&
+            call_type->as<types::NamedType>().type_args.size() == 2) {
+            mapped_err_semantic = call_type->as<types::NamedType>().type_args[1];
+        } else if (is_closure) {
+            mapped_err_semantic = declared_return_type(*call.args[0]);
+        } else if (auto func_sig = env_.lookup_func(call.args[0]->as<parser::IdentExpr>().name)) {
+            mapped_err_semantic = apply_type_substitutions(func_sig->return_type, current_type_subs_);
+        }
+
+        std::string is_ok_label = fresh_label("map_err_ok");
+        std::string is_err_label = fresh_label("map_err_err");
+        std::string end_label = fresh_label("map_err_end");
+
+        std::string is_ok = fresh_reg();
+        emit_line("  " + is_ok + " = icmp eq i32 " + tag_val + ", 0");
+        emit_line("  br i1 " + is_ok + ", label %" + is_ok_label + ", label %" + is_err_label);
+
+        // err block: apply f to the error value
+        emit_line(is_err_label + ":");
+        current_block_ = is_err_label;
+        std::string err_val = load_payload(err_llvm_type);
+
+        std::string mapped_err_val;
+        std::string mapped_err_llvm;
+        if (is_closure) {
+            auto& closure = call.args[0]->as<parser::ClosureExpr>();
+            std::string param_name = "_";
+            if (!closure.params.empty() && closure.params[0].first->is<parser::IdentPattern>()) {
+                param_name = closure.params[0].first->as<parser::IdentPattern>().name;
+            }
+            std::string param_alloca = fresh_reg();
+            emit_line("  " + param_alloca + " = alloca " + err_llvm_type);
+            emit_line("  store " + err_llvm_type + " " + err_val + ", ptr " + param_alloca);
+            locals_[param_name] = VarInfo{param_alloca, err_llvm_type, err_type, std::nullopt};
+
+            if (!mapped_err_semantic) {
+                mapped_err_semantic =
+                    infer_expr_type(get_closure_value_expr_outcome(*closure.body));
+            }
+            if (!mapped_err_semantic) {
+                locals_.erase(param_name);
+                report_error("map_err: cannot determine the result type of the closure",
+                             call.span, "C021");
+                return receiver;
+            }
+            mapped_err_llvm = llvm_type_from_semantic(mapped_err_semantic, true);
+
+            std::string merge = fresh_label("map_err_merge");
+            std::string ret_alloca = fresh_reg();
+            emit_line("  " + ret_alloca + " = alloca " + mapped_err_llvm);
+            std::string saved_ca = closure_return_alloca_;
+            std::string saved_ct = closure_return_type_;
+            std::string saved_cl = closure_return_label_;
+            closure_return_alloca_ = ret_alloca;
+            closure_return_type_ = mapped_err_llvm;
+            closure_return_label_ = merge;
+
+            mapped_err_val = gen_expr(get_closure_value_expr_outcome(*closure.body));
+
+            closure_return_alloca_ = saved_ca;
+            closure_return_type_ = saved_ct;
+            closure_return_label_ = saved_cl;
+
+            if (!block_terminated_) {
+                emit_line("  store " + mapped_err_llvm + " " + mapped_err_val + ", ptr " +
+                          ret_alloca);
+                emit_line("  br label %" + merge);
+            }
+            emit_line(merge + ":");
+            current_block_ = merge;
+            block_terminated_ = false;
+            mapped_err_val = fresh_reg();
+            emit_line("  " + mapped_err_val + " = load " + mapped_err_llvm + ", ptr " +
+                      ret_alloca);
+            locals_.erase(param_name);
+        } else {
+            if (!mapped_err_semantic) {
+                report_error("map_err: cannot determine the result type of the function",
+                             call.span, "C021");
+                return receiver;
+            }
+            mapped_err_llvm = llvm_type_from_semantic(mapped_err_semantic, true);
+            auto& ident = call.args[0]->as<parser::IdentExpr>();
+            std::string fn_name = "@tml_" + get_suite_prefix() + ident.name;
+            mapped_err_val = fresh_reg();
+            emit_line("  " + mapped_err_val + " = call " + mapped_err_llvm + " " + fn_name + "(" +
+                      err_llvm_type + " " + err_val + ")");
+        }
+
+        auto result_semantic = std::make_shared<types::Type>();
+        result_semantic->kind = types::NamedType{"Outcome", "", {ok_type, mapped_err_semantic}};
+        std::string result_type_name = llvm_type_from_semantic(result_semantic, true);
+
+        std::string err_result = build_outcome(result_type_name, 1, mapped_err_llvm, mapped_err_val);
+        std::string err_end_block = current_block_;
+        emit_line("  br label %" + end_label);
+
+        // ok block: Ok(v) of the result type (the receiver itself when the
+        // result type is the receiver's type)
+        emit_line(is_ok_label + ":");
+        current_block_ = is_ok_label;
+        std::string ok_result = receiver;
+        if (result_type_name != enum_type_name) {
+            ok_result = build_outcome(result_type_name, 0, ok_llvm_type, load_payload(ok_llvm_type));
+        }
+        emit_line("  br label %" + end_label);
+
+        emit_line(end_label + ":");
+        current_block_ = end_label;
+        std::string result = fresh_reg();
+        emit_line("  " + result + " = phi " + result_type_name + " [ " + ok_result + ", %" +
+                  is_ok_label + " ], [ " + err_result + ", %" + err_end_block + " ]");
+        last_expr_type_ = result_type_name;
+        return result;
     }
 
     // transpose() — Outcome[Maybe[T],E] → Maybe[Outcome[T,E]]

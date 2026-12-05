@@ -1,0 +1,56 @@
+// Regression test for phase0w: `Maybe::iter()` must return a real
+// `MaybeIter[T]` (core::types::option). The generator returned the Maybe
+// itself, so `it.next()` had no method to call ("Unknown method: next"), and a
+// `MaybeIter[T]` annotation stored a Maybe into a MaybeIter slot (K001).
+// Also covered: the chained form `m.iter().next()` with no binding in between,
+// and `iter()` inside a generic function.
+
+use test
+use core::types::option::MaybeIter
+
+@test
+func test_maybe_iter_yields_once() -> I32 {
+    let x: Maybe[I64] = Just(9)
+    let mut it: MaybeIter[I64] = x.iter()
+    let first: Maybe[I64] = it.next()
+    assert_eq(first.unwrap(), 9, "first next() yields the value")
+    let second: Maybe[I64] = it.next()
+    assert(second.is_nothing(), "second next() is exhausted")
+    return 0
+}
+
+@test
+func test_maybe_iter_on_nothing() -> I32 {
+    let x: Maybe[I64] = Nothing
+    let mut it = x.iter()
+    let first: Maybe[I64] = it.next()
+    assert(first.is_nothing(), "iter on Nothing yields nothing")
+    return 0
+}
+
+@test
+func test_maybe_iter_chained_next() -> I32 {
+    let x: Maybe[I64] = Just(5)
+    let first: Maybe[I64] = x.iter().next()
+    assert_eq(first.unwrap(), 5, "x.iter().next() yields the value")
+    let y: Maybe[I64] = Nothing
+    let none: Maybe[I64] = y.iter().next()
+    assert(none.is_nothing(), "y.iter().next() on Nothing yields nothing")
+    return 0
+}
+
+func first_through_iter[T](m: Maybe[T]) -> Maybe[T] {
+    let mut it = m.iter()
+    return it.next()
+}
+
+@test
+func test_maybe_iter_in_generic_function() -> I32 {
+    let x: Maybe[I64] = Just(11)
+    assert_eq(first_through_iter(x).unwrap(), 11, "generic T = I64")
+    let s: Maybe[Str] = Just("abc")
+    assert_eq(first_through_iter(s).unwrap(), "abc", "generic T = Str")
+    let n: Maybe[I32] = Nothing
+    assert(first_through_iter(n).is_nothing(), "generic on Nothing")
+    return 0
+}

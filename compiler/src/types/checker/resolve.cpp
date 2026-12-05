@@ -86,6 +86,12 @@ auto TypeChecker::resolve_type(const parser::Type& type) -> TypePtr {
                             types::NamedType{named.name, named.module_path, std::move(type_args)};
                         return result;
                     }
+                    // A generic class keeps its arguments too: `Box[I32]` is
+                    // Box with T=I32, the context `Box::new(42)` is checked in.
+                    if (base_type->template is<types::ClassType>()) {
+                        const auto& cls = base_type->template as<types::ClassType>();
+                        return make_class(cls.name, cls.module_path, std::move(type_args));
+                    }
                 }
                 return base_type;
             } else if constexpr (std::is_same_v<T, parser::RefType>) {

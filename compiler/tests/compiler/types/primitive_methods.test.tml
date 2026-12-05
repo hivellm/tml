@@ -346,43 +346,43 @@ func test_i32_sign_predicates_exhaustive() -> I32 {
 
 @test
 func test_i32_pow_basic() -> I32 {
-    assert_eq((2).pow(0), 1, "2^0 = 1")
-    assert_eq((2).pow(1), 2, "2^1 = 2")
-    assert_eq((2).pow(2), 4, "2^2 = 4")
-    assert_eq((2).pow(3), 8, "2^3 = 8")
-    assert_eq((2).pow(10), 1024, "2^10 = 1024")
+    assert_eq((2 as I32).pow(0), 1, "2^0 = 1")
+    assert_eq((2 as I32).pow(1), 2, "2^1 = 2")
+    assert_eq((2 as I32).pow(2), 4, "2^2 = 4")
+    assert_eq((2 as I32).pow(3), 8, "2^3 = 8")
+    assert_eq((2 as I32).pow(10), 1024, "2^10 = 1024")
     return 0
 }
 
 @test
 func test_i32_pow_negative_base() -> I32 {
-    assert_eq((-2).pow(0), 1, "(-2)^0 = 1")
-    assert_eq((-2).pow(1), -2, "(-2)^1 = -2")
-    assert_eq((-2).pow(2), 4, "(-2)^2 = 4")
-    assert_eq((-2).pow(3), -8, "(-2)^3 = -8")
-    assert_eq((-2).pow(4), 16, "(-2)^4 = 16")
+    assert_eq((-2 as I32).pow(0), 1, "(-2)^0 = 1")
+    assert_eq((-2 as I32).pow(1), -2, "(-2)^1 = -2")
+    assert_eq((-2 as I32).pow(2), 4, "(-2)^2 = 4")
+    assert_eq((-2 as I32).pow(3), -8, "(-2)^3 = -8")
+    assert_eq((-2 as I32).pow(4), 16, "(-2)^4 = 16")
     return 0
 }
 
 @test
 func test_i32_pow_various_bases() -> I32 {
-    assert_eq((3).pow(3), 27, "3^3 = 27")
-    assert_eq((5).pow(2), 25, "5^2 = 25")
-    assert_eq((7).pow(2), 49, "7^2 = 49")
-    assert_eq((10).pow(3), 1000, "10^3 = 1000")
+    assert_eq((3 as I32).pow(3), 27, "3^3 = 27")
+    assert_eq((5 as I32).pow(2), 25, "5^2 = 25")
+    assert_eq((7 as I32).pow(2), 49, "7^2 = 49")
+    assert_eq((10 as I32).pow(3), 1000, "10^3 = 1000")
     return 0
 }
 
 @test
 func test_i32_pow_edge_cases() -> I32 {
-    assert_eq((0).pow(0), 1, "0^0 = 1 (by convention)")
-    assert_eq((0).pow(1), 0, "0^1 = 0")
-    assert_eq((0).pow(10), 0, "0^10 = 0")
-    assert_eq((1).pow(0), 1, "1^0 = 1")
-    assert_eq((1).pow(100), 1, "1^100 = 1")
-    assert_eq((-1).pow(0), 1, "(-1)^0 = 1")
-    assert_eq((-1).pow(1), -1, "(-1)^1 = -1")
-    assert_eq((-1).pow(2), 1, "(-1)^2 = 1")
+    assert_eq((0 as I32).pow(0), 1, "0^0 = 1 (by convention)")
+    assert_eq((0 as I32).pow(1), 0, "0^1 = 0")
+    assert_eq((0 as I32).pow(10), 0, "0^10 = 0")
+    assert_eq((1 as I32).pow(0), 1, "1^0 = 1")
+    assert_eq((1 as I32).pow(100), 1, "1^100 = 1")
+    assert_eq((-1 as I32).pow(0), 1, "(-1)^0 = 1")
+    assert_eq((-1 as I32).pow(1), -1, "(-1)^1 = -1")
+    assert_eq((-1 as I32).pow(2), 1, "(-1)^2 = 1")
     return 0
 }
 
@@ -392,21 +392,21 @@ func test_i32_pow_edge_cases() -> I32 {
 
 @test
 func test_i32_min() -> I32 {
-    assert_eq((5).min(3), 3, "min(5, 3) = 3")
-    assert_eq((3).min(5), 3, "min(3, 5) = 3")
-    assert_eq((5).min(5), 5, "min(5, 5) = 5")
-    assert_eq((-5).min(3), -5, "min(-5, 3) = -5")
-    assert_eq((0).min(-1), -1, "min(0, -1) = -1")
+    assert_eq((5 as I32).min(3), 3, "min(5, 3) = 3")
+    assert_eq((3 as I32).min(5), 3, "min(3, 5) = 3")
+    assert_eq((5 as I32).min(5), 5, "min(5, 5) = 5")
+    assert_eq((-5 as I32).min(3), -5, "min(-5, 3) = -5")
+    assert_eq((0 as I32).min(-1), -1, "min(0, -1) = -1")
     return 0
 }
 
 @test
 func test_i32_max() -> I32 {
-    assert_eq((5).max(3), 5, "max(5, 3) = 5")
-    assert_eq((3).max(5), 5, "max(3, 5) = 5")
-    assert_eq((5).max(5), 5, "max(5, 5) = 5")
-    assert_eq((-5).max(3), 3, "max(-5, 3) = 3")
-    assert_eq((0).max(-1), 0, "max(0, -1) = 0")
+    assert_eq((5 as I32).max(3), 5, "max(5, 3) = 5")
+    assert_eq((3 as I32).max(5), 5, "max(3, 5) = 5")
+    assert_eq((5 as I32).max(5), 5, "max(5, 5) = 5")
+    assert_eq((-5 as I32).max(3), 3, "max(-5, 3) = 3")
+    assert_eq((0 as I32).max(-1), 0, "max(0, -1) = 0")
     return 0
 }
 
@@ -416,31 +416,31 @@ func test_i32_max() -> I32 {
 
 @test
 func test_i32_clamp_in_range() -> I32 {
-    assert_eq((5).clamp(0, 10), 5, "5 in [0,10] = 5")
-    assert_eq((0).clamp(0, 10), 0, "0 in [0,10] = 0")
-    assert_eq((10).clamp(0, 10), 10, "10 in [0,10] = 10")
+    assert_eq((5 as I32).clamp(0, 10), 5, "5 in [0,10] = 5")
+    assert_eq((0 as I32).clamp(0, 10), 0, "0 in [0,10] = 0")
+    assert_eq((10 as I32).clamp(0, 10), 10, "10 in [0,10] = 10")
     return 0
 }
 
 @test
 func test_i32_clamp_below_range() -> I32 {
-    assert_eq((-5).clamp(0, 10), 0, "-5 clamped to [0,10] = 0")
-    assert_eq((-100).clamp(0, 10), 0, "-100 clamped to [0,10] = 0")
+    assert_eq((-5 as I32).clamp(0, 10), 0, "-5 clamped to [0,10] = 0")
+    assert_eq((-100 as I32).clamp(0, 10), 0, "-100 clamped to [0,10] = 0")
     return 0
 }
 
 @test
 func test_i32_clamp_above_range() -> I32 {
-    assert_eq((15).clamp(0, 10), 10, "15 clamped to [0,10] = 10")
-    assert_eq((100).clamp(0, 10), 10, "100 clamped to [0,10] = 10")
+    assert_eq((15 as I32).clamp(0, 10), 10, "15 clamped to [0,10] = 10")
+    assert_eq((100 as I32).clamp(0, 10), 10, "100 clamped to [0,10] = 10")
     return 0
 }
 
 @test
 func test_i32_clamp_negative_range() -> I32 {
-    assert_eq((0).clamp(-10, -5), -5, "0 clamped to [-10,-5] = -5")
-    assert_eq((-7).clamp(-10, -5), -7, "-7 in [-10,-5] = -7")
-    assert_eq((-15).clamp(-10, -5), -10, "-15 clamped to [-10,-5] = -10")
+    assert_eq((0 as I32).clamp(-10, -5), -5, "0 clamped to [-10,-5] = -5")
+    assert_eq((-7 as I32).clamp(-10, -5), -7, "-7 in [-10,-5] = -7")
+    assert_eq((-15 as I32).clamp(-10, -5), -10, "-15 clamped to [-10,-5] = -10")
     return 0
 }
 
@@ -450,25 +450,25 @@ func test_i32_clamp_negative_range() -> I32 {
 
 @test
 func test_i32_saturating_add_normal() -> I32 {
-    assert_eq((5).saturating_add(3), 8, "5 + 3 = 8")
-    assert_eq((0).saturating_add(0), 0, "0 + 0 = 0")
-    assert_eq((-5).saturating_add(3), -2, "-5 + 3 = -2")
+    assert_eq((5 as I32).saturating_add(3), 8, "5 + 3 = 8")
+    assert_eq((0 as I32).saturating_add(0), 0, "0 + 0 = 0")
+    assert_eq((-5 as I32).saturating_add(3), -2, "-5 + 3 = -2")
     return 0
 }
 
 @test
 func test_i32_saturating_add_overflow() -> I32 {
     // Should clamp at MAX instead of overflowing
-    assert_eq((2147483647).saturating_add(1), 2147483647, "MAX + 1 saturates to MAX")
-    assert_eq((2147483647).saturating_add(100), 2147483647, "MAX + 100 saturates to MAX")
+    assert_eq((2147483647 as I32).saturating_add(1), 2147483647, "MAX + 1 saturates to MAX")
+    assert_eq((2147483647 as I32).saturating_add(100), 2147483647, "MAX + 100 saturates to MAX")
     return 0
 }
 
 @test
 func test_i32_saturating_sub_normal() -> I32 {
-    assert_eq((5).saturating_sub(3), 2, "5 - 3 = 2")
-    assert_eq((0).saturating_sub(0), 0, "0 - 0 = 0")
-    assert_eq((-5).saturating_sub(3), -8, "-5 - 3 = -8")
+    assert_eq((5 as I32).saturating_sub(3), 2, "5 - 3 = 2")
+    assert_eq((0 as I32).saturating_sub(0), 0, "0 - 0 = 0")
+    assert_eq((-5 as I32).saturating_sub(3), -8, "-5 - 3 = -8")
     return 0
 }
 
@@ -486,20 +486,20 @@ func test_i32_saturating_sub_underflow() -> I32 {
 
 @test
 func test_i32_double() -> I32 {
-    assert_eq((0).double(), 0, "0.double() = 0")
-    assert_eq((1).double(), 2, "1.double() = 2")
-    assert_eq((5).double(), 10, "5.double() = 10")
-    assert_eq((-3).double(), -6, "(-3).double() = -6")
+    assert_eq((0 as I32).double(), 0, "0.double() = 0")
+    assert_eq((1 as I32).double(), 2, "1.double() = 2")
+    assert_eq((5 as I32).double(), 10, "5.double() = 10")
+    assert_eq((-3 as I32).double(), -6, "(-3).double() = -6")
     return 0
 }
 
 @test
 func test_i32_square() -> I32 {
-    assert_eq((0).square(), 0, "0.square() = 0")
-    assert_eq((1).square(), 1, "1.square() = 1")
-    assert_eq((5).square(), 25, "5.square() = 25")
-    assert_eq((-3).square(), 9, "(-3).square() = 9")
-    assert_eq((10).square(), 100, "10.square() = 100")
+    assert_eq((0 as I32).square(), 0, "0.square() = 0")
+    assert_eq((1 as I32).square(), 1, "1.square() = 1")
+    assert_eq((5 as I32).square(), 25, "5.square() = 25")
+    assert_eq((-3 as I32).square(), 9, "(-3).square() = 9")
+    assert_eq((10 as I32).square(), 100, "10.square() = 100")
     return 0
 }
 
@@ -617,9 +617,9 @@ func test_bool_xor_with() -> I32 {
 @test
 func test_method_chaining() -> I32 {
     // Chain multiple method calls
-    assert_eq((-5).abs().double(), 10, "(-5).abs().double() = 10")
-    assert_eq((3).square().double(), 18, "3.square().double() = 18")
-    assert_eq((-4).abs().square(), 16, "(-4).abs().square() = 16")
+    assert_eq((-5 as I32).abs().double(), 10, "(-5).abs().double() = 10")
+    assert_eq((3 as I32).square().double(), 18, "3.square().double() = 18")
+    assert_eq((-4 as I32).abs().square(), 16, "(-4).abs().square() = 16")
     return 0
 }
 

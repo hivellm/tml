@@ -5,10 +5,10 @@ use core::slice::Slice
 
 @test
 func test_split_first_nonempty() -> I32 {
-    let ptr: *Unit = alloc(3)
+    let ptr: *Unit = alloc(12)
     atomic_store(ptr, 10)
-    atomic_store(ptr_offset(ptr, 1), 20)
-    atomic_store(ptr_offset(ptr, 2), 30)
+    atomic_store(ptr_offset(ptr, 4), 20)
+    atomic_store(ptr_offset(ptr, 8), 30)
     let slice: Slice[I32] = Slice::from_raw(ptr, 3)
 
     let result = slice.split_first()
@@ -28,10 +28,10 @@ func test_split_first_empty() -> I32 {
 
 @test
 func test_split_last_nonempty() -> I32 {
-    let ptr: *Unit = alloc(3)
+    let ptr: *Unit = alloc(12)
     atomic_store(ptr, 10)
-    atomic_store(ptr_offset(ptr, 1), 20)
-    atomic_store(ptr_offset(ptr, 2), 30)
+    atomic_store(ptr_offset(ptr, 4), 20)
+    atomic_store(ptr_offset(ptr, 8), 30)
     let slice: Slice[I32] = Slice::from_raw(ptr, 3)
 
     let result = slice.split_last()

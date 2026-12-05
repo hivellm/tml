@@ -6,8 +6,8 @@ use core::slice::Slice
 func test_slice_first() -> I32 {
     let ptr: *Unit = alloc(12)
     atomic_store(ptr, 100)
-    atomic_store(ptr_offset(ptr, 1), 200)
-    atomic_store(ptr_offset(ptr, 2), 300)
+    atomic_store(ptr_offset(ptr, 4), 200)
+    atomic_store(ptr_offset(ptr, 8), 300)
     let s: Slice[I32] = Slice { data: ptr, len: 3 }
 
     let f = s.first()
@@ -21,8 +21,8 @@ func test_slice_first() -> I32 {
 func test_slice_last() -> I32 {
     let ptr: *Unit = alloc(12)
     atomic_store(ptr, 100)
-    atomic_store(ptr_offset(ptr, 1), 200)
-    atomic_store(ptr_offset(ptr, 2), 300)
+    atomic_store(ptr_offset(ptr, 4), 200)
+    atomic_store(ptr_offset(ptr, 8), 300)
     let s: Slice[I32] = Slice { data: ptr, len: 3 }
 
     let l = s.last()
@@ -36,10 +36,10 @@ func test_slice_last() -> I32 {
 func test_slice_take() -> I32 {
     let ptr: *Unit = alloc(20)
     atomic_store(ptr, 10)
-    atomic_store(ptr_offset(ptr, 1), 20)
-    atomic_store(ptr_offset(ptr, 2), 30)
-    atomic_store(ptr_offset(ptr, 3), 40)
-    atomic_store(ptr_offset(ptr, 4), 50)
+    atomic_store(ptr_offset(ptr, 4), 20)
+    atomic_store(ptr_offset(ptr, 8), 30)
+    atomic_store(ptr_offset(ptr, 12), 40)
+    atomic_store(ptr_offset(ptr, 16), 50)
     let s: Slice[I32] = Slice { data: ptr, len: 5 }
 
     let taken: Slice[I32] = s.take(3)
@@ -55,10 +55,10 @@ func test_slice_take() -> I32 {
 func test_slice_skip() -> I32 {
     let ptr: *Unit = alloc(20)
     atomic_store(ptr, 10)
-    atomic_store(ptr_offset(ptr, 1), 20)
-    atomic_store(ptr_offset(ptr, 2), 30)
-    atomic_store(ptr_offset(ptr, 3), 40)
-    atomic_store(ptr_offset(ptr, 4), 50)
+    atomic_store(ptr_offset(ptr, 4), 20)
+    atomic_store(ptr_offset(ptr, 8), 30)
+    atomic_store(ptr_offset(ptr, 12), 40)
+    atomic_store(ptr_offset(ptr, 16), 50)
     let s: Slice[I32] = Slice { data: ptr, len: 5 }
 
     let skipped: Slice[I32] = s.skip(2)

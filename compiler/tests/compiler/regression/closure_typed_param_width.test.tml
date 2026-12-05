@@ -1,0 +1,21 @@
+// Regression test for phase0w: an explicit closure parameter annotation wins
+// over the receiver's expected type, and a bare literal in the body takes the
+// annotated parameter's width (I16), not the default I64.
+
+use test
+
+@test
+func test_typed_i16_param_bare_literal_in_body() -> I32 {
+    let opt: Maybe[I16] = Just(300)
+    let mapped: Maybe[I16] = opt.map(do(x: I16) x * 2)
+    assert(mapped.unwrap() == 600, "the literal takes the annotated I16")
+    return 0
+}
+
+@test
+func test_typed_i16_param_and_return() -> I32 {
+    let opt: Maybe[I16] = Just(1000)
+    let r: I16 = opt.map_or(0, do(x: I16) -> I16 { return x + 24 })
+    assert(r == 1024, "map_or with an annotated I16 closure")
+    return 0
+}

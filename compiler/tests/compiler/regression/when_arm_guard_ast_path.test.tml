@@ -1,0 +1,37 @@
+// Regression test for phase0w: a `when` arm guard (`Just(v) if cond => ...`)
+// was never evaluated by the AST generator — the arm was taken whenever its
+// pattern matched, so `std::types::filter(Just(5), do(v) v > 10)` returned
+// Just(5). The file has `use` imports, so it goes through the AST generator.
+
+use test
+use std::types
+
+func classify(m: Maybe[I32]) -> I32 {
+    when m {
+        Just(v) if v > 10 => return 2,
+        Just(v) if v > 0 => return 1,
+        Just(_) => return 0,
+        Nothing => return -1,
+    }
+    return -2
+}
+
+@test
+func test_guard_selects_arm_by_condition() -> I32 {
+    assert_eq(classify(Just(50)), 2, "first guard holds")
+    assert_eq(classify(Just(5)), 1, "first guard fails, second holds")
+    assert_eq(classify(Just(-3)), 0, "both guards fail, unguarded arm")
+    assert_eq(classify(Nothing), -1, "Nothing arm")
+    return 0
+}
+
+@test
+func test_library_filter_guard() -> I32 {
+    let a: Maybe[I32] = Just(5)
+    let b: Maybe[I32] = Just(5)
+    let kept: Maybe[I32] = filter(a, do(val: I32) val > 3)
+    let dropped: Maybe[I32] = filter(b, do(val: I32) val > 10)
+    assert(is_just(kept), "filter keeps a value whose predicate holds")
+    assert(is_nothing(dropped), "filter drops a value whose predicate fails")
+    return 0
+}

@@ -54,7 +54,8 @@ type checker, HIR lowering, and both codegen paths:
 
 The checker records each literal's resolved type once and is the single source
 of truth; downstream stages consume that resolved type rather than
-re-defaulting. Consequences:
+re-defaulting (two places where this does not hold today are listed under
+"Known limits" below). Consequences:
 
 - **No silent truncation across stages.** A binding's resolved width is fixed
   once (e.g. `let a = 5` is `I64`); every use and every codegen path agrees on
@@ -66,6 +67,121 @@ re-defaulting. Consequences:
 - **`as` is explicit.** A numeric literal operand of a cast takes the cast's
   target type directly (`0xCAFEBABE12345678 as U64`), so the default-width
   overflow check does not fire for an intentional reinterpret/truncation.
+
+#### Forms that carry the context to a literal
+
+The expected type reaches an unsuffixed literal through these forms (the
+checker's `check_expr(expr, expected)` and the functions it calls). A form not
+listed here checks its operand with no expected type, so a bare literal there
+takes the default (`I64` / `F64`).
+
+| Form | What the literal receives |
+|------|---------------------------|
+| `let x: T = 5`, `var x: T = 5` | `T` |
+| Assignment and compound assignment (`x = 5`, `x += 1`) | the type of the target, read through `ref` / `mut ref` |
+| Function and method arguments | the parameter type (for a generic parameter, the substituted type); a free call by name does this when exactly one non-generic signature has the call's arity (builtins included) |
+| Generic call where a bare literal's parameter mentions a type parameter no other argument has bound yet (`map_or[U](default: U, f: func(T) -> U)`) | the literal is checked after the other arguments, so `0` follows the closure's `U` |
+| Free call with several non-generic signatures of one arity | the parameter types of the one signature that every argument fits (a bare integer literal fits any integer parameter; tuples and arrays of literals fit element by element); when several fit, as for `alloc(16)` with `alloc(I64)` and `alloc(I32)`, the literal keeps the default |
+| Class constructors (`Type::new(...)`), static methods and instance methods | the parameter type; a constructor is picked by arity (by literal fit among several), with the class type arguments taken from the expected type |
+| Enum constructor payloads (`Just(1)` with `Maybe[I32]` expected) | the payload type |
+| Struct literal fields | the field type |
+| Tuple elements and array elements | the element type of the expected tuple / array |
+| `return e` and the tail of a function or method with a declared non-`Unit` return | the declared return type |
+| `if` / `else` branches, ternary branches, `if let` branches, `when` arms, the tail of a block | the expected type of the whole expression |
+| Binary `+ - * / % & \| ^` and shifts | the expected type of the whole expression for the left operand; the right operand takes the left operand's type |
+| Comparisons `< <= > >= == !=` | the right operand takes the left operand's type (the `Bool` result says nothing about the operands) |
+| A bare literal on the LEFT of an arithmetic, bitwise or comparison operator (`2 * x`) | the right operand's type |
+| Unary minus on a literal (`-1`) | as the literal; a negative literal for an unsigned type is `T050` |
+| `lit as T` | `T` |
+| Parentheses | transparent (the parser keeps no node for them) |
+
+An expected type that is a type variable already bound by unification stands
+for its binding. A literal that is checked twice (first without, then with an
+expected type) keeps the more specific result: a check with a numeric expected
+type, or a suffix, overwrites the record; a default result writes only when no
+record exists yet.
+
+Forms that give no context today include a method-call receiver
+(`5.abs()`), an index, a field access, a call through a function value, and
+the bounds of a range (see "Open questions" below).
+
+#### Literals inside a closure body
+
+`check_closure` decides the closure's parameter and return types before it
+checks the body:
+
+1. A parameter with an annotation (`do(v: I32) ...`) has that type.
+2. An untyped parameter takes the parameter type of the expected function type
+   when that type is known (`opt.map(do(x) x * 2)` on a `Maybe[I32]` gives `x`
+   the type `I32`). Otherwise it gets a fresh type variable.
+3. The body is checked against the declared return type (`do(x) -> I32 { ... }`),
+   else against the expected return type when that is known. A literal in the
+   body's tail or `return` receives it.
+4. After the body, the closure type is unified with the expected function type,
+   which binds whatever was still a variable.
+
+A literal checked against a variable that is still unbound at that moment
+(`let inc = do(x) x + 1`, before any call binds `x`) is kept as pending. When
+the enclosing function's check ends, each pending literal is checked again
+against its variable's binding (`inc(a)` with `a: I32` makes the `1` an `I32`).
+A variable that is still unbound at the end leaves the literal at the default.
+
+#### How the generator reads the record
+
+The AST generator's `gen_literal` takes, in order: the suffix; its own
+expected-literal context (set by typed `let`/`var` and a few other sites);
+the checker's record for the literal; and, when there is no record, a
+magnitude rule (`i32` when the value fits in 31 bits, `i64` otherwise).
+`infer_expr_type` takes the record, then the same magnitude rule.
+
+The `Maybe` and `Outcome` combinators that the generator inlines with a
+closure (`map`, `map_or`, `and_then`, `or_else`, `map_err`, `map_or_else`,
+`ok_or_else`) take the type of their result, and of the closure's result
+slot, from the checker's record for the call; `infer_expr_type` returns the
+same record for those calls. When there is no complete record (a library
+body, or an optional-chained call), they fall back to the closure's declared
+return type, then to the type its body produces.
+
+#### Known limits
+
+- **Library bodies have no record.** A library module is checked in a separate
+  environment, and the generator does not see that environment's records. In
+  a library body a bare literal therefore follows the magnitude rule above
+  (`5` is `i32`), not rule 3 of this section. The rule is applied identically
+  in user code only.
+- **The generator's own context outranks the record.** `gen_literal` consults
+  its expected-literal context before the record, and `infer_expr_type` has no
+  such context, so where the two differ the emitted width and the inferred
+  width can disagree.
+- **Integer compatibility.** The checker treats any integer type as compatible
+  with any other integer type (`types_compatible`), with no error and no
+  defined conversion. A literal that reaches a slot with the wrong width is
+  therefore not reported by the checker; it surfaces as an LLVM type error
+  (`K001`). Whether to refuse the mix or define the conversion is an open
+  decision.
+
+#### Open questions (behaviour today, not decided)
+
+- **Range bounds.** Each bound of `a to b` / `a through b` is checked on its
+  own, with no expected type, so a bare bound is `I64` whatever the other
+  bound is: `for i in 0 to n` with `n: I32` gives a start of `I64` and an end
+  of `I32`. The element type of the range is the start's type, or the end's
+  when there is no start. Whether a bare bound should take the type of the
+  other bound is open.
+- **`alloc`.** `alloc` has two signatures, `alloc(I64)` and `alloc(I32)`, and
+  the generator gives them different meanings: an `I32` argument is an element
+  count multiplied by 4 (the size of `I32`), an `I64` argument is a byte
+  count. A bare literal is `I64`, so `alloc(16)` in user code allocates 16
+  bytes; in a library body the magnitude rule makes the same literal `i32`,
+  which allocates 64. Whether `alloc` should have one meaning whatever the
+  width of its argument is open. (`ptr_offset` on `*Unit` always counts bytes.)
+
+#### Suites to run after a change to literals or closures
+
+A change to literal typing, the checker's context forms, or closure typing
+runs at least: `lib/core/tests/option/`, `lib/core/tests/result/`, the
+`core/str`, `core/num`, `core/iter` and `std/json` suites, the collections
+suites, and `compiler/tests/compiler/regression/`.
 
 **Implicit Coercion for Typed Contexts:**
 

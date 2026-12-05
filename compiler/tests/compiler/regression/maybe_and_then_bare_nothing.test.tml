@@ -1,0 +1,23 @@
+// Regression test for phase0w: `and_then` with a closure that returns a bare
+// `Nothing`. The checker's type for the call is `Maybe` with no type argument
+// (no context fixes the payload); the generator used it as the result type and
+// emitted `alloca %struct.Maybe`, an unsized type. A generic type missing its
+// type arguments is not a usable result type; the receiver's type is used.
+
+use test
+
+@test
+func test_and_then_closure_returns_bare_nothing() -> I32 {
+    let opt: Maybe[I32] = Just(3)
+    let result: Maybe[I32] = opt.and_then(do(_x) Nothing)
+    assert(result.is_nothing(), "and_then returning Nothing is Nothing")
+    return 0
+}
+
+@test
+func test_and_then_on_nothing_with_bare_nothing_closure() -> I32 {
+    let opt: Maybe[I32] = Nothing
+    let result: Maybe[I32] = opt.and_then(do(_x) Nothing)
+    assert(result.is_nothing(), "Nothing.and_then(...) is Nothing")
+    return 0
+}

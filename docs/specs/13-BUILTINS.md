@@ -482,8 +482,19 @@ drop(value)          // explicitly destroys value
 forget(value)        // doesn't call destructor
 
 // Low-level allocation (maps to malloc/free)
-alloc(size: I32) -> *Unit       // Allocate size bytes
+alloc(size: I64) -> *Unit       // Allocate size bytes
+alloc(count: I32) -> *Unit      // Allocate count * 4 bytes (count slots of sizeof(I32))
 dealloc(ptr: *Unit) -> Unit     // Free allocated memory
+ptr_offset(ptr: *Unit, offset: I64) -> *Unit  // ptr + offset bytes (also takes an I32 offset)
+```
+
+The meaning of `alloc` depends on the width of its argument: an `I64` is a
+byte count, an `I32` is a count of 4-byte slots. A bare literal is `I64`
+(see [04-TYPES.md §2.1.1](04-TYPES.md#211-integer-literal-defaulting-single-rule)),
+so `alloc(16)` allocates 16 bytes. `ptr_offset` on `*Unit` moves by bytes,
+since `*Unit` has no element size.
+
+```tml
 
 // Higher-level memory functions
 mem_alloc(size: I64) -> *Unit           // Allocate with I64 size

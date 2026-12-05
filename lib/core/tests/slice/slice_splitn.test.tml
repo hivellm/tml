@@ -6,12 +6,12 @@ use std::collections::List
 
 @test
 func test_splitn_basic() -> I32 {
-    let ptr: *Unit = alloc(5)
+    let ptr: *Unit = alloc(20)
     atomic_store(ptr, 1)
-    atomic_store(ptr_offset(ptr, 1), 0)
-    atomic_store(ptr_offset(ptr, 2), 2)
-    atomic_store(ptr_offset(ptr, 3), 0)
-    atomic_store(ptr_offset(ptr, 4), 3)
+    atomic_store(ptr_offset(ptr, 4), 0)
+    atomic_store(ptr_offset(ptr, 8), 2)
+    atomic_store(ptr_offset(ptr, 12), 0)
+    atomic_store(ptr_offset(ptr, 16), 3)
     let slice: Slice[I32] = Slice::from_raw(ptr, 5)
 
     let parts: List[Slice[I32]] = slice.splitn(2, do(x: ref I32) *x == 0)
@@ -28,12 +28,12 @@ func test_splitn_basic() -> I32 {
 
 @test
 func test_splitn_limit_exceeds() -> I32 {
-    let ptr: *Unit = alloc(5)
+    let ptr: *Unit = alloc(20)
     atomic_store(ptr, 1)
-    atomic_store(ptr_offset(ptr, 1), 0)
-    atomic_store(ptr_offset(ptr, 2), 2)
-    atomic_store(ptr_offset(ptr, 3), 0)
-    atomic_store(ptr_offset(ptr, 4), 3)
+    atomic_store(ptr_offset(ptr, 4), 0)
+    atomic_store(ptr_offset(ptr, 8), 2)
+    atomic_store(ptr_offset(ptr, 12), 0)
+    atomic_store(ptr_offset(ptr, 16), 3)
     let slice: Slice[I32] = Slice::from_raw(ptr, 5)
 
     let parts: List[Slice[I32]] = slice.splitn(10, do(x: ref I32) *x == 0)
@@ -45,12 +45,12 @@ func test_splitn_limit_exceeds() -> I32 {
 
 @test
 func test_rsplitn_basic() -> I32 {
-    let ptr: *Unit = alloc(5)
+    let ptr: *Unit = alloc(20)
     atomic_store(ptr, 1)
-    atomic_store(ptr_offset(ptr, 1), 0)
-    atomic_store(ptr_offset(ptr, 2), 2)
-    atomic_store(ptr_offset(ptr, 3), 0)
-    atomic_store(ptr_offset(ptr, 4), 3)
+    atomic_store(ptr_offset(ptr, 4), 0)
+    atomic_store(ptr_offset(ptr, 8), 2)
+    atomic_store(ptr_offset(ptr, 12), 0)
+    atomic_store(ptr_offset(ptr, 16), 3)
     let slice: Slice[I32] = Slice::from_raw(ptr, 5)
 
     let parts: List[Slice[I32]] = slice.rsplitn(2, do(x: ref I32) *x == 0)

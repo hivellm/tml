@@ -971,9 +971,16 @@ auto LLVMIRGen::gen_method_call(const parser::MethodCallExpr& call) -> std::stri
                 report_error("Ptr.offset() requires an offset argument", call.span, "C019");
                 return receiver;
             }
+            // The checker accepts an I32 or an I64 count (T057 otherwise); widen
+            // only an I32 one — an I64 count (e.g. `-1` under I64 literal
+            // defaulting) is already the GEP index type.
             std::string offset = gen_expr(*call.args[0]);
-            std::string offset_i64 = fresh_reg();
-            emit_line("  " + offset_i64 + " = sext i32 " + offset + " to i64");
+            std::string offset_i64 = offset;
+            if (last_expr_type_ != "i64") {
+                offset_i64 = fresh_reg();
+                emit_line("  " + offset_i64 + " = sext " + last_expr_type_ + " " + offset +
+                          " to i64");
+            }
             std::string result = fresh_reg();
             emit_line("  " + result + " = getelementptr inbounds " + inner_llvm_type + ", ptr " +
                       receiver + ", i64 " + offset_i64);

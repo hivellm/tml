@@ -108,8 +108,10 @@ pub func prop_test(name: Str, iterations: I32, property: func(mut ref Rng) -> Bo
     let mut stats = PropertyStats::new()
     let mut rng = Rng::new()
 
+    // `i` is I64 (the bare start bound gives the range its type); the
+    // counters are I32 and `i < iterations` (an I32), so the narrowing is exact.
     for i in 0 to iterations {
-        stats.total_tests = i + 1
+        stats.total_tests = (i + 1) as I32
         let result = property(mut ref rng)
 
         if result {
@@ -117,7 +119,7 @@ pub func prop_test(name: Str, iterations: I32, property: func(mut ref Rng) -> Bo
         } else {
             stats.failed = stats.failed + 1
             if stats.first_failing_test == 0 {
-                stats.first_failing_test = i
+                stats.first_failing_test = i as I32
             }
             // On first failure, panic with details
             let msg = "Property '{name}' failed at test {i}\nPassed: {stats.passed}/{stats.total_tests}"
@@ -146,8 +148,9 @@ pub func prop_test_stats(
         let mut rng = Rng::new()
         let mut run_stats = PropertyStats::new()
 
+        // `i` is I64 and below `iterations` (an I32): the narrowing is exact.
         for i in 0 to iterations {
-            run_stats.total_tests = i + 1
+            run_stats.total_tests = (i + 1) as I32
             let result = property(mut ref rng)
 
             if result {
@@ -155,7 +158,7 @@ pub func prop_test_stats(
             } else {
                 run_stats.failed = run_stats.failed + 1
                 if run_stats.first_failing_test == 0 {
-                    run_stats.first_failing_test = i
+                    run_stats.first_failing_test = i as I32
                 }
             }
         }

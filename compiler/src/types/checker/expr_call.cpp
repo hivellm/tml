@@ -18,13 +18,17 @@ TML_MODULE("compiler")
 #include "lexer/token.hpp"
 #include "types/checker.hpp"
 
+#include <optional>
 #include <unordered_set>
 
 namespace tml::types {
 
 // Forward declarations from helpers.cpp
 bool is_integer_type(const TypePtr& type);
+bool is_float_type(const TypePtr& type);
 bool types_compatible(const TypePtr& expected, const TypePtr& actual);
+// From types_checker.cpp
+auto is_known_type(TypeEnv& env, const TypePtr& type) -> bool;
 
 /// Extract type parameter bindings by matching parameter type against argument type.
 /// For example, matching `ManuallyDrop[T]` against `ManuallyDrop[I64]` extracts {T -> I64}.
@@ -142,6 +146,193 @@ static void extract_type_params(const TypePtr& param_type, const TypePtr& arg_ty
                             substitutions);
         return;
     }
+}
+
+/// The kind of an argument that has no type of its own until its parameter
+/// gives one: an unsuffixed integer or float literal, negated or not.
+enum class ContextLiteral { None, Int, Float };
+
+static ContextLiteral context_literal_kind(const parser::Expr& expr) {
+    const parser::Expr* leaf = &expr;
+    if (leaf->is<parser::UnaryExpr>()) {
+        const auto& unary = leaf->as<parser::UnaryExpr>();
+        if (unary.op != parser::UnaryOp::Neg) {
+            return ContextLiteral::None;
+        }
+        leaf = unary.operand.get();
+    }
+    if (!leaf->is<parser::LiteralExpr>()) {
+        return ContextLiteral::None;
+    }
+    const auto& token = leaf->as<parser::LiteralExpr>().token;
+    if (token.kind == lexer::TokenKind::IntLiteral && token.int_value().suffix.empty()) {
+        return ContextLiteral::Int;
+    }
+    if (token.kind == lexer::TokenKind::FloatLiteral && token.float_value().suffix.empty()) {
+        return ContextLiteral::Float;
+    }
+    return ContextLiteral::None;
+}
+
+/// True when `expr` is, or holds as a tuple or array element, an unsuffixed
+/// literal: its checked type without context is a default, not its type.
+static bool has_context_literal(const parser::Expr& expr) {
+    if (context_literal_kind(expr) != ContextLiteral::None) {
+        return true;
+    }
+    if (expr.is<parser::TupleExpr>()) {
+        for (const auto& elem : expr.as<parser::TupleExpr>().elements) {
+            if (has_context_literal(*elem)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (expr.is<parser::ArrayExpr>()) {
+        const auto* elems =
+            std::get_if<std::vector<parser::ExprPtr>>(&expr.as<parser::ArrayExpr>().kind);
+        if (elems) {
+            for (const auto& elem : *elems) {
+                if (has_context_literal(*elem)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+/// True when the argument `arg`, checked without context as `arg_type`, can
+/// take the parameter type `param`: an unsuffixed literal fits any parameter
+/// of its kind (integer or float), a tuple or array literal fits element by
+/// element, and anything else must match exactly.
+static bool arg_fits_param(TypeEnv& env, const parser::Expr& arg, const TypePtr& arg_type,
+                           const TypePtr& param) {
+    TypePtr resolved = param ? env.resolve(param) : nullptr;
+    switch (context_literal_kind(arg)) {
+    case ContextLiteral::Int:
+        return resolved && is_integer_type(resolved);
+    case ContextLiteral::Float:
+        return resolved && is_float_type(resolved);
+    case ContextLiteral::None:
+        break;
+    }
+    if (resolved && has_context_literal(arg) && arg_type) {
+        if (arg.is<parser::TupleExpr>() && resolved->is<TupleType>() && arg_type->is<TupleType>()) {
+            const auto& elems = arg.as<parser::TupleExpr>().elements;
+            const auto& param_elems = resolved->as<TupleType>().elements;
+            const auto& arg_elems = arg_type->as<TupleType>().elements;
+            if (elems.size() != param_elems.size() || elems.size() != arg_elems.size()) {
+                return false;
+            }
+            for (size_t i = 0; i < elems.size(); ++i) {
+                if (!arg_fits_param(env, *elems[i], arg_elems[i], param_elems[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (arg.is<parser::ArrayExpr>() && resolved->is<ArrayType>() && arg_type->is<ArrayType>()) {
+            const auto* elems =
+                std::get_if<std::vector<parser::ExprPtr>>(&arg.as<parser::ArrayExpr>().kind);
+            const auto& param_array = resolved->as<ArrayType>();
+            if (!elems || elems->size() != param_array.size) {
+                return false;
+            }
+            for (const auto& elem : *elems) {
+                if (!arg_fits_param(env, *elem, arg_type->as<ArrayType>().element,
+                                    param_array.element)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+    return TypeEnv::types_match(arg_type, param);
+}
+
+/// The signatures a free-function call by `name` can name: the local and
+/// builtin overloads, else the imported function.
+static std::vector<FuncSig> call_signatures(TypeEnv& env, const std::string& name) {
+    std::vector<FuncSig> signatures = env.get_all_overloads(name);
+    if (signatures.empty()) {
+        if (auto imported = env.lookup_func(name)) {
+            signatures.push_back(*imported);
+        }
+    }
+    return signatures;
+}
+
+/// The signature of a call by `name` with `arity` arguments when there is
+/// nothing to choose: exactly one signature has that arity and it is not
+/// generic. Its parameter types are then the expected types of the arguments.
+static std::optional<FuncSig> sole_signature(TypeEnv& env, const std::string& name,
+                                             size_t arity) {
+    std::optional<FuncSig> found;
+    for (const auto& sig : call_signatures(env, name)) {
+        if (sig.params.size() != arity) {
+            continue;
+        }
+        if (found || !sig.type_params.empty()) {
+            return std::nullopt;
+        }
+        found = sig;
+    }
+    return found;
+}
+
+/// Overload resolution among several signatures of the call's arity when none
+/// matches the argument types exactly because an unsuffixed literal argument
+/// (or a tuple or array of them) was typed with the default (I64 / F64) before
+/// any parameter was known. A signature is a candidate when every argument
+/// fits its parameter (see arg_fits_param), and the call resolves only when
+/// exactly one is. A generic signature of that arity makes the choice the
+/// generic path's, so the literal does not decide; nor does it with no
+/// candidate or several. Then the caller keeps its fallback.
+static std::optional<FuncSig> resolve_overload_by_literal_args(
+    TypeEnv& env, const std::string& name, const std::vector<parser::ExprPtr>& args,
+    const std::vector<TypePtr>& arg_types) {
+    bool any_context_literal = false;
+    for (const auto& arg : args) {
+        if (has_context_literal(*arg)) {
+            any_context_literal = true;
+            break;
+        }
+    }
+    if (!any_context_literal) {
+        return std::nullopt;
+    }
+
+    std::vector<FuncSig> signatures = call_signatures(env, name);
+    std::vector<const FuncSig*> same_arity;
+    for (const auto& sig : signatures) {
+        if (sig.params.size() != args.size()) {
+            continue;
+        }
+        if (!sig.type_params.empty()) {
+            return std::nullopt;
+        }
+        same_arity.push_back(&sig);
+    }
+
+    const FuncSig* found = nullptr;
+    for (const FuncSig* sig : same_arity) {
+        bool candidate = true;
+        for (size_t i = 0; i < args.size() && candidate; ++i) {
+            candidate = arg_fits_param(env, *args[i], arg_types[i], sig->params[i]);
+        }
+        if (!candidate) {
+            continue;
+        }
+        if (found) {
+            return std::nullopt;
+        }
+        found = sig;
+    }
+    if (!found) {
+        return std::nullopt;
+    }
+    return *found;
 }
 
 auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type) -> TypePtr {
@@ -280,15 +471,33 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
     if (call.callee->is<parser::IdentExpr>()) {
         auto& ident = call.callee->as<parser::IdentExpr>();
 
-        // First, check argument types for overload resolution
+        // A call with exactly one non-generic signature of its arity names that
+        // signature: each argument is checked once, against its parameter type
+        // (`write_i32(ptr, 42)` types `42` as I32; `apply(do(x) x + 1, 5)`
+        // gives the closure's `x` the parameter's type).
+        std::optional<FuncSig> sole = sole_signature(env_, ident.name, call.args.size());
+
+        // Otherwise check argument types for overload resolution
         std::vector<TypePtr> arg_types;
-        for (const auto& arg : call.args) {
-            arg_types.push_back(check_expr(*arg));
+        for (size_t i = 0; i < call.args.size(); ++i) {
+            arg_types.push_back(sole ? check_expr(*call.args[i], sole->params[i])
+                                     : check_expr(*call.args[i]));
         }
 
         // Try to find the right overload based on argument types
-        auto func = env_.lookup_func_overload(ident.name, arg_types);
-        bool exact_overload = static_cast<bool>(func);
+        std::optional<FuncSig> func = sole;
+        bool exact_overload = false;
+        bool literal_overload = false;
+        if (!func) {
+            func = env_.lookup_func_overload(ident.name, arg_types);
+            exact_overload = static_cast<bool>(func);
+        }
+        // Among several signatures, a literal argument typed I64 above matches
+        // none exactly; the one signature all arguments fit is the call's.
+        if (!func) {
+            func = resolve_overload_by_literal_args(env_, ident.name, call.args, arg_types);
+            literal_overload = static_cast<bool>(func);
+        }
         if (!func) {
             // Fallback to first overload if no exact match
             func = env_.lookup_func(ident.name);
@@ -308,7 +517,29 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
                     extract_type_params(func->return_type, expected_type, func->type_params,
                                         substitutions);
                 }
-                for (size_t i = 0; i < call.args.size() && i < func->params.size(); ++i) {
+                // The type parameter a parameter type is by itself (`x: T`), if any.
+                auto bare_type_param = [&](const TypePtr& param) -> std::optional<std::string> {
+                    if (param->is<NamedType>()) {
+                        const auto& named = param->as<NamedType>();
+                        if (named.type_args.empty()) {
+                            for (const auto& tp : func->type_params) {
+                                if (named.name == tp) {
+                                    return tp;
+                                }
+                            }
+                        }
+                    }
+                    if (param->is<GenericType>()) {
+                        const auto& gen = param->as<GenericType>();
+                        for (const auto& tp : func->type_params) {
+                            if (gen.name == tp) {
+                                return tp;
+                            }
+                        }
+                    }
+                    return std::nullopt;
+                };
+                auto check_generic_arg = [&](size_t i) {
                     // Pass the (possibly substituted) parameter type as the
                     // expected type for numeric-literal coercion.
                     TypePtr expected_param = func->params[i];
@@ -316,24 +547,40 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
                         expected_param = substitute_type(expected_param, substitutions);
                     }
                     auto arg_type = check_expr(*call.args[i], expected_param);
-                    if (func->params[i]->is<NamedType>()) {
-                        const auto& named = func->params[i]->as<NamedType>();
-                        for (const auto& tp : func->type_params) {
-                            if (named.name == tp && named.type_args.empty()) {
-                                substitutions[tp] = arg_type;
-                                break;
+                    if (auto tp = bare_type_param(func->params[i])) {
+                        substitutions[*tp] = arg_type;
+                    } else {
+                        // A parameter that contains a type parameter (`m: Maybe[T]`)
+                        // binds it from its argument too, so the bare literal of a
+                        // later `default_val: T` is checked against that binding:
+                        // `unwrap_or(x, 0)` with x: Maybe[I32] types `0` as I32.
+                        // A binding already made (the expected type, an earlier
+                        // argument) is kept; an unknown type binds nothing.
+                        std::unordered_map<std::string, TypePtr> found;
+                        extract_type_params(func->params[i], arg_type, func->type_params, found);
+                        for (const auto& [name, bound] : found) {
+                            if (is_known_type(env_, bound)) {
+                                substitutions.emplace(name, bound);
                             }
                         }
                     }
-                    if (func->params[i]->is<GenericType>()) {
-                        const auto& gen = func->params[i]->as<GenericType>();
-                        for (const auto& tp : func->type_params) {
-                            if (gen.name == tp) {
-                                substitutions[tp] = arg_type;
-                                break;
-                            }
-                        }
+                };
+                // A bare literal whose parameter is a type parameter no
+                // argument has bound yet waits for the other arguments:
+                // `assert_eq(-1, classify(-5))` binds T=I32 from the call,
+                // then checks `-1` against I32 instead of the I64 default.
+                std::vector<size_t> deferred;
+                for (size_t i = 0; i < call.args.size() && i < func->params.size(); ++i) {
+                    auto tp = bare_type_param(func->params[i]);
+                    if (tp && !substitutions.count(*tp) &&
+                        context_literal_kind(*call.args[i]) != ContextLiteral::None) {
+                        deferred.push_back(i);
+                        continue;
                     }
+                    check_generic_arg(i);
+                }
+                for (size_t i : deferred) {
+                    check_generic_arg(i);
                 }
 
                 // Check where clause constraints
@@ -410,11 +657,17 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
             // fallback (no exact match, e.g. an `assert_eq(I64, I64)` call
             // resolving against the first `assert_eq(I32, I32)` signature) has
             // guessed parameter widths; pinning a large I64 literal to that
-            // guessed I32 param would fire a spurious T051 overflow.
-            if (exact_overload) {
+            // guessed I32 param would fire a spurious T051 overflow. A
+            // signature chosen by its literal arguments is no guess: it is the
+            // only one those arguments fit.
+            if (exact_overload || literal_overload) {
                 for (size_t i = 0; i < call.args.size() && i < func->params.size(); ++i) {
                     TypePtr param = env_.resolve(func->params[i]);
                     if (param && param->is<PrimitiveType>()) {
+                        check_expr(*call.args[i], param);
+                    } else if (literal_overload && param && has_context_literal(*call.args[i])) {
+                        // A tuple or array of literals (`sum_pair((3, 7))` for a
+                        // `(I32, I32)` parameter) takes the parameter's element types.
                         check_expr(*call.args[i], param);
                     }
                 }
@@ -583,9 +836,93 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
                 // First check if it's a class constructor call (ClassName::new)
                 auto class_def = env_.lookup_class(type_name);
                 if (class_def.has_value() && method == "new") {
-                    // Type check constructor arguments
-                    for (const auto& arg : call.args) {
-                        check_expr(*arg);
+                    // The class's type arguments come from the expected type
+                    // (`let b: Box[I32] = Box::new(42)` binds T=I32).
+                    std::unordered_map<std::string, TypePtr> class_subs;
+                    if (expected_type && !class_def->type_params.empty()) {
+                        const std::vector<TypePtr>* expected_args = nullptr;
+                        if (expected_type->is<ClassType>() &&
+                            expected_type->as<ClassType>().name == type_name) {
+                            expected_args = &expected_type->as<ClassType>().type_args;
+                        } else if (expected_type->is<NamedType>() &&
+                                   expected_type->as<NamedType>().name == type_name) {
+                            expected_args = &expected_type->as<NamedType>().type_args;
+                        }
+                        if (expected_args) {
+                            for (size_t i = 0; i < class_def->type_params.size() &&
+                                               i < expected_args->size();
+                                 ++i) {
+                                if ((*expected_args)[i]) {
+                                    class_subs[class_def->type_params[i]] = (*expected_args)[i];
+                                }
+                            }
+                        }
+                    }
+                    auto ctor_param = [&](const ConstructorDef& ctor, size_t i) {
+                        return class_subs.empty() ? ctor.params[i]
+                                                  : substitute_type(ctor.params[i], class_subs);
+                    };
+
+                    // The constructor the call names: the only one of its arity,
+                    // or among several of that arity the only one its arguments
+                    // fit (a bare literal fits any parameter of its kind).
+                    std::vector<const ConstructorDef*> same_arity;
+                    for (const auto& ctor : class_def->constructors) {
+                        if (ctor.params.size() == call.args.size()) {
+                            same_arity.push_back(&ctor);
+                        }
+                    }
+                    if (same_arity.size() == 1) {
+                        // Each argument is checked against its parameter type,
+                        // so `SimpleBox::new(42)` with `new(value: I32)` records
+                        // the literal as I32. A parameter that still names a
+                        // class type parameter no context bound gives no context.
+                        for (size_t i = 0; i < call.args.size(); ++i) {
+                            TypePtr param = ctor_param(*same_arity[0], i);
+                            if (is_known_type(env_, param)) {
+                                check_expr(*call.args[i], param);
+                            } else {
+                                check_expr(*call.args[i]);
+                            }
+                        }
+                    } else {
+                        std::vector<TypePtr> arg_types;
+                        for (const auto& arg : call.args) {
+                            arg_types.push_back(check_expr(*arg));
+                        }
+                        const ConstructorDef* chosen = nullptr;
+                        bool ambiguous = false;
+                        for (const ConstructorDef* ctor : same_arity) {
+                            bool fits = true;
+                            for (size_t i = 0; i < call.args.size() && fits; ++i) {
+                                TypePtr param = env_.resolve(ctor_param(*ctor, i));
+                                switch (context_literal_kind(*call.args[i])) {
+                                case ContextLiteral::Int:
+                                    fits = param && is_integer_type(param);
+                                    break;
+                                case ContextLiteral::Float:
+                                    fits = param && is_float_type(param);
+                                    break;
+                                case ContextLiteral::None:
+                                    fits = TypeEnv::types_match(arg_types[i], param);
+                                    break;
+                                }
+                            }
+                            if (fits) {
+                                ambiguous = chosen != nullptr;
+                                if (ambiguous) {
+                                    break;
+                                }
+                                chosen = ctor;
+                            }
+                        }
+                        if (chosen && !ambiguous) {
+                            for (size_t i = 0; i < call.args.size(); ++i) {
+                                if (context_literal_kind(*call.args[i]) != ContextLiteral::None) {
+                                    check_expr(*call.args[i], ctor_param(*chosen, i));
+                                }
+                            }
+                        }
                     }
                     // Return the class type
                     auto class_type = std::make_shared<Type>();
@@ -597,15 +934,9 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
                 if (class_def.has_value()) {
                     for (const auto& m : class_def->methods) {
                         if (m.sig.name == method && m.is_static) {
-                            // Type check arguments
-                            for (const auto& arg : call.args) {
-                                check_expr(*arg);
-                            }
-                            // Check visibility
-                            check_member_visibility(m.vis, type_name, method, call.callee->span);
-                            // Apply type arguments for generic static methods
+                            // Explicit type arguments for generic static methods
+                            std::unordered_map<std::string, TypePtr> subs;
                             if (path.generics.has_value() && !m.sig.type_params.empty()) {
-                                std::unordered_map<std::string, TypePtr> subs;
                                 const auto& gen_args = path.generics.value().args;
                                 for (size_t i = 0;
                                      i < m.sig.type_params.size() && i < gen_args.size(); ++i) {
@@ -614,6 +945,24 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
                                             resolve_type(*gen_args[i].as_type());
                                     }
                                 }
+                            }
+                            // Type check arguments; a parameter whose type is
+                            // fully known is the argument's expected type
+                            // (`static func add(a: I32, b: I32)` called with
+                            // `Calc::add(1, 2)` records both literals as I32).
+                            for (size_t i = 0; i < call.args.size(); ++i) {
+                                TypePtr param = i < m.sig.params.size()
+                                                    ? substitute_type(m.sig.params[i], subs)
+                                                    : nullptr;
+                                if (param && is_known_type(env_, param)) {
+                                    check_expr(*call.args[i], param);
+                                } else {
+                                    check_expr(*call.args[i]);
+                                }
+                            }
+                            // Check visibility
+                            check_member_visibility(m.vis, type_name, method, call.callee->span);
+                            if (!subs.empty()) {
                                 return substitute_type(m.sig.return_type, subs);
                             }
                             return m.sig.return_type;
@@ -817,10 +1166,50 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
         // This is needed for generic enum variant constructors like Option::Some(42)
         std::unordered_map<std::string, TypePtr> substitutions;
 
+        // The type parameter a parameter type is by itself (`x: T`): a bare
+        // name with no arguments that names no known type.
+        auto bare_type_param = [&](const TypePtr& param) -> std::optional<std::string> {
+            if (param->is<GenericType>()) {
+                return param->as<GenericType>().name;
+            }
+            if (!param->is<NamedType>()) {
+                return std::nullopt;
+            }
+            const auto& named = param->as<NamedType>();
+            if (!named.type_args.empty() || !named.module_path.empty() || named.name.empty()) {
+                return std::nullopt;
+            }
+            if (env_.lookup_struct(named.name) || env_.lookup_enum(named.name) ||
+                env_.builtin_types().count(named.name)) {
+                return std::nullopt;
+            }
+            return named.name;
+        };
+
+        // A bare literal whose parameter is a type parameter no argument has
+        // bound yet is checked after the others, against the bound type:
+        // `assert_eq(classify(-5), -1)` checks `-1` against I32.
+        std::vector<size_t> arg_order;
+        std::vector<size_t> deferred;
         for (size_t i = 0; i < std::min(call.args.size(), func.params.size()); ++i) {
+            if (context_literal_kind(*call.args[i]) != ContextLiteral::None &&
+                bare_type_param(func.params[i])) {
+                deferred.push_back(i);
+            } else {
+                arg_order.push_back(i);
+            }
+        }
+        arg_order.insert(arg_order.end(), deferred.begin(), deferred.end());
+
+        for (size_t i : arg_order) {
             auto& param_type = func.params[i];
-            // Pass expected parameter type for numeric literal coercion
-            auto arg_type = check_expr(*call.args[i], param_type);
+            // Pass expected parameter type for numeric literal coercion: the
+            // parameter with the type parameters bound so far substituted.
+            TypePtr expected_param = param_type;
+            if (!substitutions.empty()) {
+                expected_param = substitute_type(param_type, substitutions);
+            }
+            auto arg_type = check_expr(*call.args[i], expected_param);
 
             // If the arg is a closure and the param expects a function type,
             // unify the closure's param/return types with the function's types.
@@ -921,7 +1310,14 @@ auto TypeChecker::check_call(const parser::CallExpr& call, TypePtr expected_type
             error("Wrong number of arguments", call.callee->span, "T004");
         }
         for (size_t i = 0; i < std::min(call.args.size(), closure.params.size()); ++i) {
-            check_expr(*call.args[i], closure.params[i]);
+            TypePtr arg_type = check_expr(*call.args[i], closure.params[i]);
+            // An untyped closure parameter (`let inc = do(x) x + 1`) is bound
+            // by its first call: `inc(a)` with a: I32 makes x an I32, which
+            // resolve_pending_literals() then gives to the body's literals.
+            TypePtr param = env_.resolve(closure.params[i]);
+            if (param && param->is<TypeVar>() && arg_type) {
+                env_.unify(param, arg_type);
+            }
         }
         return closure.return_type;
     }

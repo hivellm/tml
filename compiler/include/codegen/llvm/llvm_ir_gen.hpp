@@ -241,6 +241,10 @@ struct CodegenLibraryState {
     /// @repr discriminant tag widths (LLVMIRGen::enum_tag_type_). Without them a
     /// restored worker reads/writes an i32 tag on a library `{ i8 }` enum.
     std::unordered_map<std::string, std::string> enum_tag_types;
+    /// Compact payload slot type per enum layout (LLVMIRGen::enum_payload_type_,
+    /// keyed by "%struct.Name"). Without it a restored worker binds a `when`
+    /// payload of a library `{ i32, i32 }` enum with the "i64" fallback.
+    std::unordered_map<std::string, std::string> enum_payload_types;
     std::unordered_map<std::string, std::pair<std::string, std::string>>
         global_constants; // name -> {value, llvm_type}
 
@@ -325,6 +329,17 @@ struct CodegenLibraryState {
     // Module paths processed during the bootstrap codegen pass.
     // Used to detect when a test imports a module not covered by the cached state.
     std::unordered_set<std::string> processed_module_paths;
+
+    /// Source files declaring each struct/enum bare name the bootstrap scanned
+    /// (name -> declaring module file paths; files, because one file can be
+    /// registered under two module paths that differ in case). The registries
+    /// above are keyed by bare name. When a worker loads a module that declares
+    /// one of these names but none of the files the bootstrap took it from
+    /// (std::db's ConnectionPool while the bootstrap scanned std::http's), the
+    /// restore skips every captured entry of the name, so the supplemental scan
+    /// registers the loaded module's own declaration instead of being blocked
+    /// by the other one.
+    std::unordered_map<std::string, std::set<std::string>> type_decl_files;
 
     // ---- Deferred (lazy) library bodies — phase43a Option B ----------------
     // The bootstrap pass emits ZERO function bodies; instead every library
@@ -460,6 +475,11 @@ private:
     // Module paths processed during emit_module_pure_tml_functions().
     // Used by capture_library_state() to record which modules are covered by the cached state.
     std::unordered_set<std::string> processed_module_paths_;
+
+    // Source files declaring each struct/enum bare name, recorded by
+    // emit_module_pure_tml_functions(). capture_library_state() copies it into
+    // CodegenLibraryState::type_decl_files.
+    std::unordered_map<std::string, std::set<std::string>> library_type_decl_files_;
 
     // ======== Dead Declaration Elimination (Phase 3) ========
     // Runtime declarations are registered in a catalog during init, then only
@@ -1173,6 +1193,13 @@ private:
     // Helper: convert LLVM type string back to semantic type (for common primitives)
     auto semantic_type_from_llvm(const std::string& llvm_type) -> types::TypePtr;
 
+    // Helper: the type checker's recorded type for an AST node (an expression
+    // node such as a MethodCallExpr), with current_type_subs_ applied. Returns
+    // nullptr when there is no record or when the record is not fully known
+    // (it holds a type variable, an unresolved generic parameter, or a bare
+    // name that is not a declared type).
+    auto checker_result_type(const void* node) -> types::TypePtr;
+
     // Helper: check if a type contains unresolved generic type parameters
     // Returns true if the type or any nested type contains GenericType
     auto contains_unresolved_generic(const types::TypePtr& type) -> bool;
@@ -1207,6 +1234,40 @@ private:
     /// @param skip_modules If non-empty, skip modules whose path is in this set.
     ///                     Used for supplemental processing after cached state restoration.
     void emit_module_pure_tml_functions(const std::unordered_set<std::string>& skip_modules = {});
+    /// What emit_module_pure_tml_functions() selects modules by: the imports of
+    /// this compilation (with their transitive private imports) and the
+    /// conditional sync essentials. Kept apart so the stdlib fast path can tell,
+    /// before its supplemental scan, which modules that scan will process.
+    struct LibraryScanScope {
+        std::unordered_set<std::string> imported_types;
+        std::unordered_set<std::string> imported_module_paths;
+        bool needs_sync_atomic = false;
+        bool needs_sync_mutex = false;
+        bool needs_sync_condvar = false;
+    };
+    /// The always-needed library modules (List, core::str, core::option, ...) that
+    /// are missing from the module registry, in registration order, as
+    /// register_essential_library_modules() would register them. Registers nothing.
+    using PendingLibraryModules = std::vector<std::pair<std::string, types::Module>>;
+    auto missing_essential_library_modules() const -> PendingLibraryModules;
+    /// Registers the always-needed library modules (List, core::str, core::option,
+    /// ...) in the module registry when missing. Idempotent.
+    void register_essential_library_modules();
+    /// @param pending Modules not registered yet that the scan will see as
+    ///                registered (consulted when a path is not in the registry).
+    auto compute_library_scan_scope(const PendingLibraryModules* pending = nullptr) const
+        -> LibraryScanScope;
+    /// True when the import filter of emit_module_pure_tml_functions() keeps
+    /// `module_name` (imported, parent, child or sibling of an import, or an
+    /// essential module). The has_pure_tml_functions/source and skip-set checks
+    /// are the caller's.
+    auto library_scan_selects(const std::string& module_name, const LibraryScanScope& scope) const
+        -> bool;
+    /// The parsed AST of a library module, as emit_module_pure_tml_functions()
+    /// reads it: from GlobalASTCache, else parsed now (and cached when the module
+    /// is cacheable). nullptr when the source does not lex or parse.
+    auto library_module_ast(const std::string& module_name, const types::Module& module)
+        -> const parser::Module*;
     void emit_string_constants();
 
     // Declaration generation

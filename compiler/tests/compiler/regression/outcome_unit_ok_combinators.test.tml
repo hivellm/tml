@@ -1,0 +1,31 @@
+// Regression test for phase0w (review finding 10): Outcome combinators that
+// rebuild the result from a receiver whose Ok payload is Unit. The rebuilt
+// Ok(()) has no payload to store; storing one emitted `store void`.
+
+use test
+
+func fails(flag: Bool) -> Outcome[Unit, I32] {
+    if flag {
+        return Err(7)
+    }
+    return Ok(())
+}
+
+@test
+func test_map_err_on_unit_ok() -> I32 {
+    let ok: Outcome[Unit, I64] = fails(false).map_err(do(code: I32) -> I64 { code as I64 * 10 })
+    assert(ok.is_ok(), "Ok(()) stays Ok after map_err")
+    let err: Outcome[Unit, I64] = fails(true).map_err(do(code: I32) -> I64 { code as I64 * 10 })
+    assert(err.is_err(), "Err(7) becomes Err(70)")
+    assert_eq(err.unwrap_err(), 70, "the mapped error is 70")
+    return 0
+}
+
+@test
+func test_and_then_on_unit_ok() -> I32 {
+    let r: Outcome[I64, I32] = fails(false).and_then(do(_u: Unit) -> Outcome[I64, I32] { Ok(5) })
+    assert(r.is_ok(), "Ok(()).and_then(Ok(5)) is Ok")
+    let e: Outcome[I64, I32] = fails(true).and_then(do(_u: Unit) -> Outcome[I64, I32] { Ok(5) })
+    assert(e.is_err(), "Err(7).and_then(...) stays Err")
+    return 0
+}

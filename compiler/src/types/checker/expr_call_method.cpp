@@ -20,6 +20,7 @@ TML_MODULE("compiler")
 #include "types/checker.hpp"
 #include "types/module.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <set>
 #include <unordered_set>
@@ -29,6 +30,8 @@ namespace tml::types {
 // Forward declarations from helpers.cpp
 bool is_integer_type(const TypePtr& type);
 bool types_compatible(const TypePtr& expected, const TypePtr& actual);
+// From types_checker.cpp
+auto is_known_type(TypeEnv& env, const TypePtr& type) -> bool;
 
 // Helper to get primitive name as string (duplicated from expr_call.cpp)
 static std::string primitive_to_string(PrimitiveKind kind) {
@@ -191,6 +194,115 @@ static void extract_type_params(const TypePtr& param_type, const TypePtr& arg_ty
     }
 }
 
+/// True when `expr` is a bare literal (`0`, `-1`, `2.5`): an expression whose
+/// type comes only from its expected type, with the literal default otherwise.
+static bool is_bare_literal(const parser::Expr& expr) {
+    if (expr.is<parser::LiteralExpr>()) {
+        return true;
+    }
+    if (expr.is<parser::UnaryExpr>()) {
+        const auto& unary = expr.as<parser::UnaryExpr>();
+        return unary.op == parser::UnaryOp::Neg && unary.operand->is<parser::LiteralExpr>();
+    }
+    return false;
+}
+
+/// True when `type` mentions a type parameter from `type_params` that
+/// `substitutions` does not bind yet (the `U` of `map_or[U]` before any
+/// argument fixed it).
+static bool mentions_unbound_type_param(
+    const TypePtr& type, const std::vector<std::string>& type_params,
+    const std::unordered_map<std::string, TypePtr>& substitutions) {
+    if (!type) {
+        return false;
+    }
+    auto is_unbound = [&](const std::string& name) {
+        return std::find(type_params.begin(), type_params.end(), name) != type_params.end() &&
+               substitutions.find(name) == substitutions.end();
+    };
+    if (type->is<NamedType>()) {
+        const auto& named = type->as<NamedType>();
+        if (named.type_args.empty() && named.module_path.empty() && is_unbound(named.name)) {
+            return true;
+        }
+        for (const auto& arg : named.type_args) {
+            if (mentions_unbound_type_param(arg, type_params, substitutions)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (type->is<GenericType>()) {
+        return is_unbound(type->as<GenericType>().name);
+    }
+    if (type->is<RefType>()) {
+        return mentions_unbound_type_param(type->as<RefType>().inner, type_params, substitutions);
+    }
+    if (type->is<PtrType>()) {
+        return mentions_unbound_type_param(type->as<PtrType>().inner, type_params, substitutions);
+    }
+    if (type->is<ArrayType>()) {
+        return mentions_unbound_type_param(type->as<ArrayType>().element, type_params,
+                                           substitutions);
+    }
+    if (type->is<SliceType>()) {
+        return mentions_unbound_type_param(type->as<SliceType>().element, type_params,
+                                           substitutions);
+    }
+    if (type->is<TupleType>()) {
+        for (const auto& elem : type->as<TupleType>().elements) {
+            if (mentions_unbound_type_param(elem, type_params, substitutions)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (type->is<FuncType>()) {
+        const auto& func = type->as<FuncType>();
+        for (const auto& param : func.params) {
+            if (mentions_unbound_type_param(param, type_params, substitutions)) {
+                return true;
+            }
+        }
+        return mentions_unbound_type_param(func.return_type, type_params, substitutions);
+    }
+    return false;
+}
+
+/// Checks the arguments of a call to a generic method and infers the method's
+/// type parameters from them. `params[0]` is `this`; `call.args[i]` matches
+/// `params[i + 1]`.
+///
+/// A bare literal whose parameter type still holds an unbound type parameter
+/// is checked after the other arguments: its type must come from the binding
+/// the other arguments give (for `map_or(0, do(v: I32) -> I32 {...})` the `U`
+/// is the closure's return type), not from the literal default. Every other
+/// argument is checked in source order, as before.
+static void check_generic_method_args(
+    const parser::MethodCallExpr& call, const std::vector<TypePtr>& params,
+    const std::vector<std::string>& type_params,
+    std::unordered_map<std::string, TypePtr>& substitutions,
+    const std::function<TypePtr(const parser::Expr&, TypePtr)>& check_arg) {
+    std::vector<size_t> deferred;
+    auto check_one = [&](size_t i) {
+        const TypePtr& param_type = params[i + 1];
+        TypePtr expected_param = substitute_type(param_type, substitutions);
+        TypePtr arg_type = check_arg(*call.args[i], expected_param);
+        extract_type_params(param_type, arg_type, type_params, substitutions);
+    };
+    for (size_t i = 0; i < call.args.size() && i + 1 < params.size(); ++i) {
+        if (is_bare_literal(*call.args[i]) &&
+            mentions_unbound_type_param(params[i + 1], type_params, substitutions)) {
+            deferred.push_back(i);
+            continue;
+        }
+        check_one(i);
+    }
+    for (size_t i : deferred) {
+        check_one(i);
+    }
+}
+
 auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypePtr {
     // =========================================================================
     // Handle optional chaining: expr?.method(args)
@@ -250,12 +362,11 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
                         subs[func->type_params[i]] = named.type_args[i];
                     }
                     // Also infer from arguments
-                    for (size_t i = 0; i < call.args.size() && i + 1 < func->params.size(); ++i) {
-                        TypePtr param_type = func->params[i + 1];
-                        TypePtr expected_param = substitute_type(param_type, subs);
-                        TypePtr arg_type = check_expr(*call.args[i], expected_param);
-                        extract_type_params(param_type, arg_type, func->type_params, subs);
-                    }
+                    check_generic_method_args(
+                        call, func->params, func->type_params, subs,
+                        [this](const parser::Expr& arg, TypePtr expected) {
+                            return check_expr(arg, std::move(expected));
+                        });
                     method_ret = substitute_type(method_ret, subs);
                 } else {
                     // Non-generic optional-chained method: still type-check args
@@ -434,13 +545,29 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
                             return method.sig.return_type; // Return type for error recovery
                         }
                         // Apply type arguments for generic static methods
+                        std::unordered_map<std::string, TypePtr> subs;
                         if (!call.type_args.empty() && !method.sig.type_params.empty()) {
-                            std::unordered_map<std::string, TypePtr> subs;
                             for (size_t i = 0;
                                  i < method.sig.type_params.size() && i < call.type_args.size();
                                  ++i) {
                                 subs[method.sig.type_params[i]] = resolve_type(*call.type_args[i]);
                             }
+                        }
+                        // Check the arguments; a parameter whose type is fully
+                        // known is the argument's expected type, so a bare
+                        // literal takes the parameter's width. ('this' is not
+                        // in the signature of a class method.)
+                        for (size_t i = 0; i < call.args.size(); ++i) {
+                            TypePtr param = i < method.sig.params.size()
+                                                ? substitute_type(method.sig.params[i], subs)
+                                                : nullptr;
+                            if (param && is_known_type(env_, param)) {
+                                check_expr(*call.args[i], param);
+                            } else {
+                                check_expr(*call.args[i]);
+                            }
+                        }
+                        if (!subs.empty()) {
                             return substitute_type(method.sig.return_type, subs);
                         }
                         return method.sig.return_type;
@@ -568,8 +695,13 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
             if (call.args.size() != 1) {
                 error("Pointer write() requires exactly one argument", call.receiver->span, "T081");
             } else {
-                TypePtr arg_type = check_expr(*call.args[0]);
+                // A primitive pointee is the value's expected type, so `p.write(42)`
+                // on a `*I32` stores an I32 literal. Other pointees keep the
+                // check without context, as for other method arguments.
                 TypePtr resolved_inner = env_.resolve(inner);
+                TypePtr arg_type = resolved_inner && resolved_inner->is<PrimitiveType>()
+                                       ? check_expr(*call.args[0], resolved_inner)
+                                       : check_expr(*call.args[0]);
                 TypePtr resolved_arg = env_.resolve(arg_type);
                 if (!types_compatible(resolved_inner, resolved_arg)) {
                     error("Type mismatch in pointer write: expected " + type_to_string(inner) +
@@ -711,13 +843,11 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
                 if (spec_func && !spec_func->type_params.empty()) {
                     std::unordered_map<std::string, TypePtr> subs;
                     build_receiver_subs(*spec_func, subs);
-                    for (size_t i = 0; i < call.args.size() && i + 1 < spec_func->params.size();
-                         ++i) {
-                        TypePtr param_type = spec_func->params[i + 1];
-                        TypePtr expected_param = substitute_type(param_type, subs);
-                        TypePtr arg_type = check_expr(*call.args[i], expected_param);
-                        extract_type_params(param_type, arg_type, spec_func->type_params, subs);
-                    }
+                    check_generic_method_args(
+                        call, spec_func->params, spec_func->type_params, subs,
+                        [this](const parser::Expr& arg, TypePtr expected) {
+                            return check_expr(arg, std::move(expected));
+                        });
                     return substitute_type(spec_func->return_type, subs);
                 }
             }
@@ -735,17 +865,14 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
                 // First, substitute from receiver's type_args
                 build_receiver_subs(*func, subs);
 
-                // Then, infer remaining type params from function arguments
-                // Check arguments and match against parameter types
-                // Note: func->params[0] is 'this', so we offset by 1
-                for (size_t i = 0; i < call.args.size() && i + 1 < func->params.size(); ++i) {
-                    TypePtr param_type = func->params[i + 1]; // Skip 'this' parameter
-                    // Substitute known type params to get concrete expected type
-                    // This allows closure params to be inferred (e.g., ref I32 from ref T)
-                    TypePtr expected_param = substitute_type(param_type, subs);
-                    TypePtr arg_type = check_expr(*call.args[i], expected_param);
-                    extract_type_params(param_type, arg_type, func->type_params, subs);
-                }
+                // Then, infer remaining type params from function arguments.
+                // Each argument is checked against its parameter type with the
+                // known type params substituted, so closure params are inferred
+                // (e.g., ref I32 from ref T). func->params[0] is 'this'.
+                check_generic_method_args(call, func->params, func->type_params, subs,
+                                          [this](const parser::Expr& arg, TypePtr expected) {
+                                              return check_expr(arg, std::move(expected));
+                                          });
 
                 return substitute_type(func->return_type, subs);
             }
@@ -758,18 +885,22 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
                 !named.type_args.empty()) {
                 std::unordered_map<std::string, TypePtr> subs;
                 build_receiver_subs(func_sig, subs);
-                for (size_t i = 0; i < call.args.size() && i + 1 < func_sig.params.size(); ++i) {
-                    TypePtr param_type = func_sig.params[i + 1];
-                    TypePtr expected_param = substitute_type(param_type, subs);
-                    TypePtr arg_type = check_expr(*call.args[i], expected_param);
-                    extract_type_params(param_type, arg_type, func_sig.type_params, subs);
-                }
+                check_generic_method_args(call, func_sig.params, func_sig.type_params, subs,
+                                          [this](const parser::Expr& arg, TypePtr expected) {
+                                              return check_expr(arg, std::move(expected));
+                                          });
                 return substitute_type(func_sig.return_type, subs);
             }
             return apply_type_args(func_sig);
         };
 
         if (!named.module_path.empty()) {
+            // The receiver's type names the module that declares it; that module
+            // may not be loaded when the file never imported the type (a
+            // library method returned it), so load it before the lookup.
+            if (!env_.get_module(named.module_path)) {
+                env_.load_native_module(named.module_path, true /* silent */);
+            }
             auto module = env_.get_module(named.module_path);
             if (module) {
                 auto func_it = module->functions.find(qualified);
@@ -859,7 +990,31 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
                     break;
                 for (const auto& method : current_def->methods) {
                     if (method.sig.name == call.method && !method.is_static) {
-                        return method.sig.return_type;
+                        // As for a ClassType receiver below: the receiver's type
+                        // arguments bind the class's own type parameters, and an
+                        // argument whose parameter type is fully known is
+                        // checked against it.
+                        std::unordered_map<std::string, TypePtr> subs;
+                        if (current_class == named.name) {
+                            for (size_t i = 0; i < current_def->type_params.size() &&
+                                               i < named.type_args.size();
+                                 ++i) {
+                                if (named.type_args[i]) {
+                                    subs[current_def->type_params[i]] = named.type_args[i];
+                                }
+                            }
+                        }
+                        for (size_t i = 0; i < call.args.size(); ++i) {
+                            TypePtr param = i < method.sig.params.size()
+                                                ? substitute_type(method.sig.params[i], subs)
+                                                : nullptr;
+                            if (param && is_known_type(env_, param)) {
+                                check_expr(*call.args[i], param);
+                            } else {
+                                check_expr(*call.args[i]);
+                            }
+                        }
+                        return substitute_type(method.sig.return_type, subs);
                     }
                 }
                 // Check parent class
@@ -896,7 +1051,33 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
                                                      call.receiver->span)) {
                             return method.sig.return_type; // Return type for error recovery
                         }
-                        return method.sig.return_type;
+                        // The receiver's type arguments stand for the class's
+                        // type parameters in a method the class itself declares
+                        // (`Box[I32].get()` returns I32, not T).
+                        std::unordered_map<std::string, TypePtr> subs;
+                        if (current_class == class_type.name) {
+                            for (size_t i = 0; i < current_def->type_params.size() &&
+                                               i < class_type.type_args.size();
+                                 ++i) {
+                                if (class_type.type_args[i]) {
+                                    subs[current_def->type_params[i]] = class_type.type_args[i];
+                                }
+                            }
+                        }
+                        // Check the arguments; a parameter whose type is fully
+                        // known is the argument's expected type. ('this' is not
+                        // in the signature of a class method.)
+                        for (size_t i = 0; i < call.args.size(); ++i) {
+                            TypePtr param = i < method.sig.params.size()
+                                                ? substitute_type(method.sig.params[i], subs)
+                                                : nullptr;
+                            if (param && is_known_type(env_, param)) {
+                                check_expr(*call.args[i], param);
+                            } else {
+                                check_expr(*call.args[i]);
+                            }
+                        }
+                        return substitute_type(method.sig.return_type, subs);
                     }
                 }
 
@@ -1371,14 +1552,11 @@ auto TypeChecker::check_method_call(const parser::MethodCallExpr& call) -> TypeP
                                 }
                             }
                             // Also infer from function arguments
-                            for (size_t i = 0;
-                                 i < call.args.size() && i + 1 < func_sig.params.size(); ++i) {
-                                TypePtr param_type = func_sig.params[i + 1];
-                                TypePtr expected_param = substitute_type(param_type, subs);
-                                TypePtr arg_type = check_expr(*call.args[i], expected_param);
-                                extract_type_params(param_type, arg_type, func_sig.type_params,
-                                                    subs);
-                            }
+                            check_generic_method_args(
+                                call, func_sig.params, func_sig.type_params, subs,
+                                [this](const parser::Expr& arg, TypePtr expected) {
+                                    return check_expr(arg, std::move(expected));
+                                });
                             return substitute_type(func_sig.return_type, subs);
                         }
                         if (!call.type_args.empty() && !func_sig.type_params.empty()) {
