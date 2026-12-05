@@ -27,6 +27,8 @@ re-verified) and INFERRED (a conclusion).
 | [08-stable-core-compiled-once.md](08-stable-core-compiled-once.md) | The owner's purpose behind the VM idea: a stable core that is not recompiled all the time. What exists towards it, what stands in the way, and in which order to build it after the repairs? | G-120 to G-125 |
 | [09-full-run-baseline-2026-12-05.md](09-full-run-baseline-2026-12-05.md) | What does the whole test suite look like on v0.3.92, which files do not pass and with which signature, and what can one run tell? | G-130 to G-142 |
 | [10-full-run-file-list-2026-12-05.md](10-full-run-file-list-2026-12-05.md) | The 374 files that did not pass in that run, one by one, grouped by signature. | list for file 09 |
+| [11-layout-experiment-2026-12-05.md](11-layout-experiment-2026-12-05.md) | Does the duplicated layout logic of file 07 produce a wrong program today? | G-150 to G-154 |
+| [12-layout-experiment-probes-2026-12-05.md](12-layout-experiment-probes-2026-12-05.md) | The probe programs of that experiment, the commands, the hashes and the outputs. | list for file 11 |
 
 The LLM council that weighs these facts is in `llm-council/` (method in
 `llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
@@ -119,6 +121,17 @@ summarised in `llm-council/STATUS.md`.
   through an executable of the frozen `compiler-tml` that nothing rebuilds.
   On this machine it fails on an import written without braces (G-138).
 - The build script reports success while its last step fails (G-141).
+
+**Layout, tested on 2026-12-05 (files 11 and 12).**
+- An ordinary struct, a local `@packed` struct and an imported `@packed`
+  struct have the declared size and offsets, and every read and write lands
+  where it should, in every run (G-150).
+- An enum variant with the fields `(I32, I64, I32)` is given 16 bytes and
+  accessed as 24. Its third field is stored outside the value: it never reads
+  back, a neighbouring value is overwritten, and the test program ends with a
+  segmentation fault in every run (G-151, G-152). Reported, not repaired.
+- Other paths size the same enum by other rules; what that does was not run
+  (G-153).
 
 **Premise.**
 - Three of the five founding pillars (stable IDs, effects and capabilities,

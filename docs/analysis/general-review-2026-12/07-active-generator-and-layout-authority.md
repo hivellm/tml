@@ -83,6 +83,13 @@ module the file did not import.
 
 ## G-111 — Struct layout has one origin and at least four reconstructions, joined by name
 
+**Update, 2026-12-05 (file 11).** The row "Layout, imported struct" below is
+out of date since v0.3.92: the sites that rebuild an imported struct read the
+packed flag. H1 is void, because a local `@packed` type forces the AST
+generator; H2 did not happen on the path that was run. The probe proposed at
+the end of this file was run in another shape: structs agree (G-150), one enum
+shape does not (G-151, G-152).
+
 **Evidence.** One struct followed from declaration to destruction:
 `type DroppableResource { id: I32, counter_ptr: *Unit }` with `impl Drop`, in
 `compiler/tests/compiler/memory/drop.test.tml:8-19` (AST generator, by G-110).
