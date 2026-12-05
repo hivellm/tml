@@ -1,0 +1,151 @@
+{
+ "request": {
+  "label": "premise-owner-recommendations",
+  "state": {
+   "scope": "Question A closed. Question B produces recommendations only; owner retains premise changes, multi-week work, subsystem freezes and publication. Proposals and one critique complete. Choose evidence-supported sequencing, not owner's values.",
+   "review": {
+    "file": "llm-council/active_judge/queue/011-reply.md"
+   },
+   "critique_A": {
+    "file": "llm-council/active_judge/outputs/010-premise-cross-critique-A.md"
+   },
+   "critique_C": {
+    "file": "llm-council/active_judge/outputs/010-premise-cross-critique-C.md"
+   },
+   "critique_D": {
+    "file": "llm-council/active_judge/outputs/010-premise-cross-critique-D.md"
+   },
+   "critique_E": {
+    "file": "llm-council/active_judge/outputs/010-premise-cross-critique-E.md"
+   },
+   "critique_F": {
+    "file": "llm-council/active_judge/outputs/010-premise-cross-critique-F.md"
+   }
+  },
+  "questions": {
+   "architecture": {
+    "type": "choice",
+    "instructions": "Which D1 recommendation follows evidence without prematurely committing multi-week work?",
+    "criteria": {
+     "trace_first": "Run bounded generator-labelled layout probes, then seek owner decision on shared semantic authority and migration; no freeze now.",
+     "mir_now": "Recommend immediate funded MIR migration.",
+     "ast_freeze_now": "Recommend AST reference and MIR freeze now."
+    }
+   },
+   "classes": {
+    "type": "choice",
+    "instructions": "Choose provisional D2 recommendation; owner decides restrictions or retirement.",
+    "criteria": {
+     "retain_pending_workload": "Keep current class support without new restrictions; assess required consumers and dispatch/destruction correctness.",
+     "restrict_now": "Recommend restricting new class use now.",
+     "retire": "Recommend removing class layer."
+    }
+   },
+   "premise": {
+    "type": "choice",
+    "instructions": "Choose recommendation about project identity, separate from truthful claims.",
+    "criteria": {
+     "retain_goal_bound_claims": "Keep stated goals pending owner choice; distinguish aspirations from demonstrated performance and LLM benefits.",
+     "change_identity": "Recommend replacing LLM-first premise from current historical evidence."
+    }
+   },
+   "feature_scope": {
+    "type": "choice",
+    "instructions": "Choose handling of incomplete founding pillars and decorator promises.",
+    "criteria": {
+     "explicit_partial_defer_commitment": "Correct status claims; contracts partial, decorator/quote and function simd unsupported by inspected dispatch; owner chooses future scope without automatic implementation or deletion.",
+     "restore_all": "Recommend implementing all original pillars and promised decorators now.",
+     "cut_all": "Recommend dropping incomplete pillars and decorators now."
+    }
+   },
+   "vocabulary": {
+    "type": "choice",
+    "instructions": "Choose D4 recommendation given no controlled vocabulary evidence.",
+    "criteria": {
+     "retain_provisionally": "Retain names pending owner preference or isolated evidence; avoid churn.",
+     "revert": "Recommend reverting cosmetic renames now."
+    }
+   },
+   "layout_claim": {
+    "type": "noul",
+    "instructions": "Assess claim: inspected code establishes duplicated layout authority and warrants probes, but does not establish observed packed-layout runtime failure."
+   },
+   "claims_policy": {
+    "type": "noul",
+    "instructions": "Assess claim: parser dispatch and limited contract emission justify correcting blanket implementation claims, without proving entire project premise false."
+   },
+   "gate": {
+    "type": "noul",
+    "instructions": "Assess recommendation: owner should select bounded acceptance workloads and named generators, with local executable validation before any external CI restoration; historical CI presence proves neither past passing runs nor present gate health."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "architecture": {
+    "type": "choice",
+    "choice": "trace_first",
+    "confidence": 1.0,
+    "probabilities": {
+     "trace_first": 1.0,
+     "mir_now": 0.0,
+     "ast_freeze_now": 0.0
+    }
+   },
+   "classes": {
+    "type": "choice",
+    "choice": "retain_pending_workload",
+    "confidence": 1.0,
+    "probabilities": {
+     "retain_pending_workload": 1.0,
+     "restrict_now": 0.0,
+     "retire": 0.0
+    }
+   },
+   "premise": {
+    "type": "choice",
+    "choice": "retain_goal_bound_claims",
+    "confidence": 1.0,
+    "probabilities": {
+     "retain_goal_bound_claims": 1.0,
+     "change_identity": 0.0
+    }
+   },
+   "feature_scope": {
+    "type": "choice",
+    "choice": "explicit_partial_defer_commitment",
+    "confidence": 1.0,
+    "probabilities": {
+     "explicit_partial_defer_commitment": 1.0,
+     "restore_all": 0.0,
+     "cut_all": 0.0
+    }
+   },
+   "vocabulary": {
+    "type": "choice",
+    "choice": "retain_provisionally",
+    "confidence": 1.0,
+    "probabilities": {
+     "retain_provisionally": 1.0,
+     "revert": 0.0
+    }
+   },
+   "layout_claim": {
+    "type": "noul",
+    "noul": 0.88
+   },
+   "claims_policy": {
+    "type": "noul",
+    "noul": 0.89
+   },
+   "gate": {
+    "type": "noul",
+    "noul": 0.92
+   }
+  },
+  "usage": {
+   "input_tokens": 14269,
+   "output_tokens": 271
+  }
+ }
+}

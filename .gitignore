@@ -51,6 +51,10 @@ TODO.txt
 TASKS.md
 !rulebook/tasks/**/tasks.md
 
+# Python bytecode caches (scripts under llm-council/ and scripts/)
+__pycache__/
+*.pyc
+
 # LLVM profiling data (coverage instrumentation)
 *.profraw
 *.profdata
