@@ -115,7 +115,7 @@ readability and removes ambiguity with bitwise operators.
 
 | Keyword | Description |
 |---------|-------------|
-| `lowlevel` | Introduces a block that may use memory intrinsics, raw pointers, and FFI. Signals that the programmer takes responsibility for safety. |
+| `lowlevel` | Introduces a block that may use memory intrinsics, raw pointers, and FFI. Signals that the programmer takes responsibility for safety; the compiler does not enforce the boundary (inside the block `&` is typed as a raw pointer). |
 | `move` | Explicitly transfers ownership of a value to a new binding. |
 
 ---
@@ -124,8 +124,10 @@ readability and removes ambiguity with bitwise operators.
 
 | Keyword | Description |
 |---------|-------------|
-| `requires` | Specifies a precondition that must hold when a function is called. |
-| `ensures` | Specifies a postcondition that must hold when a function returns. |
+| `pre` | Contextual keyword (`pre: cond`). Specifies a precondition; checked at run time in plain functions compiled by the AST generator. Partial: see [15-ERROR-HANDLING.md](../specs/15-ERROR-HANDLING.md). |
+| `post` | Contextual keyword (`post(result): cond`). Specifies a postcondition; parsed and type-checked only, never enforced. |
+
+`requires` and `ensures` are not keywords.
 
 ---
 

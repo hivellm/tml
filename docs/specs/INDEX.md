@@ -98,7 +98,7 @@
 | [23-INTRINSICS.md](./23-INTRINSICS.md) | Compiler intrinsics: SIMD, atomics, overflow checks |
 | [24-SYSCALL.md](./24-SYSCALL.md) | Direct system call interface |
 | [32-CONCURRENCY.md](./32-CONCURRENCY.md) | Concurrency model: threads, channels, atomics |
-| [25-DECORATORS.md](./25-DECORATORS.md) | `@directives` system and custom decorators |
+| [25-DECORATORS.md](./25-DECORATORS.md) | `@directives` system (built-in decorators implemented in part); user-defined `decorator` declarations and `quote` are reserved words only, not implemented |
 
 ### Interoperability
 

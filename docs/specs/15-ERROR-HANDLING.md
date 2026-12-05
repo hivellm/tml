@@ -242,21 +242,47 @@ assert_eq(a, b, "a should equal b")    // Panic if a != b
 debug_assert(condition)                 // Only in debug builds
 ```
 
-### Contracts (compile-time when possible)
+### Contracts
+
+> **Status: partial.**
+> - `pre:` is parsed, type-checked as `Bool`, and checked when the program runs: a false condition panics with `contract violation: pre-condition failed in '<name>'`. The check is emitted by the AST code generator for plain functions only (`compiler/src/codegen/llvm/decl/func.cpp`, `gen_func_decl`). No enforcement was found for impl methods, for generic functions, or for files compiled by the THIR→MIR pipeline.
+> - `post(result):` is parsed and type-checked as `Bool` only. No code is emitted; a false post-condition is never detected.
+> - Nothing is checked at compile time: a condition is an ordinary run-time expression.
+> - The keywords `requires` and `ensures` do not exist; the syntax is `pre:` and `post:`. The decorators `@pre`, `@post` and `@invariant` listed in [25-DECORATORS.md](./25-DECORATORS.md) are not implemented either.
+> - Tests: `compiler/tests/compiler/contracts/pre_condition.test.tml` (four passing cases). No test covers a violated pre-condition or any post-condition.
+> - Errors: a non-`Bool` condition is `T090`.
+
+**Syntax.** Clauses follow the signature (and the `where` clause) and precede the body. `pre` and `post` are contextual keywords, so they remain usable as identifiers elsewhere.
+
+```text
+PreCond  = 'pre'  ':' Expr
+PostCond = 'post' ('(' Ident ')')? ':' Expr
+```
 
 ```tml
-func divide(a: I32, b: I32) -> I32
-    requires b != 0
+func divide(a: I64, b: I64) -> I64
+pre: b != 0
 {
     return a / b
 }
 
-func binary_search(items: List[I32], target: I32) -> Maybe[U64]
-    requires items.is_sorted()
+func in_range(x: I64, lo: I64, hi: I64) -> I64
+pre: x >= lo
+pre: x <= hi
 {
-    // ...
+    return x
+}
+
+// Parsed and type-checked; not enforced
+func half(x: I64) -> I64
+pre: x >= 0
+post(result): result <= x
+{
+    return x / 2
 }
 ```
+
+Several `pre` clauses are allowed and are all checked, in order, before the first statement of the body.
 
 ## 9. Panic and Recovery
 
@@ -374,7 +400,7 @@ An LLM can analyze:
 | `catch { } else { }` | Block-level error handling | Multiple related operations |
 | `panic(msg)` | Unrecoverable error | Bug, invariant violation |
 | `assert(cond)` | Debug check | Verify assumptions |
-| `requires cond` | Contract precondition | Function requirements |
+| `pre: cond` | Contract precondition (run-time check, plain functions only; see section 8) | Function requirements |
 
 ---
 

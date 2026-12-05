@@ -3,11 +3,23 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://en.cppreference.com/w/cpp/20)
 
-**TML is a batteries-included programming language built for the AI era.** It ships a native MCP server inside the compiler, integrated documentation, built-in test/coverage/bench/fuzz tooling, an embedded LLVM backend with native OS linker integration, a persistent compilation daemon (22ms cached builds), Tracy profiler integration, and self-documenting syntax designed for deterministic LLM code generation.
+**TML is a batteries-included programming language built for the AI era.** It ships a native MCP server inside the compiler, integrated documentation, built-in test/coverage/bench/fuzz tooling, an embedded LLVM backend with native OS linker integration, a persistent compilation daemon, Tracy profiler integration, and self-documenting syntax designed for deterministic LLM code generation.
 
-One binary. Zero external tools. 12,000+ tests. 99% library coverage. Rust-parity performance. Everything you need from code to production.
+One `tml` command carries the compiler, test runner, formatter, linter, documentation generator and MCP server (a launcher plus plugin DLLs; the link step runs an external linker). The repository holds 2,007 test files with about 15,000 `@test` functions (counted 2026-12-05). The table below says what works. Claims in this file follow the rule in [`docs/claims.md`](docs/claims.md): each names its scope and its evidence.
 
-> **Status:** The C++ compiler is **100% functional (beta)** — all language features, standard library, and tooling are fully implemented and test-covered.
+> **Status (v0.3.92, 2026-12-05):** the C++ compiler is in **beta** and is **not complete**. The evidence for each row is in [`docs/claims-ledger.md`](docs/claims-ledger.md).
+>
+> | Area | State | What exists, what does not |
+> |------|-------|----------------------------|
+> | Lexer, parser, type checker, borrow checker, THIR exhaustiveness check | Implemented | Used by every build. |
+> | LLVM code generation | Partial | Two generators: the AST generator compiles files that import library code with a body, declare generics or implement `Drop` (among other cases); the rest go to the THIR→MIR pipeline. Memory-model and invalid-IR defects are open (next paragraph). `scripts/known-failures.txt` lists 36 standing test failures (baseline 2026-07-15). |
+> | Standard library, tooling (`tml test`, `fmt`, `lint`, `doc`, `mcp`, `daemon`) | Partial | Present; some suites are on the known-failure list. No document states that every module works. |
+> | Contracts: `pre:` | Partial | Parsed, type-checked as `Bool`, and checked at run time (panic) in plain functions compiled by the AST generator. Not enforced in methods, generic functions or the MIR pipeline as far as the code shows. Test coverage: passing cases only. |
+> | Contracts: `post(result):` | Partial | Parsed and type-checked as `Bool` only; no code is emitted. |
+> | `lowlevel` | Partial | Inside a `lowlevel { }` block `&` and `&mut` produce raw pointers; a `lowlevel func` without a body is an external C function. The checker does not refuse pointer use or `lowlevel` calls outside such a block. |
+> | User-defined `decorator` declarations | Planned | `decorator` is a reserved word only; the parser has no rule for it. The built-in `@` decorators (`@test`, `@derive`, `@auto`, `@packed`, `@repr`, ...) are separate and exist. |
+> | `quote` / splice | Planned | `quote` is a reserved word only. |
+> | Stable IDs, effects, capabilities | Planned | No implementation found. |
 >
 > **Self-hosting paused by strategic decision (2026-07):** the self-hosted TML compiler (written in TML itself) was **not finished** — work on it was deliberately paused, not abandoned. Building it surfaced foundational issues in the language's memory model (RAII drop insertion over raw-pointer smart pointers causing a double-free/use-after-free bug class) and codegen stability (invalid-IR and non-deterministic failures) that must be fixed **before** self-hosting can succeed. The project's current focus is the **Stabilization roadmap (ERA 0)**: memory-model soundness, codegen reliability, and a real-application acceptance gate. Full analysis and corrective plan: [`docs/analysis/tml-table-analysis/`](docs/analysis/tml-table-analysis/README.md).
 
@@ -31,7 +43,7 @@ func main() {
 
 ### Prerequisites
 
-- **Zig 0.14–0.15.x** (recommended — fastest builds, no Visual Studio required; **Zig 0.16+ is NOT supported**, see note below)
+- **Zig 0.14–0.15.x** (recommended — no Visual Studio required; **Zig 0.16+ is NOT supported**, see note below)
 - **CMake 3.20+**
 - **Ninja** (required for Zig CC and Clang builds, recommended for MSVC)
 - **LLVM 15+** (pre-built static libraries)
@@ -117,7 +129,7 @@ scripts\build.bat              # Debug build
 scripts\build.bat release      # Release build
 
 # Force a specific compiler
-scripts\build.bat --zig        # Zig CC (fastest, default)
+scripts\build.bat --zig        # Zig CC (default)
 scripts\build.bat --msvc       # MSVC cl.exe
 scripts\build.bat --clang      # System Clang
 
@@ -155,14 +167,14 @@ tml build app.tml --release    # Optimized build
 
 ### 1. Native MCP Server in the Compiler
 
-TML is the first language with a **Model Context Protocol server built directly into the compiler**. Any AI assistant (Claude, GPT, local models) can programmatically compile, test, lint, format, and inspect TML code through a standardized JSON-RPC 2.0 interface.
+TML has a **Model Context Protocol server built directly into the compiler**. An MCP client can programmatically compile, test, lint, format, and inspect TML code through a JSON-RPC 2.0 interface.
 
 ```bash
 # Start the MCP server (stdio transport)
 tml mcp
 ```
 
-The server exposes 14 tools that map 1:1 to compiler capabilities:
+The server registers 25 tools (`compiler/src/mcp/mcp_tools.cpp`). The first 14 map to compiler capabilities:
 
 | Tool | What it does |
 |------|-------------|
@@ -181,17 +193,19 @@ The server exposes 14 tools that map 1:1 to compiler capabilities:
 | `docs/resolve` | Resolve a documentation item by its qualified path |
 | `cache/invalidate` | Invalidate compilation cache for specific files |
 
-This is not a wrapper or plugin. The MCP server links against the same compiler internals used by `tml build`. When an AI calls `check`, it runs the real type checker. When it calls `emit-ir`, it generates real LLVM IR. The AI gets the same diagnostics, errors, and output a human developer would see.
+The other 11 tools are `analyze`, `inspect`, `profile`, `debug`, `explain`, `project/build`, `project/coverage`, `project/structure`, `project/affected-tests`, `project/artifacts` and `project/slow-tests`.
 
-The `docs/search` tool uses **hybrid retrieval** combining BM25 lexical scoring with HNSW semantic vector search, merged via Reciprocal Rank Fusion. It includes query expansion (65+ TML-specific synonyms), MMR diversification, and multi-signal ranking. Indices are cached to disk for sub-10ms query latency across 6000+ documentation items.
+The MCP server links against the same compiler internals used by `tml build`. When a client calls `check`, it runs the real type checker. When it calls `emit-ir`, it generates real LLVM IR. The client gets the same diagnostics and output a human developer would see.
 
-**Why this matters:** Traditional languages require AI assistants to shell out to `gcc`, `rustc`, or `go build` and parse text output. TML gives AI assistants structured, programmatic access to every compilation stage — including semantic documentation search that understands TML's vocabulary.
+The `docs/search` tool combines BM25 lexical scoring with HNSW semantic vector search, merged via Reciprocal Rank Fusion, with query expansion, MMR diversification and multi-signal ranking. Indices are cached to disk. No latency measurement is published.
+
+**Why this matters:** without such a server, an assistant has to shell out to a compiler and parse text output. The server returns structured results for each compilation stage and for documentation search.
 
 ---
 
-### 2. Everything Built In - Zero External Tools
+### 2. Tooling Built In
 
-Most languages require a constellation of separate tools. TML ships everything in a single binary:
+Most languages require a constellation of separate tools. TML ships these under one `tml` command (a launcher plus plugin DLLs; the link step runs an external linker):
 
 | Capability | Traditional | TML |
 |-----------|-------------|-----|
@@ -205,11 +219,11 @@ Most languages require a constellation of separate tools. TML ships everything i
 | **Documentation** | External (rustdoc, godoc, jsdoc) | `tml doc` (JSON, HTML, Markdown) |
 | **Profiling** | External (perf, valgrind, Instruments) | `--profile` (Chrome DevTools format) |
 | **Package management** | External (cargo, npm, pip) | `tml deps` / `tml add` |
-| **Compilation daemon** | External (ccache, sccache) | `tml daemon` (22ms cached, 4.5x faster than `cargo check`) |
+| **Compilation daemon** | External (ccache, sccache) | `tml daemon` |
 | **AI integration** | None / LSP workarounds | Native MCP server |
 
 ```bash
-# All of this is one binary
+# All of this is one command
 tml build app.tml                    # Compile
 tml run app.tml                      # Run
 tml test --coverage --profile        # Test + coverage + profiling
@@ -223,7 +237,7 @@ tml mcp                              # Start MCP server for AI
 
 ### 3. Embedded LLVM Backend (In-Process Compilation)
 
-TML compiles source to object code entirely in-process via an **embedded LLVM backend** (55+ static libraries). Only the final link step uses the native OS linker:
+TML compiles source to object code in-process via an **embedded LLVM backend** (statically linked LLVM libraries). The link step runs as a separate process:
 
 ```
 Source (.tml) -> Lex -> Parse -> Typecheck -> Borrow Check
@@ -233,9 +247,9 @@ Source (.tml) -> Lex -> Parse -> Typecheck -> Borrow Check
                    exhaustiveness             (in-process)      (link.exe/ld)
 ```
 
-No clang/gcc subprocess for compilation. The LLVM IR-to-object pipeline runs in-process with O2 optimization, producing AVX-512 SIMD code competitive with Rust.
+No clang/gcc subprocess for compilation. The LLVM IR-to-object pipeline runs in-process with O2 optimization. The linker is found by lookup (`%LLVM_DIR%`, the in-tree LLVM build, then `PATH`; on Windows MSVC `link.exe` is preferred over `lld-link`), see `compiler/src/backend/lld_linker.cpp`. For one loop, LLVM emits an AVX-512 vector loop; see [Performance](#performance) for the dated measurement.
 
-This also means cross-compilation is built in:
+The CLI accepts a target triple. Cross-target builds have not been verified in the December 2026 review (Linux and macOS were not checked):
 
 ```bash
 tml build app.tml --target=x86_64-unknown-linux-gnu    # Linux
@@ -245,9 +259,9 @@ tml build app.tml --target=x86_64-pc-windows-msvc       # Windows
 
 ---
 
-### 4. Demand-Driven Query System with Red-Green Incremental Compilation
+### 4. Demand-Driven Query System with Red-Green Fingerprints
 
-TML uses the same incremental compilation architecture as `rustc`: a **demand-driven query system** where each compilation stage is a memoized function with dependency tracking.
+TML's compilation stages are queries: **memoized functions with dependency tracking**, in the style of `rustc`'s query system. Reuse across runs is narrower than in `rustc`: only the codegen-unit result (the LLVM IR text) is loaded from disk on a later run; the other stages store fingerprints and dependency edges but are recomputed (`docs/analysis/language-deep-review/07-incremental-cpp-health.md`, L-120).
 
 ```
 QueryContext
@@ -262,11 +276,11 @@ QueryContext
   └── CodegenUnit(mir)     -> LLVM IR          [fingerprinted + cached to disk]
 ```
 
-On rebuild, the system uses a **red-green algorithm**:
-- **GREEN**: Input fingerprint unchanged -> skip entire pipeline, load cached LLVM IR from disk
+On rebuild, the system uses a **red-green check**:
+- **GREEN**: Input fingerprint unchanged -> skip the pipeline for that unit, load cached LLVM IR from disk
 - **RED**: Input changed -> recompute, then check if downstream fingerprints actually changed
 
-Change one function in a large project? Only that module's queries are recomputed. If the change doesn't affect the public API, downstream modules stay GREEN.
+Scope: this is a file-granular IR replay cache. Whether a change that leaves a module's public API alone keeps downstream modules GREEN has not been measured.
 
 ---
 
@@ -283,13 +297,13 @@ Between HIR and MIR, TML has a **THIR (Typed High-level IR)** pass that makes ev
 
 The exhaustiveness checker uses the **Maranget 2007 usefulness algorithm**, supporting enum variants, ranges, literals, wildcards, tuples, and structs.
 
-THIR is enabled by default. The `--no-thir` flag falls back to direct HIR-to-MIR lowering.
+THIR→MIR is the only MIR builder. It does not run for every file: files that import library code with a body, declare generics or implement `Drop` are compiled by the AST generator, which builds no HIR, THIR or MIR (`compiler/src/query/query_core.cpp`).
 
 ---
 
 ### 6. Syntax Designed for LLM Code Generation
 
-Every syntax decision in TML eliminates ambiguity that confuses language models. The grammar is strictly **LL(1)** — deterministic with one-token lookahead — so both LLMs and parsers can process TML without backtracking.
+Several syntax decisions in TML remove ambiguity (`[T]` for generics, `do(x)` for closures, `and`/`or`/`not`). The parser is a recursive-descent parser with **one-token lookahead as the goal**, not a strict LL(1) grammar: it also uses a second token (`peek_next`) and, at declaration heads such as `type` (struct versus enum), scans ahead and rewinds (`compiler/src/parser/parser_decl.cpp`).
 
 #### Keywords & Operators
 
@@ -300,8 +314,8 @@ Every syntax decision in TML eliminates ambiguity that confuses language models.
 | Logical OR | `\|\|` | `\|\|` | `\|\|` | `or` | Natural language |
 | Logical NOT | `!` | `!` | `!` | `not` | Natural language |
 | Pattern match | `match` | `switch` | `switch` | `when` | Intent-revealing |
-| Unsafe block | `unsafe {}` | — | — | `lowlevel {}` | Accurate, not scary |
-| Loop constructs | `for`/`while`/`loop` | `for` | `for`/`while`/`do` | `loop` (unified) | One keyword |
+| Unsafe block | `unsafe {}` | — | — | `lowlevel {}` | Accurate, not scary (a marker for the reader, not an enforced boundary: see Status) |
+| Loop constructs | `for`/`while`/`loop` | `for` | `for`/`while`/`do` | `for x in xs`, `while c`, `loop (c)` | Three keywords, as in Rust; `loop` takes a parenthesised condition |
 | Exclusive range | `0..10` | — | — | `0 to 10` | English-readable |
 | Inclusive range | `0..=10` | — | — | `0 through 10` | English-readable |
 | Error propagation | `expr?` | `if err != nil` | `throw` | `expr!` | Visible marker |
@@ -359,30 +373,32 @@ Every syntax decision in TML eliminates ambiguity that confuses language models.
 | Borrow checker | Yes | No | No | Yes |
 | Interior mutability | `Cell<T>`, `RefCell<T>` | implicit | — | `Cell[T]`, `RefCell[T]` |
 | RAII / cleanup | `Drop` trait | `defer` | Destructors | `Drop` behavior |
-| Memory safety | Compile-time | Runtime (GC) | Manual | Compile-time |
+| Memory safety | Compile-time | Runtime (GC) | Manual | Compile-time checks; known soundness defects are being repaired ([ADR-009](docs/adr/ADR-009-memory-model-soundness.md)) |
 | Null safety | No null | `nil` | `nullptr` | No null (use `Maybe[T]`) |
 
-The result: LLMs generate TML code with significantly fewer syntax errors because there are no ambiguous tokens, no overloaded symbols, and every construct has exactly one unambiguous parse.
+The hypothesis behind these choices is that fewer overloaded symbols lead to fewer syntax errors in LLM-generated code. It has not been tested: the project's own papers state that it lacks formal experimental validation (`docs/papers/tml-language/13-future-work.md`).
 
 ---
 
-### 7. Subprocess-Based Test Runner — 11,000+ Tests in Under a Minute
+### 7. Subprocess-Based Test Runner
 
-TML's test runner uses a **Go-inspired subprocess architecture**: each test suite compiles to a standalone executable that streams results via NDJSON protocol. Combined with hash-based caching, the result is a test system fast enough to be used as a **real-time feedback loop for AI-driven development**:
+TML's test runner uses a **Go-inspired subprocess architecture**: each test suite compiles to a standalone executable that streams results via NDJSON protocol, and results are cached by hash. Test speed is the main open problem of the tool chain, not a strength (see the measurements below).
 
-| Metric | Value |
-|--------|-------|
-| **Total tests** | 12,000+ across 1,500+ files |
-| **Full suite (no cache)** | ~43 seconds |
-| **Full suite (cached)** | ~8 seconds |
-| **Single file (filtered)** | Milliseconds |
-| **Library coverage** | 99% (15,528/15,628 functions) |
+| Metric | Value | Date, version, machine, document |
+|--------|-------|----------------------------------|
+| Test files | 2,007 `*.test.tml` (about 15,000 `@test` functions) | counted 2026-12-05, v0.3.92 |
+| Tiny test file, cold (`--no-cache`) | 10.7 s (8.1-8.5 s of it generating IR) | 2026-12-05, v0.3.90 debug build, Windows 11 x64; `docs/analysis/general-review-2026-12/01-where-test-time-goes.md` |
+| Typical `core` test file, cold | about 13.8 s | same measurement |
+| Fully cached run of one tiny file | 2.06-2.13 s | same measurement |
+| Cold full corpus | about 62 min, run stopped at 99% | 2026-07, `docs/analysis/tooling-performance/01-measurements.md` (machine not recorded there) |
+
+No current measurement of the whole suite exists.
 
 ```bash
-# Full suite — 8 seconds with cache
+# Full suite
 tml test
 
-# Filter to one file — millisecond feedback
+# Filter to one file
 tml test --filter json_parse
 
 # Run a specific module's tests only
@@ -395,7 +411,7 @@ tml test --no-cache --coverage --profile
 tml test --profile
 ```
 
-This performance is not accidental — it's designed for **LLM-assisted debugging workflows**. An AI assistant can run a targeted test in milliseconds, read the result, fix the code, and re-run — all within a single conversation turn. The full suite at 8 seconds means the AI can validate that nothing else broke before committing.
+The runner is meant for **LLM-assisted debugging workflows**: run a targeted test, read the result, fix the code, re-run. At the times above, the compile step before each test (not the linker) dominates that loop.
 
 ```tml
 use test
@@ -426,7 +442,7 @@ Under the hood:
 - **NDJSON protocol**: Results stream from subprocess to coordinator as structured JSON events
 - **Hash-based caching**: Source file fingerprints determine what needs recompilation — unchanged suites skip compilation entirely
 - **Suite batching**: Tests in the same directory are grouped into a single executable. `--suite=core/str` targets a specific module
-- **Coverage tracking**: Function-level coverage via `TML_COVERAGE_FILE` env var — no LLVM profiling overhead, no hangs
+- **Coverage tracking**: Function-level coverage via `TML_COVERAGE_FILE` env var, without LLVM profiling instrumentation
 - **Benchmark baselines**: Save and compare performance across runs
 - **Crash capture**: Backtraces on test failures
 - **Filtered execution**: `--filter` narrows to specific files or test names for instant feedback
@@ -527,13 +543,11 @@ let name = data.get_path_string("users.0.name")  // "Alice"
 let json_str = data.to_string()                   // Round-trips cleanly
 ```
 
-This design means JSON-heavy workloads (HTTP APIs, config parsing, data pipelines) run at near-native speed without needing a separate C library.
-
 ---
 
 ### 12. Go-Inspired Concurrency Primitives
 
-TML's concurrency model draws directly from Go's design, implemented as native C runtime functions for zero-overhead performance:
+TML's concurrency model draws on Go's design and is implemented as native C runtime functions:
 
 **Channels** — Go-style bounded MPMC (Multi-Producer Multi-Consumer):
 
@@ -565,15 +579,13 @@ The channel implementation uses platform-native primitives (`CRITICAL_SECTION` +
 | `Arc[T]` | Atomic reference counting | Rust |
 | `AtomicI32/I64/Bool` | `InterlockedExchange` / `__sync_*` | Go + Rust |
 | `Barrier` | Count-based synchronization | Go `sync.WaitGroup` |
-| `ConcurrentQueue[T]` | Lock-free MPMC queue | Go channels |
-| `ConcurrentStack[T]` | Lock-free push/pop | — |
 | Async/Await | Task queue + cooperative scheduler | Rust Futures |
 
 ---
 
-### 13. HTTP Server — 183K req/s (Beating Node.js by 32%)
+### 13. HTTP Server
 
-TML ships a full HTTP/1.1 server built entirely in TML (52 source files), achieving **183,000 requests/second** on a single machine — outperforming Node.js cluster mode by 32%:
+TML ships an HTTP/1.1 server built in TML (68 source files under `lib/std/src/http`, counted 2026-12-05). One measurement exists: **183,296 requests/second** at 50 connections with static responses on 2026-03-22 (v0.2.1, Windows 10 Pro, 32 logical cores, bombardier, TML debug build), against 139K for a 32-process Node.js cluster on the same machine (`docs/benchmarks/results-2026-03-22.md`). A later regression to 8K req/s (bombardier) is open and uninvestigated (task `phase37a_http-performance`), so the figure does not describe the current server.
 
 ```tml
 use std::http::{HttpServer, Request, Response, Router}
@@ -608,21 +620,26 @@ func main() {
 
 ### 14. Async Network Stack
 
-A complete async runtime inspired by Rust's Futures and Tokio:
+An async runtime inspired by Rust's Futures and Tokio. `Executor` is single-threaded; `MultiExecutor` runs tasks on worker threads (`lib/std/src/runtime/multi_executor.tml`):
 
 ```tml
-use std::runtime::{Executor}
-use std::stream::{AsyncBufReader, AsyncBufWriter}
+use std::runtime::multi_executor::MultiExecutor
 
-// Multi-threaded work-stealing executor
-let executor = Executor::new(4)  // 4 worker threads
-executor.spawn(async_handler())
-executor.run()
+var exec = MultiExecutor::new(2)  // 2 worker threads
+
+exec.submit(do(data: I64) {
+    println("Task running with data: " + data.to_string())
+}, 42)
+
+// Start workers, process all tasks, then shut down
+exec.run()
+exec.destroy()
 ```
 
 | Component | Description | Inspiration |
 |-----------|-------------|-------------|
-| `Executor` | Multi-threaded work-stealing with graceful shutdown | Tokio |
+| `Executor` | Single-threaded cooperative executor that polls futures to completion | Tokio |
+| `MultiExecutor` | Worker threads over one shared task queue | Tokio |
 | `Future[T]` | Cooperative async with `Poll[T]` (`Ready`/`Pending`) | Rust |
 | `AsyncRead`/`AsyncWrite` | Async I/O behaviors with buffered variants | Tokio |
 | `select2` | Race two futures, return first to complete | Tokio `select!` |
@@ -636,7 +653,7 @@ executor.run()
 
 ### 15. Tracy Profiler Integration
 
-TML integrates the [Tracy](https://github.com/wolfpld/tracy) profiler for zero-cost performance analysis. 70+ instrumented zones across the compiler pipeline and standard library:
+TML integrates the [Tracy](https://github.com/wolfpld/tracy) profiler. The compiler has instrumented zones, and TML programs can open zones with `profiler::begin`/`profiler::end`:
 
 ```bash
 # Build with Tracy profiling
@@ -647,7 +664,7 @@ tml run app.tml --profile
 tml test --profile
 ```
 
-Instrumented zones cover: lexer, parser, type checker, HIR/MIR lowering, LLVM backend, MIR passes, query cache, HTTP hot paths, collections, I/O, and more. Profiler intrinsics are zero-cost when `--profile` is not enabled — no runtime overhead in production builds.
+Compiler zones are in the lexer, parser, type checker, HIR and MIR builders, MIR passes, LLVM backend, linker step, query context and test coordinator. The profiler functions are no-ops when `PROFILE` is not defined. With the zones active, the 2026-03-22 HTTP benchmark recorded 13% lower throughput (159K against 183K req/s; `docs/benchmarks/results-2026-03-22.md`).
 
 ---
 
@@ -724,7 +741,7 @@ let result = input |> parse |> validate |> .to_string()
 
 ## Standard Library
 
-TML ships with a comprehensive standard library covering:
+The standard library has the modules below. A module being listed means it exists; it does not mean every function in it works (see Status):
 
 | Module | Contents |
 |--------|----------|
@@ -747,8 +764,8 @@ TML ships with a comprehensive standard library covering:
 | **Standard Library** | |
 | `std::collections` | List, HashMap, HashSet, Queue, Stack, Buffer, BTreeMap, Deque |
 | `std::file` | File I/O, Path operations, directory traversal |
-| `std::http` | HTTP server (183K req/s), client, router, middleware, WebSocket, HTTP/2 |
-| `std::json` | SIMD-optimized JSON parsing, serialization, builder pattern |
+| `std::http` | HTTP server, client, router, middleware, WebSocket, HTTP/2 |
+| `std::json` | JSON parsing (native SIMD parser), serialization, builder pattern |
 | `std::net` | TCP/UDP sockets, DNS, TLS with ALPN |
 | `std::hash` | FNV-1a, MurmurHash2, ETag generation |
 | `std::crypto` | SHA, AES-GCM, ChaCha20, RSA, ECDSA, Ed25519, X.509, HMAC |
@@ -775,16 +792,15 @@ TML ships with a comprehensive standard library covering:
 
 ## Performance
 
-TML generates code competitive with Rust via LLVM optimization:
+Each row is one measurement with its date, version, machine and document. Nothing here describes the language as a whole.
 
-| Benchmark | TML | Rust | Ratio |
-|-----------|-----|------|-------|
-| List iteration sum (10M I64, AVX-512) | 4.32B ops/s | 4.57B ops/s | **1.06×** |
-| Binary size (hello world) | 42 KB | 127 KB | **TML 3× smaller** |
-| Cold `tml check` (with meta cache) | 0.68s | — | — |
+| Benchmark | TML | Rust | Ratio | Date, version, machine, document |
+|-----------|-----|------|-------|----------------------------------|
+| Sum over a list of 10M I64 with a pointer-stepping `for` loop, 10 iterations, release, O2 | 4.32B ops/s | 4.57B ops/s (rustc 1.93) | 1.06× | 2026-04-15, TML v0.3.27, machine not recorded; `docs/patches/v0.3.26-0.3.36.md` |
 
-The list iteration benchmark produces identical optimized IR to Rust: 5-instruction
-scalar loop, `<8 x i64>` AVX-512 SIMD with 4 accumulators (32 elements/iteration).
+LLVM emitted a `<8 x i64>` AVX-512 loop with 4 accumulators (32 elements per iteration) for that loop. It is one hand-tuned loop, not a closure or adapter chain (`docs/analysis/language-deep-review/08-design-coherence.md`, L-145).
+
+A broader comparison exists in `docs/analysis/benchmark/` (2026-04-13, TML v0.3.1). It ran TML programs in debug mode against Rust in release mode, which the document names as its largest confound, and found TML slower on most workloads (for example struct creation and access 4-15×, cold compilation 25-31×, binary size 2.3-2.5× larger). It has not been repeated with a release build.
 
 ---
 
@@ -792,29 +808,29 @@ scalar loop, `<8 x i64>` AVX-512 SIMD with 4 accumulators (32 elements/iteration
 
 ```
 tml/
-├── compiler/           # C++ compiler (~240,000 lines)
+├── compiler/           # C++ compiler (~286,000 lines in src/ and include/, counted 2026-12-05)
 │   ├── src/
 │   │   ├── lexer/      # Tokenizer
-│   │   ├── parser/     # LL(1) parser
-│   │   ├── types/      # Type checker (Hindley-Milner)
+│   │   ├── parser/     # Recursive-descent parser
+│   │   ├── types/      # Type checker
 │   │   ├── borrow/     # Borrow checker (NLL + Polonius)
 │   │   ├── hir/        # High-level IR
 │   │   ├── thir/       # Typed HIR (coercions, dispatch, exhaustiveness)
-│   │   ├── mir/        # Mid-level IR (SSA, 30+ optimization passes)
+│   │   ├── mir/        # Mid-level IR (SSA, optimization passes)
 │   │   ├── codegen/    # LLVM IR generation
-│   │   ├── query/      # Demand-driven query system (red-green incremental)
+│   │   ├── query/      # Demand-driven query system (fingerprints; codegen units persist across runs)
 │   │   ├── backend/    # Embedded LLVM backend (in-process IR → .obj)
 │   │   ├── testing/    # Subprocess test coordinator (NDJSON protocol)
-│   │   ├── mcp/        # MCP server (JSON-RPC 2.0, 14 tools)
+│   │   ├── mcp/        # MCP server (JSON-RPC 2.0, 25 tools)
 │   │   ├── doc/        # Documentation generator + semantic search
 │   │   ├── format/     # Code formatter
 │   │   └── cli/        # CLI, builder, linter, profiler
 │   └── include/        # Headers
-├── lib/                # ~150,000+ lines of TML
+├── lib/                # ~313,000 lines of TML (counted 2026-12-05)
 │   ├── core/           # Core library (alloc, iter, str, fmt, cell, encoding, ...)
 │   ├── std/            # Standard library (http, crypto, sqlite, stream, aio, ...)
 │   └── test/           # Test framework (assert, bench, fuzz, coverage)
-├── docs/               # Specs (37 files), user guide (27 chapters), package docs (44 files)
+├── docs/               # Specs, user guide, package docs
 └── scripts/            # Build scripts (Zig CC, MSVC, Clang)
 ```
 
@@ -827,7 +843,7 @@ tml/
 - **Rust** - Ownership model, borrow checking, pattern matching, THIR/MIR architecture, query-based compilation
 - **V8 (Google)** - JSON parser design: SIMD whitespace skipping, SWAR hex parsing, lookup-table character classification
 - **Go** - Channel-based concurrency, bounded MPMC channels, goroutine-inspired async runtime, thread-safe primitives design
-- **LLVM** - Code generation backend (55+ static libraries, in-process IR → .obj)
-- **Tracy** - Real-time frame profiler with 70+ instrumented zones
+- **LLVM** - Code generation backend (in-process IR → .obj)
+- **Tracy** - Real-time frame profiler
 - **Zig** - Default C/C++ compiler toolchain (Zig CC = Clang 20 + bundled libc + LLD)
 - **MCP (Anthropic)** - Model Context Protocol specification for AI-compiler integration

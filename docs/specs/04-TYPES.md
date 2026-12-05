@@ -664,7 +664,7 @@ func infinite() -> Never {
 
 ### 6.1 Ptr[T] (Raw Pointer)
 
-Raw pointer type for low-level memory operations. Only usable inside `lowlevel` blocks.
+Raw pointer type for low-level memory operations. By convention used inside `lowlevel` blocks; the checker does not reject it elsewhere (see [06-MEMORY.md](./06-MEMORY.md#91-lowlevel-blocks)).
 
 ```tml
 lowlevel {

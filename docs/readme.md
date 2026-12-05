@@ -2,7 +2,7 @@
 
 Complete index of everything available in the TML language, standard library, and documentation.
 
-**Version**: 0.3.18 | **Status**: C++ compiler 100% functional (beta) — 11,000+ tests, 99% library coverage. Self-hosted TML compiler in development on `feat/self-hosting-compiler`. Persistent compilation daemon (22ms cached builds). Single THIR→MIR pipeline. See [specs/typechecker-invariants.md](specs/typechecker-invariants.md) for self-hosting invariant specification.
+**Version**: see [`VERSION`](../VERSION) | **Status**: C++ compiler in beta, not complete: see the status table in the [README](../README.md) and the [claims policy](claims.md). Self-hosting is paused. THIR→MIR is the only MIR builder, and the AST generator still compiles files that import library code, declare generics or implement `Drop`. See [specs/typechecker-invariants.md](specs/typechecker-invariants.md) for self-hosting invariant specification.
 
 ---
 

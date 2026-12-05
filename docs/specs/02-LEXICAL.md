@@ -51,6 +51,8 @@ namespace base      protected private
 static    new       prop
 ```
 
+> **Status:** `decorator` and `quote` are reserved words only. The lexer produces their tokens (`compiler/src/lexer/lexer_core.cpp`), and the parser has no rule for either: a declaration that starts with `decorator` is rejected with `P001` "Expected declaration" (`compiler/src/parser/parser_decl.cpp`). User-defined decorators and `quote`/splice are planned, not implemented. See [25-DECORATORS.md](./25-DECORATORS.md).
+>
 > **Note:** `enum` is a keyword alias for `type` — both produce the same token.
 > **Note:** `true` and `false` are lexed as `BoolLiteral`, not keywords.
 > **Note:** `null` is lexed as `NullLiteral` and represents the null pointer value.

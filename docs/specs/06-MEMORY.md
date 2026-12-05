@@ -356,7 +356,13 @@ func process_batch(items: List[Data]) {
 
 ### 9.1 Lowlevel Blocks
 
-The `lowlevel` keyword creates a block where raw pointer operations are allowed:
+The `lowlevel` keyword creates a block where raw pointer operations are used.
+
+> **Status: partial. `lowlevel` restricts nothing in the checker.** What it changes today:
+> - Inside a `lowlevel { }` block the type checker types `&x` as `*T` and `&mut x` as `*mut T` instead of `ref T` and `mut ref T` (`compiler/src/types/checker/expr_ops.cpp`, `check_lowlevel` in `expr_special.cpp`). This is the only effect of the block in the type checker; code generation treats the block like an ordinary block.
+> - A `lowlevel func` without a body is declared as an external C function by code generation (`compiler/src/codegen/llvm/decl/func.cpp`, `core/runtime_modules.cpp`), and calls to it pass a `ref [T]` argument as its data pointer (`expr/call_user.cpp`). Documentation, formatter and module metadata also record the flag.
+> - Nothing refuses a pointer type, a pointer method, or a call to a `lowlevel` function outside a `lowlevel` block. Neither the type checker nor the borrow checker reads the function-level flag (`is_lowlevel`, `is_unsafe`), and the borrow checker contains no reference to `lowlevel` at all. The keyword marks code for the reader and adjusts the typing of `&`; it is not a boundary the compiler enforces.
+> - No effect, capability or purity mechanism exists.
 
 ```tml
 func raw_pointer_example() {
@@ -454,8 +460,8 @@ lowlevel {
 
 ### 9.5 Safety Considerations
 
-Inside `lowlevel` blocks:
-- The borrow checker is not enforced for pointer operations
+Because the checker enforces no `lowlevel` boundary (section 9.1), the following applies to pointer code inside and outside `lowlevel` blocks:
+- The borrow checker does not track pointer operations
 - Dangling pointers are possible
 - Null pointer dereference is possible
 - Buffer overflows are possible

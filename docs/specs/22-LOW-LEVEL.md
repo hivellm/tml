@@ -9,6 +9,8 @@ TML provides low-level primitives for systems programming. These operations are 
 - Operating system development
 - Self-hosting the compiler
 
+> **Status:** `lowlevel` is a marker, not an enforced boundary. In a `lowlevel { }` block the checker types `&`/`&mut` as raw pointers; it does not refuse raw pointers or calls to `lowlevel` functions outside such a block. Details in [06-MEMORY.md](./06-MEMORY.md#91-lowlevel-blocks).
+
 ## 2. Raw Pointers
 
 ### 2.1 Pointer Types
