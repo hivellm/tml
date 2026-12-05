@@ -226,6 +226,28 @@ optimised compiler; a profile of what remains). Rows 4, 6 and 8 to 17 were not
 changed: the "keep" and "defer" rows stay as they are and no task exists for
 them.
 
+### The owner's clarification of the VM idea (2026-12-05)
+
+After the answer above, the owner said what the VM idea was for: put what is
+already stable (`core`, `std`, the other standard libraries, the C and C++
+code behind FFI) into a core that is not recompiled all the time, because
+recompiling everything at every run is the daily cost.
+
+- This is not the item the council rejected. The council rejected a VM or
+  interpreter as a replacement for native test runs. The owner's purpose is
+  the fourth option of the same decision, "persistent library artifacts".
+- Voice B wrote the analysis the owner asked for: file 08 of the review
+  (`docs/analysis/general-review-2026-12/08-stable-core-compiled-once.md`,
+  G-120 to G-125). In short: the goal is aimed at the measured cost; it does
+  not need a VM; compiled library code is the one thing that is not shared
+  between test files today; the work is in the boundary between the core and
+  the code compiled later.
+- By the owner's order it comes after the repairs and the two measurements.
+  It is a candidate question for a later cycle. Cycle 2 (layout agreement)
+  answers one of its preconditions.
+- No voice other than B has seen this analysis. Row 6 of the table is not
+  answered by it.
+
 ### What was changed on this machine
 
 State when the cycle closed, before the owner's answer:

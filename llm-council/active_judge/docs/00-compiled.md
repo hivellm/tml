@@ -145,7 +145,10 @@ recommended keeping it and finishing or parking it as its own task
 - What the remaining 8 seconds of a tiny test file are made of; no profile
   exists.
 - What prevents library code from being generated once and reused across test
-  files and across processes.
+  files and across processes. The owner said on 2026-12-05 that this is what
+  the VM idea was for: a stable core that is not recompiled at every run.
+  Voice B's analysis is file 08 (G-120 to G-125), not yet seen by the other
+  voices; a candidate for a later cycle, after the repairs.
 - Which generator each test takes when it runs; a census needs a log line or a
   dump option that was not looked for.
 - The batch mode on a large run.

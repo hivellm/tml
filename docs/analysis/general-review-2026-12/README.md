@@ -23,6 +23,7 @@ re-verified) and INFERRED (a conclusion).
 | [05-workspace-discovery-regression.md](05-workspace-discovery-regression.md) | Why does every test file re-read the whole library, and why do large runs fail? | G-080 to G-087 |
 | [06-cpp-unit-tests-do-not-build.md](06-cpp-unit-tests-do-not-build.md) | Do the compiler's own C++ unit tests still build and run? | G-100 to G-102 |
 | [07-active-generator-and-layout-authority.md](07-active-generator-and-layout-authority.md) | Which code generator is in use, who decides struct layout, and what exists of the features the premise refers to? | G-110 to G-115 |
+| [08-stable-core-compiled-once.md](08-stable-core-compiled-once.md) | The owner's purpose behind the VM idea: a stable core that is not recompiled all the time. What exists towards it, what stands in the way, and in which order to build it after the repairs? | G-120 to G-125 |
 
 The LLM council that weighs these facts is in `llm-council/` (method in
 `llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
@@ -84,6 +85,15 @@ summarised in `llm-council/STATUS.md`.
 - A VM or interpreter would skip IR generation, but as a second implementation
   of the language, and it cannot test the code generator while the code
   generator is what is being repaired (G-005, G-027, G-028).
+- After the report the owner said what the VM idea was for: a core (`core`,
+  `std`, the other standard libraries, the C and C++ code behind FFI) that is
+  compiled once and not again at every run. That goal is aimed at the measured
+  cost and does not need a VM: the cheapest form is a native library artifact
+  kept on disk. Signatures, the C runtime, parsed sources and generator state
+  are already shared; compiled library code is not. The work is in the
+  boundary: generic code, linkage, layout, and knowing when the core is out of
+  date. Recorded for after the repairs, with an order of work (file 08, G-120
+  to G-125).
 
 **Premise.**
 - Three of the five founding pillars (stable IDs, effects and capabilities,
