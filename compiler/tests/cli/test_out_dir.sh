@@ -1,62 +1,87 @@
-#!/bin/bash
-# Integration test for --out-dir parameter
+#!/usr/bin/env bash
+# Integration test for the --out-dir option of `tml build`.
+#
+# Builds compiler/tests/cli/test_out_dir_fixture.tml three ways and checks that
+# the artifacts land in the requested directory:
+#   1. an executable
+#   2. a static library (--lib-type=lib)
+#   3. a static library with a C header (--lib-type=lib --emit-header)
+#
+# Usage:  bash compiler/tests/cli/test_out_dir.sh      (from the repository root)
+# Exits non-zero on any failure. Set TML to use another binary.
+#
+# Files written: one folder, .sandbox/tod_out, that --out-dir needs; it and the
+# files the builds add under .sandbox/cache/ (only the new ones; the directory
+# stays) are removed on exit. Nothing is written outside the project.
 
-set -e  # Exit on error
+set -uo pipefail
 
-TML_BIN="${TML_BIN:-./build/debug/bin/tml.exe}"
-TEST_FILE="packages/compiler/tests/cli/test_out_dir_fixture.tml"
-TEST_DIR="test_output_dir"
+ROOT="$(pwd -W 2>/dev/null || pwd)"
+TML="${TML:-./build/debug/bin/tml.exe}"
+case "$TML" in
+    /* | [A-Za-z]:*) ;;
+    *) TML="$ROOT/${TML#./}" ;;
+esac
+SANDBOX=".sandbox"
+TEST_FILE="compiler/tests/cli/test_out_dir_fixture.tml"
+OUT_DIR="$SANDBOX/tod_out"
+NAME="test_out_dir_fixture"   # the output name is the source file name without extension
 
-echo "=== Testing --out-dir parameter ==="
-
-# Clean up previous test artifacts
-rm -rf "$TEST_DIR"
-
-# Test 1: Build executable with custom output directory
-echo "Test 1: Build executable with --out-dir"
-$TML_BIN build "$TEST_FILE" --out-dir="$TEST_DIR"
-if [ -f "$TEST_DIR/test_out_dir.exe" ] || [ -f "$TEST_DIR/test_out_dir" ]; then
-    echo "✓ Executable created in custom directory"
-else
-    echo "✗ Executable NOT found in custom directory"
+if [ ! -x "$TML" ]; then
+    echo "FAIL: $TML not found" >&2
+    exit 1
+fi
+if [ ! -d "$SANDBOX" ] || [ ! -f "$TEST_FILE" ]; then
+    echo "FAIL: $SANDBOX or $TEST_FILE not found (run from the repository root)" >&2
     exit 1
 fi
 
-# Clean up
-rm -rf "$TEST_DIR"
+CACHE_BEFORE="$SANDBOX/tod_cache_before.lst"
+CACHE_AFTER="$SANDBOX/tod_cache_after.lst"
+find "$SANDBOX/cache" -type f 2>/dev/null | sort > "$CACHE_BEFORE"
 
-# Test 2: Build static library with custom output directory
-echo "Test 2: Build static library with --out-dir"
-$TML_BIN build "$TEST_FILE" --lib-type=lib --out-dir="$TEST_DIR"
-if [ -f "$TEST_DIR/test_out_dir.lib" ] || [ -f "$TEST_DIR/libtest_out_dir.a" ]; then
-    echo "✓ Static library created in custom directory"
-else
-    echo "✗ Static library NOT found in custom directory"
-    exit 1
-fi
+cleanup() {
+    rm -rf "$OUT_DIR"
+    find "$SANDBOX/cache" -type f 2>/dev/null | sort > "$CACHE_AFTER"
+    comm -13 "$CACHE_BEFORE" "$CACHE_AFTER" | while IFS= read -r added; do rm -f "$added"; done
+    rm -f "$SANDBOX"/tod_*.log "$SANDBOX"/tod_*.lst
+}
+trap cleanup EXIT
+rm -rf "$OUT_DIR"
 
-# Clean up
-rm -rf "$TEST_DIR"
+pass=0
+fail=0
+check() {
+    local name="$1"; shift
+    if "$@"; then
+        printf '  PASS  %s\n' "$name"; pass=$((pass + 1))
+    else
+        printf '  FAIL  %s\n' "$name"; fail=$((fail + 1))
+    fi
+}
+has_any() { local f; for f in "$@"; do [ -f "$f" ] && return 0; done; return 1; }
 
-# Test 3: Build library with header in custom directory
-echo "Test 3: Build library with header using --out-dir"
-$TML_BIN build "$TEST_FILE" --lib-type=lib --emit-header --out-dir="$TEST_DIR"
-if [ -f "$TEST_DIR/test_out_dir.h" ]; then
-    echo "✓ Header file created in custom directory"
-else
-    echo "✗ Header file NOT found in custom directory"
-    exit 1
-fi
+# 1. executable
+rm -rf "$OUT_DIR"
+"$TML" build "$TEST_FILE" --out-dir="$OUT_DIR" > "$SANDBOX/tod_exe.log" 2>&1
+rc=$?
+check "executable build exits 0" bash -c "[ $rc -eq 0 ]"
+check "executable is in the custom directory" has_any "$OUT_DIR/$NAME.exe" "$OUT_DIR/$NAME"
 
-if [ -f "$TEST_DIR/test_out_dir.lib" ] || [ -f "$TEST_DIR/libtest_out_dir.a" ]; then
-    echo "✓ Library created alongside header in custom directory"
-else
-    echo "✗ Library NOT found in custom directory"
-    exit 1
-fi
+# 2. static library
+rm -rf "$OUT_DIR"
+"$TML" build "$TEST_FILE" --lib-type=lib --out-dir="$OUT_DIR" > "$SANDBOX/tod_lib.log" 2>&1
+rc=$?
+check "static library build exits 0" bash -c "[ $rc -eq 0 ]"
+check "static library is in the custom directory" has_any "$OUT_DIR/$NAME.lib" "$OUT_DIR/lib$NAME.a"
 
-# Clean up
-rm -rf "$TEST_DIR"
+# 3. static library with header
+rm -rf "$OUT_DIR"
+"$TML" build "$TEST_FILE" --lib-type=lib --emit-header --out-dir="$OUT_DIR" > "$SANDBOX/tod_hdr.log" 2>&1
+rc=$?
+check "library with header build exits 0" bash -c "[ $rc -eq 0 ]"
+check "header is in the custom directory" has_any "$OUT_DIR/$NAME.h"
+check "library is next to the header" has_any "$OUT_DIR/$NAME.lib" "$OUT_DIR/lib$NAME.a"
 
-echo ""
-echo "=== All tests passed ✓ ==="
+printf '\ntest_out_dir: %d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

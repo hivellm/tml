@@ -47,6 +47,19 @@ using namespace build;
 
 // Internal implementation that takes BuildOptions
 static int run_build_impl(const std::string& path, const BuildOptions& options) {
+    // This pipeline never reads `options.stage_overrides` and has only the compiler's
+    // own lexer and parser, so a request for the TML implementation of a stage is
+    // refused here instead of being dropped.
+    for (const auto& [stage_name, impl] : options.stage_overrides) {
+        if (impl == "tml") {
+            TML_LOG_ERROR("build", "--stage=" << stage_name << ":tml is not available for this "
+                                   "build: library output (--lib-type=lib, dylib, rlib), "
+                                   "--emit-header and --legacy use the pipeline that has only "
+                                   "the compiler's own lexer and parser.");
+            return 1;
+        }
+    }
+
     // Pre-load all library modules from .tml.meta binary cache
     types::preload_all_meta_caches();
 
@@ -1196,6 +1209,15 @@ int run_build_ex(const std::string& path, const BuildOptions& options) {
 // ============================================================================
 
 int run_build_with_queries(const std::string& path, const BuildOptions& options) {
+    // This pipeline links executables only: it always links as an executable, adds the
+    // runtime objects only for an executable, and never writes a C header. Static and
+    // dynamic libraries, rlib archives and `--emit-header` are implemented in
+    // run_build_impl, so those builds go there (the output directory and name are
+    // read from `options` by both pipelines).
+    if (options.output_type != BuildOutputType::Executable || options.emit_header) {
+        return run_build_impl(path, options);
+    }
+
     // Pre-load all library modules from .tml.meta binary cache
     types::preload_all_meta_caches();
 

@@ -77,10 +77,11 @@ struct QueryOptions {
     bool library_decls_only = false;
 
     /// Hybrid pipeline (phase12f/phase13d): map from canonical stage name to
-    /// implementation tag. "tml" uses the TML frontend subprocess; "cpp" forces
-    /// the C++ pipeline. Valid stage names: lexer, parser, typechecker, hir, mir, codegen.
-    /// Empty by default here — callers (BuildOptions, RunOptions) default parser to "tml"
-    /// since the phase13d switchover. Use --stage=parser:cpp to force C++ frontend.
+    /// implementation tag. "tml" uses the TML frontend subprocess; "cpp" names the
+    /// C++ pipeline. Valid stage names: lexer, parser, typechecker, hir, mir, codegen.
+    /// Empty by default, and empty in every caller (BuildOptions, RunOptions, the test
+    /// runner): the compiler's own parser is the default. Only --stage=parser:tml
+    /// selects the TML frontend executable.
     std::map<std::string, std::string> stage_overrides;
 };
 

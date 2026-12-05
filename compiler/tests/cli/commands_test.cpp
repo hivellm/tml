@@ -107,27 +107,22 @@ TEST(FormatCommandTest, FormatCheckMode) {
 // Phase 13d: Stage Override Defaults (TML Frontend Switchover)
 // ============================================================================
 
-// BuildOptions defaults to TML frontend for parser (phase13d switchover).
-TEST(StageOverrideTest, BuildOptionsDefaultsToTmlParser) {
+// BuildOptions has no stage override by default: the compiler's own parser is used
+// (the separate TML frontend executable only with --stage=parser:tml).
+TEST(StageOverrideTest, BuildOptionsDefaultsToCompilerParser) {
     tml::cli::BuildOptions opts;
-    auto it = opts.stage_overrides.find("parser");
-    ASSERT_NE(it, opts.stage_overrides.end())
-        << "BuildOptions::stage_overrides must contain 'parser' key by default";
-    EXPECT_EQ(it->second, "tml")
-        << "Default parser implementation must be 'tml' (phase13d switchover)";
+    EXPECT_TRUE(opts.stage_overrides.empty())
+        << "BuildOptions::stage_overrides must be empty by default";
 }
 
-// RunOptions defaults to TML frontend for parser (phase13d switchover).
-TEST(StageOverrideTest, RunOptionsDefaultsToTmlParser) {
+// RunOptions has no stage override by default (same rule as BuildOptions).
+TEST(StageOverrideTest, RunOptionsDefaultsToCompilerParser) {
     tml::cli::RunOptions opts;
-    auto it = opts.stage_overrides.find("parser");
-    ASSERT_NE(it, opts.stage_overrides.end())
-        << "RunOptions::stage_overrides must contain 'parser' key by default";
-    EXPECT_EQ(it->second, "tml")
-        << "Default parser implementation must be 'tml' (phase13d switchover)";
+    EXPECT_TRUE(opts.stage_overrides.empty())
+        << "RunOptions::stage_overrides must be empty by default";
 }
 
-// Overriding parser to "cpp" reverts to C++ frontend (Phase 5.2 fallback).
+// Naming the compiler's own parser ("cpp") is stored as given.
 TEST(StageOverrideTest, CppOverrideReverts) {
     tml::cli::BuildOptions opts;
     // Simulate --stage=parser:cpp
@@ -137,11 +132,10 @@ TEST(StageOverrideTest, CppOverrideReverts) {
     EXPECT_EQ(it->second, "cpp") << "--stage=parser:cpp must store 'cpp' to force C++ frontend";
 }
 
-// Empty stage_overrides means use TML default (non-CLI path, e.g. CompileConfig default).
+// Empty stage_overrides means the compiler's own parser (CLI structs and QueryOptions agree).
 TEST(StageOverrideTest, EmptyStageOverridesMeansQueryDefault) {
     std::map<std::string, std::string> overrides;
-    // When stage_overrides is empty, query_core.cpp falls back to C++ frontend
-    // (the QueryOptions default is empty — TML default is enforced by CLI structs).
+    // When stage_overrides is empty, query_core.cpp uses the compiler's own parser.
     EXPECT_TRUE(overrides.find("parser") == overrides.end())
         << "Empty stage_overrides correctly signals: use QueryOptions default";
 }

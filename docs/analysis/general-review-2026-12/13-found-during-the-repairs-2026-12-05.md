@@ -1,23 +1,26 @@
 # 13 — Found during the repairs of 2026-12-05
 
-**Question this file answers:** what else did the three repairs of the
+**Question this file answers:** what else did the four repairs of the
 follow-up branch (manifest errors, strict command-line options, the width of
-untyped integers) turn up, and what is the state of each item?
+untyped integers, the default parser of `tml build` and `tml run`) turn up,
+and what is the state of each item?
 
-**Short answer.** Twenty-two items. Four are repaired or corrected in v0.3.93
-or v0.3.94, because the repairs could not be tested without them (G-161,
-G-165, G-166, G-169). The others are recorded here and not repaired. One of
-them makes `tml build` fail about one time in five on the smallest possible
-program, and it has the same origin as G-138. Another decides which library
-function a call reaches by the order of a hash table (G-179). Another is a
-use after free in the route table of the HTTP library (G-180), and one more
-a double free in two test files of the database layer (G-181).
+**Short answer.** Twenty-four items. Seven are repaired or corrected. Four of
+them in v0.3.93 or v0.3.94, because the repairs could not be tested without
+them (G-161, G-165, G-166, G-169). Three in v0.3.95: `tml build` lost the
+entry point of the smallest possible program about one time in five (G-160,
+same origin as G-138), it failed by default for every program with two or
+more functions (G-182), and it could not produce a library (G-162). The
+others are recorded here and not repaired. One decides which library function
+a call reaches by the order of a hash table (G-179). Another is a use after
+free in the route table of the HTTP library (G-180), and one more a double
+free in two test files of the database layer (G-181).
 
 Labels as in the README: **MEASURED** (logs of 2026-12-05 in `.sandbox/x0p_*`,
-`.sandbox/x0o_*` and `.sandbox/verify_093_*`), **CODE**, **GIT**, **DOC**,
-**INFERRED**. One more label is used here: **AGENT** marks what the agent that
-wrote the number repair read or counted and the author of this file did not
-re-read.
+`.sandbox/x0o_*`, `.sandbox/verify_093_*` and `.sandbox/x95_*`), **CODE**,
+**GIT**, **DOC**, **INFERRED**. One more label is used here: **AGENT** marks
+what the agent that wrote the number repair read or counted and the author of
+this file did not re-read.
 
 ---
 
@@ -53,10 +56,11 @@ path of an import, here the name of a function.
 **Confidence.** High for the measurement. Medium for the attribution: the
 only evidence is that the failure disappears with `--stage=parser:cpp`.
 
-**State.** Not repaired. Task `phase0x` makes the compiler's own parser the
-default of the two commands; its test gained a check of twenty builds of this
-program. Until then `compiler/tests/cli/unknown_options.sh`, which builds its
-programs with the default options, can fail for this reason.
+**State.** Out of the default path since v0.3.95: the compiler's own parser
+is the default of the two commands, and
+`compiler/tests/cli/default_parser.sh` builds this program twenty times (17
+of 20 linked on v0.3.94, 20 of 20 now). The front-end executable itself is
+unchanged, so the loss can still occur with `--stage=parser:tml`.
 
 ---
 
@@ -87,17 +91,41 @@ the Linux branch of that lookup and the archiver lookup (G-162).
 
 ---
 
-## G-162 — A library build of the fixture program fails to link
+## G-162 — A library build is linked as an executable (repaired in v0.3.95)
 
-**Evidence.** MEASURED: `tml build src/main.tml --lib-type=lib` fails with
-`undefined symbol: tml_str_realloc` and `tml_str_alloc_with_cap`, both
-referenced from `str_append`. The result is the same from the repository root
-and from inside the fixture folder.
+**Evidence.**
+- MEASURED on v0.3.93: `tml build src/main.tml --lib-type=lib` fails with
+  `undefined symbol: tml_str_realloc` and `tml_str_alloc_with_cap`, both
+  referenced from `str_append`. The result is the same from the repository
+  root and from inside the fixture folder.
+- MEASURED on 2026-12-05 (`.sandbox/x95_outdir3.log`): the same for
+  `compiler/tests/cli/test_out_dir_fixture.tml`, with `println` as a third
+  undefined symbol. With `--legacy` the library is written, and with
+  `--emit-header` the header too (`.sandbox/x95_outdir4.log`).
+- CODE: the default build pipeline (`run_build_with_queries`,
+  `compiler/src/cli/builder/build.cpp`) sets the link output to an executable
+  whatever `--lib-type` says, adds the runtime objects only for an
+  executable, and never reads the header option. The older pipeline
+  (`run_build_impl`, reached with `--legacy`) implements static and dynamic
+  libraries, rlib archives and the header. The dependency resolver already
+  calls the older one to build rlib dependencies.
+- GIT: the shell test of these builds, `compiler/tests/cli/test_out_dir.sh`,
+  pointed at a file under `packages/compiler/`. The last commit that touches
+  that folder is `611064f3` (2025-12-29), and nothing runs the shell tests.
+  No check has covered a library build since then.
 
-**Impact.** Unknown. It was not traced, and a library build of a file without
-a `main` was not tried.
+**Impact.** Through the default path `tml build --lib-type=lib` produced no
+library and `--emit-header` no header. Since when is not dated.
 
-**State.** Recorded only.
+**State.** Repaired in v0.3.95: the default pipeline hands a build whose
+output is not an executable, or that asks for a header, to the older one,
+which now refuses a `--stage=<name>:tml` request instead of ignoring it.
+`test_out_dir.sh`, rewritten for the present layout, passes 7 of 7 (0 of 7
+before the two repairs of that version, see G-182). Run: a static library,
+with and without a header, from the repository root. Not run: a dynamic
+library, an rlib, the `[lib]` form of a manifest build, and a library build
+from inside a project folder (the archiver lookup of G-161 is exercised from
+the root only).
 
 ---
 
@@ -626,3 +654,82 @@ mechanism, for two of its files.
 **State.** Recorded only, not traced. The two files are among the eight that
 passed in the full run of v0.3.92 and failed in the second one; the folder
 run above is the like-for-like comparison with G-136.
+
+---
+
+## G-182 — The default `tml build` fails for every program with two or more functions (repaired in v0.3.95)
+
+**Evidence.**
+- MEASURED with the compiler of 2026-07-17 kept in `build/release/bin`
+  (v0.3.67), `.sandbox/x95_twofunc.log`: a file with two functions and no
+  string (`helper` returns 7, `main` returns `helper() - 7`) built with
+  `tml build <file> --stage=parser:cpp` stops with
+  `CGU 0 compilation failed ... [K001] ... use of undefined metadata '!1'`
+  at the line `%a_len_hdr = load i64, ptr %a_len_p, !range !1`, for both
+  units, on two builds out of two. The same command with `--no-cache` exits
+  0.
+- MEASURED on the working tree of v0.3.95 before the repair
+  (`.sandbox/x95_outdir.log`, `.sandbox/x95_outdir2.log`): the same error for
+  `compiler/tests/cli/test_out_dir_fixture.tml` (three functions), with the
+  compiler's own parser and with `--stage=parser:tml`, on the first build and
+  on the rebuild; exit 0 with `--no-cache`. The unit that holds only the two
+  arithmetic functions fails like the unit that holds `main`.
+- CODE: without `--no-cache`, a module with two or more functions is split
+  into code-generation units (`compiler/src/cli/builder/build.cpp`, both
+  build functions), each written by `MirCodegen::generate_cgu`. Every unit
+  starts with the same preamble (`emit_preamble`,
+  `compiler/src/codegen/mir_codegen.cpp`), which defines the helper
+  `str_append`; that helper attaches `!range !1` to the loads of a string's
+  length and capacity. Only the whole-module generator,
+  `MirCodegen::generate`, defined `!1`.
+- GIT: the range metadata and its uses came with `90c9ddf4` (2026-04-17);
+  the per-unit generator is older (2026-02-09).
+- CODE: `tml run` and `tml test` never split a module this way; the split
+  exists only in the two build functions.
+- MEASURED after the repair, same log: the two-function file builds with the
+  default options, twice (first build and rebuild from the cache), and the
+  program exits 0.
+
+**Impact.** From 2026-04-17 to v0.3.94, `tml build <file>` with its default
+options failed for any program with two or more functions, whatever the
+program did. The message blames the compiler and names no source line.
+`--no-cache`, `--emit-ir` and `tml run` do not reach the failing step, and a
+program whose only function is `main` is not split. No test covered it: test
+files are not built through `tml build`, the two programs of
+`compiler/tests/cli/unknown_options.sh` have one function each, and the shell
+test that builds a three-function program had not been able to run since
+December 2025 (G-162).
+
+**Confidence.** High. Not measured on any version between the two that were
+run.
+
+**State.** Repaired in v0.3.95: one function,
+`MirCodegen::emit_module_metadata`, writes the identification and the range
+entries for both generators. `compiler/tests/cli/default_parser.sh` builds a
+three-function program through the default path twice.
+
+---
+
+## G-183 — `--stage=<name>:tml` is accepted for four stages that have no TML implementation
+
+**Evidence.**
+- CODE: `is_valid_stage_name` (`compiler/src/query/query_context.cpp`)
+  accepts `lexer`, `parser`, `typechecker`, `hir`, `mir` and `codegen`, and
+  `tml build`, `tml run` and `tml test` accept `tml` or `cpp` as the
+  implementation of any of them.
+- CODE: the stage map is read in two places only, both in
+  `compiler/src/query/query_core.cpp`: the token provider (stage `lexer`) and
+  the parse provider (stage `parser`). A search over `compiler/src` finds no
+  other reader.
+- CODE: when the parser stage is `tml` and the front-end executable exits
+  with an error and prints nothing, the compiler's own parser is used without
+  a message (already in G-138).
+
+**Impact.** `--stage=typechecker:tml`, `--stage=hir:tml`, `--stage=mir:tml`
+and `--stage=codegen:tml` are accepted and change nothing. Since v0.3.93 the
+commands refuse the options they do not know; this one is known and ignored
+for four of its six names. Read in the code, not run.
+
+**State.** Recorded only. v0.3.95 refuses a `tml` stage on the builds that go
+through the older pipeline (library output, `--emit-header`, `--legacy`),
+where no stage is read at all.

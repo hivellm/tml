@@ -67,8 +67,8 @@ struct TestConfig {
     bool use_unified_binary = false; // Compile all tests into one mega-binary (Zig model)
 
     // Hybrid pipeline (phase13d): stage overrides propagated from --stage=<name>:<impl>.
-    // Empty = use default for each stage (TML for parser since phase13d switchover).
-    // Set {"parser", "cpp"} to force C++ frontend for all test compilation.
+    // Empty = the compiler's own implementation of each stage (the default for the parser).
+    // {"parser", "tml"} selects the separate TML frontend executable.
     std::map<std::string, std::string> stage_overrides;
 
     int optimization_level = 0; // 0=debug (O0), 2=release (O2), 3=release (O3)

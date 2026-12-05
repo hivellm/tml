@@ -117,6 +117,8 @@ static void print_build_usage(std::ostream& out) {
            "  --lib-type=<type>   Output type: bin, lib, dylib, rlib (file form only)\n"
            "  --backend=<name>    Codegen backend: llvm (default), cranelift\n"
            "  --polonius          Use Polonius borrow checker (more permissive)\n"
+           "  --stage=<name>:<impl>  Pipeline stage implementation; parser:cpp is the "
+           "default (the compiler's own parser), parser:tml uses the TML frontend executable\n"
            "  --legacy            Use the legacy (non-query) build pipeline\n"
            "  --target=<triple>   Target triple (e.g., x86_64-unknown-linux-gnu)\n"
            "  --sysroot=<path>    Sysroot path for cross-compilation\n"
@@ -207,10 +209,11 @@ static int build_one_source(const std::string& source, int argc, char* argv[], i
     bool bundle = false;
     std::string bundle_dir;
 
-    // Hybrid pipeline (phase12f): --stage=<name>:tml stage overrides.
-    // Default: TML frontend for parser (phase13d switchover).
-    // Use --stage=parser:cpp to force C++ frontend.
-    std::map<std::string, std::string> stage_overrides = {{"parser", "tml"}};
+    // Hybrid pipeline (phase12f): --stage=<name>:<impl> stage overrides.
+    // Default: empty, so the compiler's own (C++) parser is used, the same one
+    // `tml test` uses. --stage=parser:tml selects the separate TML frontend
+    // executable; --stage=parser:cpp names the default.
+    std::map<std::string, std::string> stage_overrides;
 
     // Parse command-line arguments (override manifest settings)
     for (int i = first_arg; i < argc; ++i) {
@@ -393,8 +396,8 @@ static int build_one_source(const std::string& source, int argc, char* argv[], i
             bundle_dir = arg.substr(9);
         } else if (arg.starts_with("--stage=")) {
             // phase12f hybrid pipeline: --stage=<name>:<impl>
-            // impl="tml"  → use TML frontend (default since phase13d)
-            // impl="cpp"  → force C++ frontend (fallback)
+            // impl="tml"  → use the separate TML frontend executable
+            // impl="cpp"  → the compiler's own parser (the default)
             std::string spec = arg.substr(8);
             auto colon = spec.find(':');
             if (colon == std::string::npos) {
@@ -416,8 +419,10 @@ static int build_one_source(const std::string& source, int argc, char* argv[], i
             if (impl != "tml" && impl != "cpp") {
                 TML_LOG_ERROR("build", "Unknown stage implementation '"
                                            << impl << "' for stage '" << stage_name
-                                           << "'. Valid values: 'tml' (TML frontend, default)"
-                                           << " or 'cpp' (C++ frontend).");
+                                           << "'. Valid values: 'cpp' (the compiler's own"
+                                           << " implementation, the default) or 'tml' (the TML"
+                                           << " implementation; for the parser, the separate"
+                                           << " frontend executable).");
                 return 1;
             }
             stage_overrides[stage_name] = impl;
@@ -928,8 +933,8 @@ int tml_main(int argc, char* argv[]) {
                 opts.pipeline_output_dir = arg.substr(16);
             } else if (arg.starts_with("--stage=")) {
                 // phase12f hybrid pipeline: --stage=<name>:<impl>
-                // impl="tml"  → use TML frontend (default since phase13d)
-                // impl="cpp"  → force C++ frontend (fallback)
+                // impl="tml"  → use the separate TML frontend executable
+                // impl="cpp"  → the compiler's own parser (the default)
                 std::string spec = arg.substr(8);
                 auto colon = spec.find(':');
                 if (colon == std::string::npos) {
@@ -950,8 +955,10 @@ int tml_main(int argc, char* argv[]) {
                 if (impl != "tml" && impl != "cpp") {
                     TML_LOG_ERROR("run", "Unknown stage implementation '"
                                              << impl << "' for stage '" << stage_name
-                                             << "'. Valid values: 'tml' (TML frontend, default)"
-                                             << " or 'cpp' (C++ frontend).");
+                                             << "'. Valid values: 'cpp' (the compiler's own"
+                                             << " implementation, the default) or 'tml' (the TML"
+                                             << " implementation; for the parser, the separate"
+                                             << " frontend executable).");
                     return 1;
                 }
                 opts.stage_overrides[stage_name] = impl;

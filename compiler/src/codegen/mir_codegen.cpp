@@ -364,16 +364,7 @@ auto MirCodegen::generate(const mir::Module& module) -> std::string {
     // Emit route registration function for @Get/@Post/etc. decorators
     emit_route_registration(module);
 
-    // Module identification metadata
-    emitln();
-    emitln("!llvm.ident = !{!0}");
-    emitln("!0 = !{!\"tml version " + std::string(tml::VERSION) + "\"}");
-
-    // phase1k — range metadata for Str length/capacity loads.
-    // Tells LLVM the values are in [0, 2^63) so the alias analyzer can
-    // prove `ptr + len` never wraps back to `ptr - 8` (the header) —
-    // unlocks store-to-load forwarding across loop iterations.
-    emitln("!1 = !{i64 0, i64 9223372036854775807}");
+    emit_module_metadata();
 
     // phase1k — alias-scope metadata was removed after the
     // incremental-cache crash it caused when the AST codegen path
@@ -387,6 +378,19 @@ auto MirCodegen::generate(const mir::Module& module) -> std::string {
     }
 
     return output_.str();
+}
+
+void MirCodegen::emit_module_metadata() {
+    // Module identification metadata
+    emitln();
+    emitln("!llvm.ident = !{!0}");
+    emitln("!0 = !{!\"tml version " + std::string(tml::VERSION) + "\"}");
+
+    // phase1k — range metadata for Str length/capacity loads.
+    // Tells LLVM the values are in [0, 2^63) so the alias analyzer can
+    // prove `ptr + len` never wraps back to `ptr - 8` (the header) —
+    // unlocks store-to-load forwarding across loop iterations.
+    emitln("!1 = !{i64 0, i64 9223372036854775807}");
 }
 
 auto MirCodegen::generate_cgu(const mir::Module& module,
@@ -612,10 +616,7 @@ auto MirCodegen::generate_cgu(const mir::Module& module,
         }
     }
 
-    // Module identification metadata
-    emitln();
-    emitln("!llvm.ident = !{!0}");
-    emitln("!0 = !{!\"tml version " + std::string(tml::VERSION) + "\"}");
+    emit_module_metadata();
 
     // Loop vectorization metadata
     for (const auto& meta : loop_metadata_) {

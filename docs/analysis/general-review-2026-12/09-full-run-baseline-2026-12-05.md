@@ -335,6 +335,13 @@ not known: the test runner does not use this stage, and there is no
 
 **Confidence.** High.
 
+**State (added with v0.3.95).** Repaired by task `phase0x`: the stage map of
+`build` and `run` starts empty, so the two commands use the compiler's own
+parser, as `tml test` does. The executable is selected only with
+`--stage=parser:tml` and is itself unchanged.
+`compiler/tests/cli/default_parser.sh` builds and runs a program with this
+import form through the default path.
+
 ---
 
 ## G-139 — The runner's own summary cannot be reconciled without the code

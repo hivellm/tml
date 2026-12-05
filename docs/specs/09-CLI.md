@@ -81,6 +81,8 @@ tml build mylib.tml --lib-type=bin       # Executable (default)
 
 # C header generation for FFI
 tml build --emit-header          # Generate .h file from public functions
+                                 # (libraries, rlibs and headers are built by the traditional
+                                 # pipeline, as with --legacy; executables by the query pipeline)
 
 # Other options
 tml build --emit-ir              # Emit LLVM IR (.ll files)
@@ -98,6 +100,14 @@ tml build --lto                  # Enable Link-Time Optimization
 # Backend selection (EXPERIMENTAL)
 tml build --backend=llvm         # Use LLVM backend (default)
 tml build --backend=cranelift    # Use Cranelift backend (experimental, in development)
+
+# Pipeline stage implementation (build, run and test)
+tml build --stage=parser:cpp     # The compiler's own parser: the default, naming it changes nothing
+tml build --stage=parser:tml     # The separate TML frontend executable (main_frontend.exe);
+                                 # if it is not found the build stops and says how to build it
+                                 # Library output, --emit-header and --legacy builds use the pipeline
+                                 # that has only the compiler's own lexer and parser; there
+                                 # --stage=<name>:tml is refused with an error.
 
 # Borrow checker selection
 tml build --polonius             # Use Polonius borrow checker (more permissive than NLL)

@@ -37,8 +37,8 @@ tml run file.tml               # Compile and run
 tml test                       # Run test suite
 tml test --suite=core          # Run specific test suite
 
-# Stage override (TML parser is default since v0.2.15)
-tml build file.tml --stage=parser:cpp   # Use C++ parser fallback
+# Stage override (the compiler's own parser is the default for build, run and test)
+tml build file.tml --stage=parser:tml   # Use the separate TML frontend executable (main_frontend.exe)
 
 # Debug / diagnostics
 tml debug lex file.tml         # Show tokens
@@ -99,8 +99,8 @@ compiler/
 ```
 Source → Lexer → Parser → AST → Type Checker → HIR → THIR → MIR → LLVM IR → Object → Executable
                   ↑                                     ↑
-            TML parser (default)              Single path (T5)
-            C++ parser (--stage=parser:cpp)
+            C++ parser (default)              Single path (T5)
+            TML frontend executable (--stage=parser:tml)
 ```
 
 Key architectural decisions:

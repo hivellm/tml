@@ -30,7 +30,7 @@ re-verified) and INFERRED (a conclusion).
 | [10-full-run-file-list-2026-12-05.md](10-full-run-file-list-2026-12-05.md) | The 374 files that did not pass in that run, one by one, grouped by signature. | list for file 09 |
 | [11-layout-experiment-2026-12-05.md](11-layout-experiment-2026-12-05.md) | Does the duplicated layout logic of file 07 produce a wrong program today? | G-150 to G-154 |
 | [12-layout-experiment-probes-2026-12-05.md](12-layout-experiment-probes-2026-12-05.md) | The probe programs of that experiment, the commands, the hashes and the outputs. | list for file 11 |
-| [13-found-during-the-repairs-2026-12-05.md](13-found-during-the-repairs-2026-12-05.md) | What else did the three repairs of the follow-up branch turn up, and what is the state of each item? | G-160 to G-181 |
+| [13-found-during-the-repairs-2026-12-05.md](13-found-during-the-repairs-2026-12-05.md) | What else did the four repairs of the follow-up branch turn up, and what is the state of each item? | G-160 to G-183 |
 
 The LLM council that weighs these facts is in `llm-council/` (method in
 `llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
@@ -122,6 +122,7 @@ summarised in `llm-council/STATUS.md`.
 - `tml build` and `tml run` use by default a parser the tests never use,
   through an executable of the frozen `compiler-tml` that nothing rebuilds.
   On this machine it fails on an import written without braces (G-138).
+  Since v0.3.95 the two commands use the compiler's own parser.
 - The build script reports success while its last step fails (G-141).
 
 **Layout, tested on 2026-12-05 (files 11 and 12).**
@@ -140,7 +141,7 @@ summarised in `llm-council/STATUS.md`.
   Repaired in v0.3.93 (G-161).
 - `tml build` and `tml run` lose the entry point of a one-line program in
   about one build in five, and never with the compiler's own parser (G-160).
-  Same origin as G-138.
+  Same origin as G-138. Out of the default path since v0.3.95.
 - `alloc` reserves items or bytes depending on the width of its argument.
   Since v0.3.90 a bare number means bytes, and 30 calls in tests reserved a
   quarter of what they then used (G-165).
@@ -165,6 +166,17 @@ summarised in `llm-council/STATUS.md`.
   crash depending on which other files share their test program: one of them
   passes 4 of 4 in the whole folder and 0 of 3 when the two run as a pair.
   Not traced (G-181).
+- From April 2026 to v0.3.94, `tml build` with its default options failed
+  for every program with two or more functions: the build splits such a
+  program into parts, and each part used a metadata entry that only the
+  unsplit form defined. `tml run`, `--no-cache` and one-function programs
+  were not affected, and no test builds through `tml build`. Repaired in
+  v0.3.95 (G-182).
+- `tml build --lib-type=lib` was linked as an executable and `--emit-header`
+  wrote nothing. The shell test of both pointed at a folder the repository
+  no longer has. Repaired in v0.3.95 (G-162).
+- `--stage=<name>:tml` is accepted and ignored for four of the six stage
+  names (G-183).
 
 **Premise.**
 - Three of the five founding pillars (stable IDs, effects and capabilities,

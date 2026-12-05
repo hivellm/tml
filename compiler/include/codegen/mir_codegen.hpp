@@ -274,6 +274,11 @@ private:
     // Emit helpers
     void emit(const std::string& s);
     void emitln(const std::string& s = "");
+
+    /// Emits the module identification metadata (`!llvm.ident`, `!0`) and the range
+    /// metadata `!1` that the string helpers reference. Both the whole-module and the
+    /// per-CGU generators end with it, so every emitted module defines every id it uses.
+    void emit_module_metadata();
     void emit_comment(const std::string& s);
 
     // Instruction emission helpers (implemented in mir/instructions.cpp)

@@ -89,9 +89,10 @@ struct BuildOptions {
     // Hybrid pipeline (phase12f): --stage=<name>:tml overrides for individual
     // pipeline stages. Map key = canonical stage name (lexer/parser/...),
     // value = implementation tag ("tml" or "cpp").
-    // Default: TML frontend for parser (phase13d switchover).
-    // Use --stage=parser:cpp to force C++ frontend.
-    std::map<std::string, std::string> stage_overrides = {{"parser", "tml"}};
+    // Default: empty, so the compiler's own (C++) parser is used, the same one
+    // `tml test` uses. --stage=parser:tml selects the separate TML frontend
+    // executable (main_frontend.exe); --stage=parser:cpp names the default.
+    std::map<std::string, std::string> stage_overrides;
 };
 
 // Run options (for run command)
@@ -116,8 +117,8 @@ struct RunOptions {
     int inspect_port = 9229;  // Inspector port (--inspect-port=PORT)
 
     // Hybrid pipeline (phase12f): same semantics as BuildOptions::stage_overrides.
-    // Default: TML frontend for parser (phase13d switchover).
-    std::map<std::string, std::string> stage_overrides = {{"parser", "tml"}};
+    // Default: empty (the compiler's own parser).
+    std::map<std::string, std::string> stage_overrides;
 };
 
 // Build commands
