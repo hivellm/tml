@@ -1,0 +1,17 @@
+{
+ "requested_model": "cx/gpt-6.1-sol",
+ "answering_model": "gpt-6.1-sol",
+ "stop_reason": "stop",
+ "usage": {
+  "prompt_tokens": 10953,
+  "completion_tokens": 3218,
+  "total_tokens": 14171
+ },
+ "seconds": 101.8,
+ "discarded_reasoning_chars": 0,
+ "answer_chars": 16155,
+ "id": "premise-round1-C",
+ "attempt": 1,
+ "prompt": "docs/analysis/premise-rethink-2026-12/council/round1-request.md",
+ "written_at": "2026-12-06 03:03:11"
+}

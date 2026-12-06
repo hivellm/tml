@@ -1,0 +1,164 @@
+{
+ "request": {
+  "label": "premise-rethink-splits",
+  "state": {
+   "scope": "The owner of the TML programming language asked: does the initial concept of the language make sense, and asked for an analysis by several AI models so that the project goes back to its premise and stops adding features at random. Six voices answered in two rounds: A, C, D, E and F are five model families that see only documents; B is the Claude session that works in the repository and wrote the requests. No measurement of models writing TML against another language exists. The owner decides; these questions ask which reading the evidence and the arguments in this state support better. The fields below are: the first README of the project (the initial concept), the review of the premise, the facts about what exists today, and the six round-2 answers.",
+   "first_readme_2025_12_21": {
+    "file": ".sandbox/premise_first_readme.md",
+    "characters": 9096
+   },
+   "review_of_the_premise": {
+    "file": "docs/analysis/general-review-2026-12/03-premise-then-and-now.md",
+    "characters": 14411
+   },
+   "what_exists_today": {
+    "file": "docs/analysis/premise-rethink-2026-12/01-what-exists-today.md",
+    "characters": 8278
+   },
+   "round2_voice_A": {
+    "file": "docs/analysis/premise-rethink-2026-12/council/round2-A.md",
+    "characters": 5845
+   },
+   "round2_voice_B": {
+    "file": "docs/analysis/premise-rethink-2026-12/council/round2-B.md",
+    "characters": 5547
+   },
+   "round2_voice_C": {
+    "file": "docs/analysis/premise-rethink-2026-12/council/round2-C.md",
+    "characters": 9131
+   },
+   "round2_voice_D": {
+    "file": "docs/analysis/premise-rethink-2026-12/council/round2-D.md",
+    "characters": 9827
+   },
+   "round2_voice_E": {
+    "file": "docs/analysis/premise-rethink-2026-12/council/round2-E.md",
+    "characters": 5724
+   },
+   "round2_voice_F": {
+    "file": "docs/analysis/premise-rethink-2026-12/council/round2-F.md",
+    "characters": 6289
+   }
+  },
+  "questions": {
+   "concept_as_checkable_toolchain": {
+    "type": "noul",
+    "instructions": "Does the initial concept in `first_readme_2025_12_21` make sense today when it is read as: a language whose toolchain gives a model machine-checkable verdicts (contracts, declared effects and capabilities, durable identity of definitions) with fast structured feedback?"
+   },
+   "concept_as_syntax_for_models": {
+    "type": "noul",
+    "instructions": "Does the initial concept in `first_readme_2025_12_21` make sense today when it is read as: models write better code in a language with LL(1) grammar, one meaning per token and a vocabulary of its own? Judge by the record in `review_of_the_premise` and by the voices."
+   },
+   "vehicle": {
+    "type": "choice",
+    "instructions": "The voices split three against three on the vehicle. Which choice do the evidence and the arguments in this state support better as the project's working line?",
+    "criteria": {
+     "own_language_narrowed": "TML stays a language of its own, narrowed to checked contracts, effects and the feedback loop; those are built in the TML compiler once the base is reliable; work continues while matched trials do not show Rust with tools doing as well.",
+     "tools_first_tml_as_challenger": "Tools on an existing language (Rust) become the default line of work; TML gets only repairs of its acceptance set and comparative trials, and resumes as a language only if it wins a matched trial."
+    }
+   },
+   "reading_of_a_loss_today": {
+    "type": "choice",
+    "instructions": "A paired trial of TML against Rust can run now on what exists, before contracts and effects are enforced. Suppose it is completed with validated tasks and TML shows no advantage in verified correct programs. Which reading is better supported?",
+    "criteria": {
+     "loss_is_enough_to_pause_the_language": "That result, confirmed once by an independent repetition, is enough to stop or pause development of TML as a language and move the work to tools on Rust.",
+     "loss_is_a_baseline_only": "That result measures the models' familiarity with Rust and the defects of TML's base, because the features the premise rests on do not exist yet; it gives the size of the gap and cannot by itself decide to stop."
+    }
+   },
+   "vocabulary": {
+    "type": "choice",
+    "instructions": "What should be done about the pure synonym renames (Maybe, Outcome, behavior, lowlevel, duplicate, when) given that no controlled measurement exists and a base with open defects?",
+    "criteria": {
+     "alias_now": "Accept Rust's words next to the current spellings now, in the compiler, without waiting for a test.",
+     "freeze_and_test_first": "Change nothing now; measure the effect of the vocabulary in a bounded trial first and decide by its result.",
+     "restore_now": "Restore Rust's words as the only spelling for the pure synonyms now and migrate the library."
+    }
+   },
+   "stable_ids": {
+    "type": "choice",
+    "instructions": "When should durable identity of definitions (stable IDs) be built? No voice wants handwritten IDs in the source.",
+    "criteria": {
+     "now_as_a_compiler_service": "Build it now as a service of the compiler's server, because fragile edits by name are a known failure of every codebase.",
+     "later_on_evidence": "Build it later, when edits by name are shown to fail in this project and the production path is reliable."
+    }
+   },
+   "rust_words_arm": {
+    "type": "noul",
+    "instructions": "Should the first trial include a third arm in which the model may write TML with Rust's words, translated by a script before compiling? It would measure how much of the gap is vocabulary; it is not the path a user builds through."
+   },
+   "close_the_feature_queue": {
+    "type": "noul",
+    "instructions": "Should all 34 feature tasks of `what_exists_today` (P-07) leave the pending queue, each to return only if it passes an admission rule that names a model task, a reproducible failure, a measurement with a threshold, the production path and a green acceptance set?"
+   },
+   "rule_covers_stabilisation": {
+    "type": "noul",
+    "instructions": "Should the same admission rule apply to the 20 tasks of the stabilisation line, so that performance items such as a new allocator or a SIMD hash map are not admitted by their label alone?"
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "concept_as_checkable_toolchain": {
+    "type": "noul",
+    "noul": 0.61
+   },
+   "concept_as_syntax_for_models": {
+    "type": "noul",
+    "noul": 0.24
+   },
+   "vehicle": {
+    "type": "choice",
+    "choice": "tools_first_tml_as_challenger",
+    "confidence": 0.76,
+    "probabilities": {
+     "own_language_narrowed": 0.12,
+     "tools_first_tml_as_challenger": 0.88
+    }
+   },
+   "reading_of_a_loss_today": {
+    "type": "choice",
+    "choice": "loss_is_a_baseline_only",
+    "confidence": 0.54,
+    "probabilities": {
+     "loss_is_enough_to_pause_the_language": 0.23,
+     "loss_is_a_baseline_only": 0.77
+    }
+   },
+   "vocabulary": {
+    "type": "choice",
+    "choice": "freeze_and_test_first",
+    "confidence": 0.35,
+    "probabilities": {
+     "alias_now": 0.42,
+     "freeze_and_test_first": 0.57,
+     "restore_now": 0.01
+    }
+   },
+   "stable_ids": {
+    "type": "choice",
+    "choice": "later_on_evidence",
+    "confidence": 0.56,
+    "probabilities": {
+     "now_as_a_compiler_service": 0.22,
+     "later_on_evidence": 0.78
+    }
+   },
+   "rust_words_arm": {
+    "type": "noul",
+    "noul": 0.63
+   },
+   "close_the_feature_queue": {
+    "type": "noul",
+    "noul": 0.79
+   },
+   "rule_covers_stabilisation": {
+    "type": "noul",
+    "noul": 0.89
+   }
+  },
+  "usage": {
+   "input_tokens": 20001,
+   "output_tokens": 292
+  }
+ }
+}

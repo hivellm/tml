@@ -1,0 +1,18 @@
+{
+ "requested_model": "kimi/kimi-k2.6",
+ "answering_model": "kimi-k2.6",
+ "stop_reason": "stop",
+ "usage": {
+  "prompt_tokens": 11102,
+  "completion_tokens": 5019,
+  "total_tokens": 16121,
+  "estimated": true
+ },
+ "seconds": 42.1,
+ "discarded_reasoning_chars": 10164,
+ "answer_chars": 9915,
+ "id": "premise-round1-E",
+ "attempt": 1,
+ "prompt": "docs/analysis/premise-rethink-2026-12/council/round1-request.md",
+ "written_at": "2026-12-06 03:02:12"
+}

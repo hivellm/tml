@@ -1,0 +1,17 @@
+{
+ "requested_model": "cx/gpt-5.6-terra",
+ "answering_model": "gpt-5.6-terra",
+ "stop_reason": "stop",
+ "usage": {
+  "prompt_tokens": 19229,
+  "completion_tokens": 1870,
+  "total_tokens": 21099
+ },
+ "seconds": 49.1,
+ "discarded_reasoning_chars": 145,
+ "answer_chars": 6288,
+ "id": "premise-round2-F",
+ "attempt": 1,
+ "prompt": "docs/analysis/premise-rethink-2026-12/council/round2-request.md",
+ "written_at": "2026-12-06 03:06:36"
+}

@@ -1,0 +1,17 @@
+{
+ "requested_model": "cx/gpt-6-astra",
+ "answering_model": "gpt-6-astra",
+ "stop_reason": "stop",
+ "usage": {
+  "prompt_tokens": 19229,
+  "completion_tokens": 1826,
+  "total_tokens": 21055
+ },
+ "seconds": 77.6,
+ "discarded_reasoning_chars": 36,
+ "answer_chars": 9826,
+ "id": "premise-round2-D",
+ "attempt": 1,
+ "prompt": "docs/analysis/premise-rethink-2026-12/council/round2-request.md",
+ "written_at": "2026-12-06 03:07:05"
+}
