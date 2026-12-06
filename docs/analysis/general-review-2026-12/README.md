@@ -33,7 +33,9 @@ re-verified) and INFERRED (a conclusion).
 | [12-layout-experiment-probes-2026-12-05.md](12-layout-experiment-probes-2026-12-05.md) | The probe programs of that experiment, the commands, the hashes and the outputs. | list for file 11 |
 | [13-found-during-the-repairs-2026-12-05.md](13-found-during-the-repairs-2026-12-05.md) | What else did the four repairs of the follow-up branch turn up, and what is the state of each item? | G-160 to G-183 |
 | [14-enum-layout-sites-2026-12-05.md](14-enum-layout-sites-2026-12-05.md) | Before the enum defect of file 11 is repaired: which places decide the size of an enum and where its fields are, what else depends on that size, and can the suite be run in parts as a gate? A reading; nothing was run. | G-190 to G-197 |
-| [15-found-in-the-gate-reference-runs-2026-12-05.md](15-found-in-the-gate-reference-runs-2026-12-05.md) | The suite was run in parts on the unrepaired compiler, to be compared with the same runs after the enum repair. What did those runs turn up that is not about the enum defect? | G-198, G-199 |
+| [15-found-in-the-gate-reference-runs-2026-12-05.md](15-found-in-the-gate-reference-runs-2026-12-05.md) | The suite was run in parts on the unrepaired compiler, to be compared with the same runs after the enum repair. What did those runs turn up that is not about the enum defect? | G-198 to G-200 |
+| [16-found-in-the-gate-repeats-2026-12-05.md](16-found-in-the-gate-repeats-2026-12-05.md) | After the enum repair five files that passed before did not pass, and their folders were repeated. What do those files show that is not about the enum defect? | G-201 to G-203 |
+| [17-found-in-the-imported-layout-probes-2026-12-05.md](17-found-in-the-imported-layout-probes-2026-12-05.md) | The enum repair was checked on enums imported from another file and on a struct declared before its enum. What did those probes turn up that the repair does not cover? | G-204, G-205 |
 
 The LLM council that weighs these facts is in `llm-council/` (method in
 `llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
@@ -201,6 +203,27 @@ summarised in `llm-council/STATUS.md`.
 - Three tests of the test library itself do not compile on v0.3.95: a
   checking function they call is missing from the generated program. They
   passed a few hours earlier on older sources. Cause not traced (G-199).
+
+**Found while repeating the files that stopped passing after the repair (file 16).**
+- The time limit that ends a normal test is a tenth of a second, and the
+  runner reports it as ten seconds. Tests that take about that long pass or
+  fail by chance, more often under load: one test program was ended in 52 of
+  60 runs with four copies running at once (G-201). Not repaired.
+- A test file that runs after a crash in the same test program can be
+  reported as passing although it fails on its own: two files of the
+  MessagePack tests do (G-202). Not repaired.
+- Every MessagePack test frees the same buffer twice: a method hands out a
+  second owner of the writer's buffer (G-203). Not repaired.
+
+**Found while probing the imported enum and the declaration order (file 17).**
+- An enum imported from a module that declares only types cannot be held in
+  a struct: the compiler writes a type with no room for the enum's data and
+  then refuses its own code. Adding a function to the module avoids it
+  (G-204). Not repaired.
+- A program with no import and no generic declaration is built by the MIR
+  pipeline, which refused three probe files with an internal error. Every
+  probe of the enum repair has an import, so that pipeline's enum layout is
+  not measured (G-205). Not repaired.
 
 **Premise.**
 - Three of the five founding pillars (stable IDs, effects and capabilities,

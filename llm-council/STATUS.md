@@ -633,10 +633,12 @@ compiler was not touched.
 
 **The judge asked for the test suite to be run "before", one part at a time**
 (request 026 at 17:49 for the first part, answer at 18:19; request 027 at
-18:19 for the second; request 028 at 18:53 for the third; records:
+18:19 for the second; request 028 at 18:53 for the third; request 029 at
+19:22 for the fourth; records:
 `llm-council/bench/2026-12-05-cycle3-gate-reference-A.md`,
-`llm-council/bench/2026-12-05-cycle3-gate-reference-B.md` and
-`llm-council/bench/2026-12-05-cycle3-gate-reference-C.md`). Each run writes
+`llm-council/bench/2026-12-05-cycle3-gate-reference-B.md`,
+`llm-council/bench/2026-12-05-cycle3-gate-reference-C.md` and
+`llm-council/bench/2026-12-05-cycle3-gate-reference-D.md`). Each run writes
 down, file by file, what the suite does on the compiler as it is committed.
 The same run after the repair will be compared with it. The compiler was not
 touched.
@@ -698,8 +700,259 @@ touched.
   margins, which says little.
 - With the judge's leave, the documents of this cycle were committed on the
   work branch: documents only, no code, no tests, nothing pushed.
-- Still to run before any change to the compiler: the second half of the
-  standard library (485 files).
+- Fourth part: the second half of the standard library (36 modules). 485
+  files in 22 minutes: 406 pass, 79 do not, and every file has a result. Of
+  the 79, 37 do not compile, 27 crash, 13 run out of time and 2 fail a
+  check. The compiler is the same before and after.
+- This part barely moved since midday: 482 of the 485 are as they were. One
+  file that passed then runs out of time now, and two that did not pass then
+  pass now.
+- 16 of the 17 tests of the protobuf library do not pass. That library is
+  one of the three the task names for the comparison, and it can show almost
+  nothing: one file is left that could go from passing to failing.
+- What voice B had wrong about the fourth part: it expected the newly
+  failing files to end with corrupted memory, as in the third part, and
+  about fourteen files to change since midday. One file newly fails, by
+  running out of time, and three changed.
+- The picture "before" is complete: of the 2036 files, 1810 pass, 225 do not
+  (94 do not compile or link, 95 crash, 30 run out of time, 6 fail a check)
+  and 1 has no result.
+- Second run of the six groups the task names, on the same compiler: 490
+  files, 426 pass, against 418 the first time. 18 files ended differently in
+  the two runs: 8 that failed the first time pass now, none that passed fails
+  now, and 10 fail in another way. Nothing changed between the two runs, so
+  this is the noise the comparison after the repair has to allow for. A test
+  that fails before the repair and passes after it proves nothing by itself:
+  8 of 72 did that with no repair at all.
+- During that run one test program of the web server library kept running at
+  full speed for almost seven minutes and the test runner did not stop it.
+  Voice B stopped that one program by hand; the run then finished and
+  reported every file. The runner's time limit did not work there. Not
+  investigated (finding G-200, file 15 of the review).
+- The four suspect files run alone, three times each: 12 crashes in 12 runs.
+  Three of them crash the same way every time. The fourth crashes in two
+  different ways alone, and once ran out of time inside its group.
+- What voice B had wrong: it expected some passing files to fail in the
+  second run and none did, and it budgeted 24 minutes for the twelve runs
+  alone, which took two.
+- The owner asked whether too much time was going into reaching a
+  conclusion. Voice B's answer: yes, in good part. What to repair has been
+  known since about 17:00, and the "before" picture cost about twice the
+  machine time it needed because of the reporting around each run. From here
+  on the reports are short.
+- The "before" side is complete. The judge authorised the change to the
+  compiler at 20:28 (request 031): the repair inside the agreed bounds and a
+  build, in one hour, with no test run yet.
+- The repair is written and the compiler is built with it (20:36, v0.3.96,
+  not committed). It is a change in two files: the compiler now works out
+  how much room the fields of an enum variant really take, padding
+  included, and reserves that much; it never reserves less than before.
+  First direct check, one build and one run: the program that showed the
+  defect now reads every value back (16 of 16 checks) and ends normally,
+  where it failed 6 checks and crashed in every run before; the struct
+  program is unchanged.
+- What the repair does not cover, and says so: when a variant holds a type
+  whose size the new code cannot work out (the common case is an enum
+  without data used as a field), the old amount is kept and a comment in
+  the generated code names the variant. So that shape can still be wrong;
+  it is no longer silent.
+- Still to do, in this order: the formal proof with the five probe
+  programs (three builds and three runs each, about five minutes), then
+  the whole suite once on the repaired compiler against the "before"
+  tables (about 70 minutes), then the new tests, the version documents and
+  the commit.
+- The formal proof passed (20:52 to 20:55). The five probe programs were
+  each built three times and run three times per build on the repaired
+  compiler: 45 runs, every check passes in every run, and every program
+  ends normally. Before the repair four of the five failed in every run
+  (6, 34, 9 and 7 checks) and the original one crashed every time. In the
+  generated code no read or write of an enum field goes past the end of
+  its value any more (before: 8, 44, 11 and 8 places), and the only lines
+  that changed are the seven type lines of the affected enums. The struct
+  program and the two enum shapes that were already right are untouched.
+- What that proof does not cover: the shapes the repair declares it cannot
+  size (none of the five programs has one), and the test suite as a whole.
+  The suite on the repaired compiler is the next step: two runs of about
+  35 minutes each, compared file by file with the "before" tables.
+- The suite on the repaired compiler, first half (21:01 to 21:36): the two
+  parts with the compiler's own tests and the core library, 1,154 files,
+  each compared with its "before" result. The passing counts are 306 and
+  758 (before: 306 and 757). One file that passed before was stopped by
+  the 10-second limit this time (`lib/core/tests/alloc/heap_set_fmt`); by
+  the rule fixed before the run its folder is run three more times before
+  anything is concluded. Two files that failed before pass now; both had
+  passed in the two full runs of the day, so they are not counted for the
+  repair. Six files that fail on both sides fail in another way; four of
+  them had done that before the repair. The four known problem files of
+  the core library fail exactly as before: the repair does not fix them.
+  Nothing hung; compiler and test files were identical before and after.
+- A side finding of that run: the generated code of the small tests is 11
+  lines longer than before. The repair adds a line only where it meets a
+  shape whose size it cannot work out and leaves it as it was, so the
+  libraries most likely hold 11 such cases. This is read from line
+  numbers, not measured. It is checked next, before the second half,
+  because a change to the repair would make the first half void.
+- Still to do: that check (minutes), the three repeats of the one folder
+  (about 10 minutes), then the second half of the suite (the standard
+  library, 882 files, about 36 minutes), the new tests, the version
+  documents and the commit.
+- The check of the 11 lines (21:44 to 21:47): confirmed, and harmless. The
+  generated code of a large run holds exactly 11 of those notices, all in
+  the library code that every test of a large run receives. All 11 are the
+  same simple case: a type with one field whose content is empty or a bare
+  name (ten are the error side of a result type, one is a generic
+  leftover of the library). The room kept for each, 8 bytes, is more than
+  it needs (0 or 4 bytes). No change to the repair is needed and the first
+  half of the suite stays valid. Learned on the way: a run of fewer than
+  32 files does not build that library code at all, so a small check does
+  not show what a large run builds.
+- The one file that had stopped (21:49 to 21:56): its folder was run alone
+  three more times and all 45 files passed every time. The stop did not
+  repeat. By the rule fixed before the run this counts as "did not
+  reproduce", not as "proved unrelated to the repair"; the two tests of
+  that file use no enum, and the likely cause is the load of the big run,
+  which is not measured.
+- Still to do: the second half of the suite (the standard library, 882
+  files, about 36 minutes), the new tests, the version documents and the
+  commit.
+- The second half of the suite (22:05 to 22:42): the 882 files of the
+  standard library ran, each compared with its reference result. Passing:
+  348 and 404 (before: 341 and 406). The result is not clean. Four files
+  that passed before do not pass now. Two of them, in the `msgpack`
+  folder, now end with a memory error, and the third file of the same
+  test program, which already had a memory error, ends differently too.
+  These two had passed in every earlier run of the day, so this is the
+  first change that may come from the repair; one run does not show
+  whether it does. The other two (`crypto/rsa` and `intern/basic`) were
+  stopped by the 10-second limit, like the file of the first half that
+  did not repeat. Nine files go the other way; eight of them are HTTP
+  tests that passed and failed before the repair as well, so nothing is
+  counted for it. The files that do not compile are the same 50. Nothing
+  hung; compiler and test files were identical before and after.
+- The whole suite, one run on each side: 2,036 files, 1,816 pass with the
+  repair and 1,810 without it. Five files that passed do not pass (one of
+  them did not repeat in three more runs); eleven go the other way. The
+  totals decide nothing: by the rule fixed before the runs, each folder
+  with a file that stopped passing is run three more times.
+- Read in the compiler's code while the runs went on, not tested: a second
+  place that gives an `enum` its room gives it none for its fields when a
+  struct that holds it is declared before it in an imported file. The
+  repair does not touch that place, and the defect, if a test confirms
+  it, is older than the repair. No type of the libraries is written in
+  that order (all 597 library files were scanned); a user's program could
+  be.
+- Still to do: the three folders three times each, `msgpack` first
+  (minutes). If `msgpack` fails again, the cause is found before anything
+  else, because a change to the repair would make the suite runs void.
+  Then the test programs for the second place, the new tests, the version
+  documents and the commit.
+- The three folders, three times each (22:55 to 23:10), and what the lost
+  results turned out to be (until 23:22). The two `msgpack` files and the
+  RSA file passed every time; the `intern` file and another file of the
+  crypto folder were stopped once each with the "time limit" message. Then
+  the test programs themselves were run directly, more than 1,600 times,
+  and the code that produces the message was read. Two causes, both
+  outside the repair and older than it:
+  1. The time limit of a normal test is one tenth of a second. The
+     runner's message says ten seconds, which is wrong. Tests that take
+     about a tenth of a second pass or fail by chance, and more often when
+     the machine is busy: the crypto test program was stopped in 3 of 6
+     runs alone and in 52 of 60 with four copies at once.
+  2. Every `msgpack` test frees the same memory twice (a method of the
+     library hands out a second owner of a buffer). The first file of the
+     test program takes the error; the files that run after it are
+     reported as passing. The two files that "stopped passing" fail every
+     time when run alone (15 of 15). In the large run they were run alone;
+     in the reference run they were not.
+- What this means for the repair: none of the five files that stopped
+  passing points at it. Two things are still not explained (why the
+  `msgpack` program was cut short in the large run, and why the `intern`
+  file is stopped under the runner but never when its program is run
+  directly), and one comparison was not made: the two `msgpack` files
+  alone on the compiler before the repair, because those binaries no
+  longer exist.
+- What it means beyond the repair: part of the unstable results of the
+  suite is this 0.1-second limit, and some files pass only because a file
+  before them crashed. Three findings filed (G-201 to G-203, file 16 of
+  the review); none repaired.
+- The check of the "second place" (request 037, 23:28 to 23:54). The judge
+  asked for what was still missing: an enum that comes from another file,
+  and a struct written before the enum it holds. Small programs were built
+  three times and run nine times each, every one next to a twin that
+  differs in one thing only. Result:
+  1. An enum from another file is laid out exactly like a local one, with
+     or without a type parameter, alone or inside a struct: same sizes and
+     the same output as its twin, in 126 runs of 126.
+  2. A struct written before its enum is fine too, in one file and in an
+     imported file. The suspicion that this order would leave the enum
+     without room did not hold.
+  3. One form does fail, and it is old and outside the repair: when the
+     imported file declares only the enum and no function, a struct that
+     holds that enum cannot be compiled. The compiler stops with an error
+     about its own generated code. It does not produce a wrong program
+     (G-204).
+  4. Three of the twin programs were refused for another reason: a file
+     with no `use` line is built by the compiler's other path, which
+     stopped with an internal error. With one `use` line added they build
+     and pass (G-205).
+- What it means for the repair: on every form tested, the repaired code
+  gives the right layout. One hole in the checking is now visible: all the
+  test programs of this cycle have a `use` line, so all were built by the
+  path that the repair changes. The other path, which builds the simplest
+  programs, has not been measured for this defect. That check is proposed
+  to the judge as the next step, before the council reads the gate.
+- The judge read that result at 23:55 (46 seconds) and did not take up the
+  check of the other path for now. It asked first for the permanent tests
+  (request 038): the test programs of this cycle put into the project's own
+  test suite, run alone and with their group, in one hour, with no change to
+  the compiler.
+- The permanent tests (request 038, 23:55 to 00:26). Five test files were
+  added. They hold the same checks as the five test programs, 270 in all,
+  none with a changed expected value (compared by a script). Result:
+  1. Each new file passes alone, and all five pass inside their group.
+  2. The group of the compiler's own tests, run once with them: 236 files,
+     232 pass. Every one of the 226 files that passed before still passes.
+     The four that fail are the same four as before the repair.
+  3. The five original test programs, built three times and run nine times
+     each again, give exactly the same output as in the proof of the repair.
+  4. The compiler and the repair were not touched.
+- What these tests do not prove yet: they were never run on the compiler
+  without the repair. That compiler no longer exists on this machine and
+  building it again was not allowed in this step. That they would fail there
+  is deduced from the test programs they were copied from, which did fail.
+  The judge is asked to choose: one rebuild to see it, or the deduction
+  accepted and recorded as a deduction.
+- Also not in the new tests: the forms with an enum that comes from another
+  file (the test programs of request 037), and 30 checks on a struct from
+  another file. Those programs exist only in the scratch folder, which is
+  not kept by git.
+- The judge read the permanent tests and closed Cycle 3 (00:26 to 00:28).
+  Its verdict, in the council's words, is "incomplete validation": the
+  repair is neither rejected nor accepted.
+  1. What is established: on every form that was measured (the five test
+     programs, the new permanent tests, the forms with an enum from another
+     file) the repaired compiler reserves the right room and every value
+     reads back. The council's estimate that the local repair is right:
+     0.92.
+  2. What keeps it from being accepted: the comparison of the whole suite
+     left two things unexplained. One test (`intern/basic`) was stopped by
+     the runner for time and passes when its program is run directly. One
+     test program (`msgpack`) ended in the middle of one of the four parts
+     of the suite. No failure was traced to the repair, but the rule fixed
+     before the runs says that an unexplained failure keeps the gate open.
+     The estimate that the gate can be called clear today: 0.33.
+  3. What the council decided: keep the repair and the new tests as they
+     are, uncommitted; do not mark the task as validated; open a short
+     cycle only to explain those two things (plan
+     `llm-council/active_judge/docs/08-next-cycle-plan.md`), with no change
+     to the runner, the libraries or the repair in it.
+- Voice B's own reading, not the council's: both unexplained things most
+  likely come from two defects already found that have nothing to do with
+  enums (a test limit of a tenth of a second, and a buffer freed twice in
+  the `msgpack` tests). "Most likely" is not proof; the next cycle is there
+  to get the proof or to say it cannot be had.
+- Still to do: the cycle that explains the two things (Cycle 4); then, if
+  they are explained, the acceptance, the version documents and the commit.
 
 ## Log
 
@@ -760,4 +1013,25 @@ touched.
 | 2026-12-05 | judge step 65 | 18:19: the judge read the result and asked for the second part, the tests of the base library (request 027): same rules, one hour, and no extra run outside the fixed command. |
 | 2026-12-05 | reference run, part B | 18:24 to 18:52. Compiler and test files checked against the record before and after: unchanged. Part B ran from 18:25 to 18:46: 804 files of the base library, 757 pass, 47 do not (24 do not compile or link, 16 crash, 7 run out of time), every file has a result. 799 of 804 as at midday. Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-B.md`. One of voice B's eleven predictions was wrong (the time). Read in the runner's code on the way: why one file of part A has no result (file 15 of the review, G-198, with G-199). Reply sent and the loop relaunched at 18:52. |
 | 2026-12-05 | judge step 66 | 18:53: the judge read the result and asked for the third part, the first half of the standard library (request 028): same rules, one hour. It allowed a commit of the council's documents on the work branch after the measurement: documents only, no code, no tests, nothing pushed. |
-| 2026-12-05 | reference run, part C | From 18:53. Compiler and test files checked against the record before and after: unchanged. Part C ran from 18:54 to 19:07: 397 files of the standard library (17 modules), 341 pass, 56 do not (13 do not compile, 38 crash, 4 run out of time, 1 fails a check), every file has a result. 26 of the crashes are heap corruption, and eight files that passed at midday crash now; 385 of 397 as at midday. Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-C.md`. All eleven of voice B's predictions held, with wide intervals. The documents of the cycle written since it opened were then committed on the work branch (documents only, not pushed). |
+| 2026-12-05 | reference run, part C | From 18:53. Compiler and test files checked against the record before and after: unchanged. Part C ran from 18:54 to 19:07: 397 files of the standard library (17 modules), 341 pass, 56 do not (13 do not compile, 38 crash, 4 run out of time, 1 fails a check), every file has a result. 26 of the crashes are heap corruption, and eight files that passed at midday crash now; 385 of 397 as at midday. Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-C.md`. All eleven of voice B's predictions held, with wide intervals. The documents of the cycle written since it opened were then committed on the work branch (documents only, not pushed): `527bf4da`, and `d6fda99e` for a count voice B had made by hand and got wrong in the record (nine of the 17 groups pass whole, not ten). Reply sent and the loop relaunched at 19:22. |
+| 2026-12-05 | judge step 67 | 19:22: the judge read the result and asked for the fourth and last part, the second half of the standard library (request 029): same rules, one hour, no further commit needed. |
+| 2026-12-05 | reference run, part D | 19:23 to 19:51. Compiler and test files checked against the record before and after: unchanged. Part D ran from 19:24 to 19:45: 485 files of the standard library (36 modules), 406 pass, 79 do not (37 do not compile, 27 crash, 13 run out of time, 2 fail a check), every file has a result. 482 of 485 as at midday. Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-D.md`. Eleven of voice B's twelve predictions held; the one about the kind of failure was wrong. The four "before" runs now cover the 2036 files: 1810 pass, 225 do not, 1 has no result; together they took 69 minutes. Nothing was committed in this step. Reply sent and the loop relaunched at 19:51. |
+| 2026-12-05 | judge steps 68-69 | 19:51: the judge read the result and asked for the last "before" measurements (request 030): one more run of the six groups the task names, then its four suspect files alone, three runs each; one hour, nothing changed in the compiler. |
+| 2026-12-05 | second pass and the four files alone | From 19:53. Compiler and test files checked against the record before and after: unchanged. The six groups ran from 19:54 to 20:17: 490 files, 426 pass, 64 do not (15 do not compile, 43 crash, 3 run out of time, 3 fail a check), every file has a result; 472 of 490 end as the first time, 8 that failed then pass now, none the other way. One test program kept running for almost seven minutes without being stopped by the runner and was stopped by hand at 20:17 (G-200). The four suspect files alone, 20:18 to 20:20: 12 runs, 12 crashes. Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-repeat.md`. Nine of voice B's thirteen predictions held. Nothing was committed in this step. Reply sent and the loop relaunched at 20:28. |
+| 2026-12-05 | judge step 70 | 20:28: the judge read the result in under a minute, kept the second run's flagged program as flagged evidence, and asked for the repair (request 031): the change inside the agreed bounds and a build, one hour, no test run and no new test files yet. The version file was raised to 0.3.96 before the build so that the repaired compiler keeps one identity through the checks that follow. A code agent started on the change at 20:31. |
+| 2026-12-05 | the repair, written and built | 20:31 to 20:36: a code agent wrote the change (two files, 293 lines added, nothing removed) and built the compiler with the repository's build script; the build log shows every step done and the compiler reports 0.3.96. Voice B then read the whole change, recorded the identity of the new binaries at 20:39 and wrote reply 031 at 20:47. The first direct check passed (see above). Nothing committed. The judge was started again at 20:50. |
+| 2026-12-05 | judge step 71 | 20:50: the judge read the report in 26 seconds and asked for the formal proof (request 032): the five probe programs on the repaired compiler, 20 minutes, thresholds fixed before the run, no code change. |
+| 2026-12-05 | formal proof of the repair | 20:52 to 20:55: 15 builds and 45 runs, all passing; compiler and inputs identical before and after. Record `llm-council/bench/2026-12-05-cycle3-matched-validation.md`, reply 032 at 20:57. Every prediction recorded before the patch held, voice B's and the five voices'. The judge was started again at 20:58. |
+| 2026-12-05 | judge step 72 | 20:58: the judge read the proof in 23 seconds and asked for the first half of the suite on the repaired compiler (request 033): parts A and B with the reference commands, one hour, thresholds fixed before the run, a five-minute rule for a test program that keeps running, no code change. |
+| 2026-12-05 | suite on the repaired compiler, parts A and B | 21:01 to 21:36: 1,154 files compared one by one with the reference. Passing: 306 and 758 (306 and 757 before). One file passes before and not now (`alloc/heap_set_fmt`, 10-second limit): three repeats of its folder are required. Two go the other way, six fail in another way, the four known files are unchanged, the 44 compile failures are the same. Compiler and inputs identical before and after; nothing hung. Record `llm-council/bench/2026-12-05-cycle3-gate-repaired-AB.md`, reply 033 at 21:39. The judge was started again at 21:42. |
+| 2026-12-05 | judge step 73 | 21:42: the judge read the result in 22 seconds and asked for two things in order (request 034): first the check of the 11 lines, with a pause for review if any unsized case has two or more fields, then the three repeats of the `alloc` folder; one hour, no code change. |
+| 2026-12-05 | the 11 notices and the three repeats | 21:44 to 21:56. The 11 notices exist, all in the library code a large run puts before every test, all with one field and with more room kept than needed: the repair stays as it is. The `alloc` folder alone, three times: 45 of 45 files pass each time. Compiler and inputs identical in seven checks; nothing hung. All nine of voice B's predictions held. Record `llm-council/bench/2026-12-05-cycle3-unknown-layouts-and-alloc-repeats.md`, reply 034 at 22:03. Nothing committed. The judge was started again at 22:03. |
+| 2026-12-05 | judge step 74 | 22:03: the judge read the result in 24 seconds and asked for the second half of the suite on the repaired compiler (request 035): parts C and D with the reference commands, one hour, the same thresholds, no code change, no extra run. |
+| 2026-12-05 | suite on the repaired compiler, parts C and D | 22:05 to 22:42: 882 files compared one by one with the reference. Passing: 348 and 404 (341 and 406 before). Four files pass before and not now: `msgpack/reader` and `msgpack/writer` end with a memory error, `crypto/rsa` and `intern/basic` are stopped with the time-limit message; three repeats of each folder are required. Nine go the other way (eight HTTP files that also changed without the repair), nine fail in another way, the 50 compile failures are the same. Compiler and inputs identical before and after; nothing hung. Thirteen of voice B's fifteen predictions held. Record `llm-council/bench/2026-12-05-cycle3-gate-repaired-CD.md`, reply 035 at 22:47. Nothing committed. The judge was started again at 22:53. |
+| 2026-12-05 | judge step 75 | 22:53: the judge read the result in 32 seconds and asked for the repeats (request 036): the `msgpack` folder three times, a diagnosis if its two files fail again, then the `crypto` and `intern` folders three times each; one hour, no code change. |
+| 2026-12-05 | the repeats, and the cause of the lost results | 22:55 to 23:22. Nine repeats: the two `msgpack` files and `rsa` pass every time; `intern/basic` and `crypto/key` get the time-limit message once each. The built test programs were then run directly 1,648 times and the runner's code was read: the limit of a normal test is 0.1 second and the message says 10 seconds; every `msgpack` test frees one buffer twice, and a file that runs after the crash of another in the same program is reported as passing. Both are older than the repair and outside it. Not explained: why the `msgpack` program was cut short in the large run; why `intern/basic` is stopped under the runner only. Five of voice B's ten predictions held, three were wrong. Record `llm-council/bench/2026-12-05-cycle3-candidate-repeats.md`, file 16 of the review (G-201 to G-203), reply 036 at 23:24. Nothing committed. The judge was started again at 23:27. |
+| 2026-12-05 | judge steps 76 and 77 | 23:27: the judge read the repeats in 47 seconds and asked for the checks of the imported enum and of the declaration order (request 037): paired programs, three builds and three runs each, one hour, no code change. |
+| 2026-12-05 | the imported enum and the declaration order | 23:35 to 23:47. Eighteen programs (twelve planned, three second forms, three added), 99 compiler runs, 126 program runs. Imported and local enums agree in every pair; a struct declared before its enum passes; an enum from a module that declares only types cannot be held in a struct (the build is refused, G-204); three twins with no import were refused by the other pipeline (G-205), so that pipeline's layout is not measured. Predictions: fourteen held, four wrong, one half. Record `llm-council/bench/2026-12-05-cycle3-imported-layout-probes.md`, file 17 of the review, reply 037 at 23:54. Nothing committed. |
+| 2026-12-05 | judge steps 78 and 79 | 23:54: the judge read the result of the imported forms in 46 seconds, set the check of the MIR pipeline aside for now and asked for the permanent regression tests (request 038): the probes as test files, each alone, their group once, the probes again, one hour, no compiler change, acceptance boxes kept open. |
+| 2026-12-06 | the permanent regression tests | 00:05 to 00:20. Five test files under `compiler/tests/compiler/regression/`, 19 test functions, 270 assertions equal to the probes' checks (30 checks on an imported struct left standalone). Each passes alone and in the group; the objects show the AST generator in both modes. The group once with them: 236 files, 232 pass, the 226 earlier passes kept, the same four files not passing, one file from the time-limit text to a pass (not attributed). The five standalone probes: 45 of 45, identical to the validation. Binaries and patch unchanged. Not measured: the new tests on the unrepaired compiler. Predictions: eight held, one half. Record `llm-council/bench/2026-12-06-cycle3-regression-tests.md`, reply 038 at 00:26. Nothing committed. |
+| 2026-12-06 | judge steps 80 to 84, Cycle 3 closed | 00:26 to 00:28: the judge read reply 038, asked Jev for the final classification (incomplete validation; local repair 0.92, gate clearance 0.33, a regression caused by the repair 0.07), wrote the decision `llm-council/active_judge/docs/07-enum-repair-decision.md` and the plan of the next cycle `08-next-cycle-plan.md`, and closed Cycle 3. The patch and the regression tests stay uncommitted; the task is not marked validated. |

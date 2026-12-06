@@ -1,0 +1,76 @@
+{
+ "request": {
+  "label": "cycle3-final-classification",
+  "state": {
+   "contract": {
+    "file": "llm-council/active_judge/docs/06-next-cycle-plan.md"
+   },
+   "matched_validation": {
+    "file": "llm-council/active_judge/queue/032-reply.md"
+   },
+   "gate_followup": {
+    "file": "llm-council/active_judge/queue/036-reply.md"
+   },
+   "imported_paths": {
+    "file": "llm-council/active_judge/queue/037-reply.md"
+   },
+   "regressions": {
+    "file": "llm-council/active_judge/queue/038-reply.md"
+   },
+   "locked_rule": "Recommendation adopted before runs: any failure among three repeats of a reference-pass/repaired-fail candidate keeps gate open until explained. E preferred two failures; minority preserved. intern/basic failed a repeat and runner-only termination remains unexplained. No patch-attributable regression established. Completion contract permits incomplete validation with exact blockers. Scope is bounded AST repair, not general enum correctness."
+  },
+  "questions": {
+   "classification": {
+    "type": "choice",
+    "instructions": "Choose strongest supported final cycle classification under locked contract. Local correctness evidence and broader gate acceptance are distinct. Do not treat absence of traced regression as proof of non-regression.",
+    "criteria": {
+     "verified_acceptance": "Accept repair and clear broader gate now.",
+     "incomplete_validation": "Close cycle as incomplete overall validation; record verified repair on measured AST probe paths, retain local patch/regressions, leave broader gate and task acceptance open.",
+     "rejected_repair": "Reject patch because evidence establishes repair-caused mismatch or supported-control regression."
+    }
+   },
+   "local_repair": {
+    "type": "noul",
+    "instructions": "Evidence supports allocation/access/copy agreement and preserved supported controls on measured AST probe paths only."
+   },
+   "gate_clearance": {
+    "type": "noul",
+    "instructions": "Evidence satisfies locked broader non-regression gate despite unexplained intern/basic runner termination."
+   },
+   "causal_rejection": {
+    "type": "noul",
+    "instructions": "Evidence establishes that enum patch caused a new regression requiring rejection."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "classification": {
+    "type": "choice",
+    "choice": "incomplete_validation",
+    "confidence": 1.0,
+    "probabilities": {
+     "verified_acceptance": 0.0,
+     "incomplete_validation": 1.0,
+     "rejected_repair": 0.0
+    }
+   },
+   "local_repair": {
+    "type": "noul",
+    "noul": 0.92
+   },
+   "gate_clearance": {
+    "type": "noul",
+    "noul": 0.33
+   },
+   "causal_rejection": {
+    "type": "noul",
+    "noul": 0.07
+   }
+  },
+  "usage": {
+   "input_tokens": 9222,
+   "output_tokens": 109
+  }
+ }
+}

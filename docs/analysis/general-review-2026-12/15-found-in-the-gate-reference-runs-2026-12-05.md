@@ -128,3 +128,40 @@ with a run of the same sources, and never with an older run.
 
 **Confidence.** High for the three failures and for the one that was built
 alone. The cause is unknown.
+
+## G-200 — A test program that keeps running is not ended by the runner
+
+Seen once, in the second pass of six groups before the enum repair (request
+030 of the judge; record
+`llm-council/bench/2026-12-05-cycle3-gate-reference-repeat.md`, section 4).
+
+- MEASURED. The command ran 490 test files in 23 programs on v0.3.95. The
+  last program was built at 20:11:00 and the test programs were then run. In
+  three earlier runs of the same day the report follows the last build line
+  by 3.7 to 11.2 seconds. This time the log has no line for 6 min 53 s.
+- MEASURED. At 20:17 one test program was still running: `std_http_5.exe`,
+  started at 20:11:01, with 388 s of processor time in 390 s of wall clock,
+  which is one processor in full use. The runner was waiting for it.
+- MEASURED. The runner has a limit of 10 seconds for a test and reports
+  `TIMEOUT: test exceeded 10000ms limit — killed` when it applies it; three
+  files of the same run end that way. The limit did not end this program.
+- MEASURED. The process was ended by hand at 20:17:53 and the runner wrote
+  its report at 20:17:54. The report has an outcome for each of the 25 files
+  of the program and none with the exit code of a process ended from
+  outside: three do not compile, three are crashes the test program reports
+  itself (one heap corruption, two access violations) and 19 pass, the count
+  the runner's result cache gives.
+- INFERRED. Every test of the program had reported before the program
+  stopped making progress, so it was spinning after a reported crash or
+  while ending. The log does not say which.
+
+**Impact.** A run of the suite can wait without end for one test program,
+with no line in the log. A run under a bound is then cut with no report at
+all, and every file of it has no outcome. An automatic run would hang.
+
+**Not done.** The cause was not looked for: neither which test left the
+program running, nor why the limit did not apply. Not reproduced: seen
+once. In reference part C, an hour earlier, the same program ended by
+itself.
+
+**Confidence.** High for what was seen. The mechanism is unknown.

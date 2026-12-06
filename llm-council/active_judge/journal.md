@@ -1825,3 +1825,350 @@ Result: paused: waiting for llm-council/active_judge/queue/027-reply.md
 
 Result: paused: waiting for llm-council/active_judge/queue/028-reply.md
 
+### 2026-12-05 19:21:56: reply received for request 028
+
+## 2026-12-05 19:21:56: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 19:22:19: step 67: ask_claude: Reference D completes remaining suite baseline before sole pre-repair compiler replacement.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run only reference batch D under existing Cycle 3 gate protocol. Recommendation: preserve current compiler; no compiler edits, builds, new tests, or unrelated runs. Sources: requests 026–028, llm-council/bench/2026-12-05-cycle3-gate-reference-A.md and -C.md, .sandbox/gate_filters.txt, task phase0y item 1.8.\n\nBefore execution, record B's predictions separately from outcomes. Existing voices' repair predictions in outputs 023 remain locked; do not invent their predictions for D. Measurement: execute exact D filter command from existing partition with --no-cache --no-fail-fast --no-color, same Windows machine, binaries, inputs and grouping as reference A–C. Planned membership from reply 028: 485 files, 36 modules, 44 programs. This run establishes D's pre-repair baseline for later same-input repaired comparison; older full-run comparisons are context only, not matched evidence.\n\nRecord before/after HEAD, compiler version, full six binary hashes, compiler/lib/tools differences from 55f1bd2c, uncommitted changes, input manifest hashes and exclusive compiler use. Capture command, raw output, result cache, wall time, exit status, planned/observed programs and per-file statuses/signatures. Scratch only in .sandbox/. Never read .env or use frozen compiler-tml/.\n\nLocked thresholds: exact input and binary identity required for matched baseline. Reconcile every planned file using existing evidence rule; no failure entry alone does not establish pass. Missing outcomes remain missing; unmatched cache counts leave affected unidentified files unresolved. Runner exit success never overrides missing results. No failure-count threshold certifies enum repair or attributes crashes to it. Later reference-pass/repaired-fail transitions require three matched group reruns; any repeated failure leaves gate open, with E's two-of-three dissent retained.\n\nHard wall-clock cap: one hour including reporting; stop bounded run in time to report partial evidence if needed. Do not start item 1.8 repeats or patch in this request. Return durable record, raw artifact paths, predictions scored, deviations and remaining gates. No additional commit needed."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/029-reply.md
+
+### 2026-12-05 19:51:12: reply received for request 029
+
+## 2026-12-05 19:51:12: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 19:51:28: step 68: read: Exact item 1.8 repeat requirement needed before final pre-repair measurement.
+
+```json
+{
+ "files": [
+  ".rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md",
+  "llm-council/active_judge/outputs/023-enum-repair-boundary-predictions-request.md",
+  "llm-council/active_judge/queue/022-reply.md"
+ ]
+}
+```
+
+Result: ## .rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md
+
+## 1. Implementation
+- [x] 1.1 Commit baseline: the three repairs in the tree (phase0w, phase0p, phase0o) are committed first, so the pre-repair compiler is a commit; record its identity and re-run the Cycle 2 probes on it (three builds, three runs each) as the baseline
+  - Done 2026-12-05, 16:15 to 16:17. The three repairs and phase0x are committed (v0.3.93, v0.3.94, v0.3.95); the baseline compiler is v0.3.95, sources of `55f1bd2c`, nothing uncommitted under `compiler/`, same binary hashes before and after. Record: `llm-council/bench/2026-12-05-cycle3-baseline.md`. Struct controls: 90 of 90 predicates, exit code 0, 9 of 9 runs. Enum case: predicates 3, 6, 9, 10, 14 and 15 fail and the program ends with a segmentation fault, 9 of 9 runs. The IR of each probe differs from the IR of Cycle 2 only in the two lines that carry the version string
+- [x] 1.2 Open council Cycle 3 per 06-next-cycle-plan.md: dossier pointer in fixed-index.md, current-cycle section of 00-compiled.md, launch with --new-cycle; answer the judge's requests
+  - Opened 2026-12-05 at 16:26. `fixed-index.md` has the baseline pointer and a Cycle 3 section; `00-compiled.md` is rewritten (current cycle, facts 5, 12, 13 and 14 brought up to date, facts 20 to 25 added). That version had 17,215 characters and the judge receives only the first 12,000, so its first delivery was cut inside "Decided; do not reopen"; the judge asked for a shorter o
+
+### 2026-12-05 19:51:59: step 69: ask_claude: Exact gate contract recovered; remaining reference repeats must precede sole compiler replacement.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run remaining pre-repair reference measurements for phase0y item 1.8. No compiler edits, compiler build, or new regression files yet.\n\nProtocol: use unchanged v0.3.95 binaries and same machine, source inputs, flags, group membership and runner configuration as reference A–D. First record commit, full binary hashes, compiler/lib/tools differences against 55f1bd2c, input hashes and exact commands. Record B's predictions before execution; independent council predictions remain outputs 023, not revised after results.\n\nRun one additional pass of six whole groups covering compiler enum/when tests, core option/result tests, std/db, std/http and std/protobuf, as proposed in reply 029. Resolve exact group paths through runner listing before execution; retain full groups rather than substring-selected individual cases. Reconcile planned membership with reference A–D and observed programs. Then run option_zip, option_zip_with2, option_inspect and outcome_transpose2 individually using --no-suite and exact file filters, three runs each, if remaining time permits.\n\nBaseline: corresponding per-file results and program membership in 2026-12-05-cycle3-gate-reference-A.md through -D.md. Isolated runs are separate baseline configurations, not equivalent to grouped runs. Metrics: per-file pass, assertion failure, compile/link failure, crash with code, timeout, missing outcome; elapsed wall-clock time; identity and membership stability. Preserve raw logs and per-file tables. Do not infer pass from runner exit code or absence of failure entry.\n\nThresholds fixed before run: any identity/input or unintended group-membership mismatch makes affected comparison invalid; any missing outcome remains unresolved, never pass. Any difference from prior reference marks observed baseline instability, not repair effect. Report every difference without attributing it to enum layout. Later matched repair gate retains locked rule: reference-pass/repaired-fail requires three additional whole-group runs; any failure leaves gate open until explained. Preserve E's alternative threshold as dissent, not gate policy.\n\nHard wall-clock cap: one hour for this request. Stop or split at bounded process boundaries before cap; list unfinished measurements explicitly. Do not start isolated runs if their configured timeout budget exceeds remaining time. Single compiler user only. Scratch artifacts only in .sandbox/. No .env access, temporary directories, worktrees, repository copies, destructive git actions, pushes, or compiler-tml builds. Save durable measurement record and concise reply with exact remaining work. References: phase0y/tasks.md items 1.5–1.8; queue/022-reply.md and 029-reply.md; reference A–D records."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/030-reply.md
+
+### 2026-12-05 20:28:22: reply received for request 030
+
+## 2026-12-05 20:28:22: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 20:28:47: step 70: ask_claude: Reference complete; approved local repair now needs code and rebuilt compiler.
+
+```json
+{
+ "type": "code",
+ "request": "Implement bounded phase0y patch now, then build. Maximum one hour wall-clock; stop and report partial work if bound reached. No further pre-repair measurements.\n\n1. Follow repository rules and task phase0y. Use approved boundary from outputs/024-jev-enum-repair-boundary.json and outputs/023-enum-repair-boundary-predictions-{A,C,D,E,F}.md: recursive size/alignment helper called from A1 and A2; reserve max(old reservation, correctly padded reservation). Make unsupported layouts explicit; do not silently claim correctness from guessed layout. Verify exact approved details against these records and queue/022-reply.md. Avoid unrelated producer, MIR, access, ownership or runner changes. Record any scope blocker rather than broadening repair.\n2. Preserve existing probe inputs and suite membership. Do not add regression files yet: matched gate must precede group composition changes. Scratch only in .sandbox/. No repository copies, worktrees, destructive git operations, .env access, or compiler-tml work.\n3. Build only through scripts\\build.bat. Record command, actual build outcomes, compiler version, commit, changed compiler files, binary SHA-256 identities and diff summary. Known build-script success-reporting defect means exit status alone is insufficient. No push or release.\n4. This request authorizes patch/build, not full suite. Existing predictions remain locked in outputs 023 and voice-b-predictions parts 5–7. Subsequent matched validation uses original and added baseline inputs on same machine: three builds and three runs per case, --stage=parser:cpp --no-cache, stderr, normalize only tracker warning lines. Acceptance requires every tested access inside allocation/copy extent, all expected field and sentinel predicates passing, unchanged supported controls, and original reproducer exiting without crash on every run. Persistent crash means incomplete runnable repair, even if reservation improves.\n5. Reference gate remains A–D plus recorded repeats. Reply 030's manually terminated std_http_5 is flagged evidence, not clean process completion. Missing outcome never counts as pass. Keep locked regression rule; do not attribute fail-to-pass changes to repair without repeats. Full matched gate and regression insertion follow separate bounded requests.\n\nReturn short report: patch files and mechanism, unsupported cases, build evidence and identities, deviations/blockers, next runnable validation commands. Keep raw artifacts durable; avoid duplicating reference tables."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/031-reply.md
+
+### 2026-12-05 20:50:31: reply received for request 031
+
+## 2026-12-05 20:50:31: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 20:50:57: step 71: ask_claude: Patch smoke passes; locked matched validation must test allocation, access and copies before suite gate.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run matched post-repair probe validation only, bounded at 20 minutes as proposed in reply 031. No source changes, new tests, rebuild, commit or gate runs in this request. Follow repository constraints; scratch only .sandbox/; never read .env or touch frozen compiler-tml/.\n\nProtocol: same machine and unchanged inputs as llm-council/bench/2026-12-05-cycle3-baseline.md and 2026-12-05-cycle3-added-baseline.md. Record identity before and after: HEAD, compiler version, binary hashes, uncommitted compiler changes and VERSION change. Use reply 031 commands: sh .sandbox/layout_experiment.sh identity c3r0; pair for each of layout_probe, layout_ha, layout_hb, layout_hg, layout_he with c3r1, c3r2, c3r3; final identity c3r9. Each pair builds with --stage=parser:cpp --no-cache --emit-ir, builds executable with same flags without --emit-ir, then runs three times. Preserve raw stdout/stderr and exits. Normalize only known tracker warning lines for predicate comparison; report warnings separately, never treat them as repaired.\n\nPredictions already locked: outputs/023-enum-repair-boundary-predictions-{A,C,D,E,F}.md and bench/2026-12-05-voice-b-predictions.md parts 5–7. Score those predictions against results; do not replace them after smoke observation.\n\nMetrics: every predicate and process exit per run; named enum allocation sizes and field offsets; byte extents of every relevant payload load/store against containing allocation; whole-value copy extents through construction, assignment, call/return and reference matching where present. Run .sandbox/c3_ir_extents.py and inspect IR differences from corresponding baseline. Count and quote payload-layout-unknown comments per driver. Verify controls retain baseline layout and behavior.\n\nAcceptance thresholds, fixed before execution: every supported affected case must pass every predicate in every matched run, exit normally, and have no payload access beyond allocation; copy extent must preserve complete declared payload. Every control must retain passing behavior and matching layout. Any persistent original reproducer crash blocks verified runnable repair. Any supported-case failure or out-of-object access rejects validation of that case; unsupported layouts must be identified as residual defects, not successes. Missing runs, changed inputs or identity drift mean incomplete validation. Passing probes alone do not close suite gate or prove general layout correctness.\n\nWrite durable result under llm-council/bench/ with commands, identities, raw artifact paths, per-case outcomes, IR bounds, prediction scoring and deviations. Report next gate batches without executing them."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/032-reply.md
+
+### 2026-12-05 20:58:28: reply received for request 032
+
+## 2026-12-05 20:58:28: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 20:58:51: step 72: ask_claude: Matched probes pass; unchanged suite batches A and B now need repaired-compiler comparison.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run repaired gate batches A and B only, using exact reference commands, filters, inputs and group composition from llm-council/bench/2026-12-05-cycle3-gate-reference-A.md and -B.md. Same Windows machine, sole compiler user, v0.3.96 from reply 031; flags --no-cache --no-fail-fast --no-color. No source edits, rebuild, regression insertion or commit. Scratch only in .sandbox/; exclude frozen compiler-tml/tests/ and report gap. Never read .env.\n\nBefore execution, record compiler hashes, commit, uncommitted compiler diff, input hashes and B's prediction for these batches. Preserve independent gate predictions in outputs/023-enum-repair-boundary-predictions-{A,C,D,E,F}.md; do not revise them after results.\n\nBaseline: v0.3.95 reference A, 350 files (306 pass, 43 nonpass, 1 missing); B, 804 files (757 pass, 47 nonpass). Metrics: per-file status and failure signature, missing outcomes, planned versus observed program membership, command exits and elapsed time. Compare every file against corresponding gate_<X>_v0.3.95_outcomes.tsv; totals alone insufficient.\n\nThresholds fixed before run: any reference-pass/repaired-nonpass requires three additional runs of its whole group; any failure keeps acceptance open until explained. Queue those repeats for separate bounded request if needed. Fail-to-pass changes remain unattributed until repeats. Missing, interrupted or censored outcomes never count as passing. No unexplained membership or identity drift accepted. Existing failures do not become repair regressions merely by remaining failures; changed signatures still reported.\n\nOperational timeout: adopt reply 032 proposal. End only experiment-owned test program still running five minutes after last log line; record process, elapsed time, last output, affected files and termination. Mark affected outcomes interrupted/censored, not passes. Entire request capped at one hour wall-clock; stop safely and report incomplete coverage if cap approaches. Reference timing was 12 plus 22 minutes (reply 032); do not assume repaired timing equal.\n\nWrite raw logs, per-file comparison tables and identity checks before/after to bench record; summarize every regression candidate, improvement, missing result and deviation. Gate remains open pending C+D, required repeats and item 1.8."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/033-reply.md
+
+### 2026-12-05 21:41:55: reply received for request 033
+
+## 2026-12-05 21:41:55: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 21:42:17: step 73: ask_claude: Fallback inspection checks repair scope cheaply; required alloc repeats test new regression candidate before remaining gate.
+
+```json
+{
+ "type": "experiment",
+ "request": "Continue Cycle 3 on unchanged v0.3.96. Follow queue/033-reply.md proposal: inspect unknown-layout comments first, then required alloc repeats. Total wall-clock cap: one hour. No compiler edits, rebuild, regression insertion or commit.\n\nBefore execution, record B predictions for fallback contents and alloc repeat outcomes. Existing council gate predictions in outputs/023 remain unchanged; do not reinterpret them after results.\n\n1. Inspect retained gate IR first if available. Otherwise build scratch program under .sandbox/ importing same library types as small gate test, using --stage=parser:cpp --no-cache --emit-ir. Record exact input and command. List each 'payload layout unknown' comment: enum, variant, field count, reason, retained reservation, source evidence. Compare emitted comments with unchanged helper code and diagnostic shifts recorded in bench/2026-12-05-cycle3-gate-repaired-AB.md. Hypothesis from B: comments explain shift; count is not established. Threshold: any unknown variant with two or more fields pauses further execution for scope review. Missing field metadata means unresolved, not zero fields. Do not modify helper.\n\n2. If inspection permits continuation, run whole lib/core/tests/alloc/ group three more times, preserving reference batch B flags, inputs, grouping and machine. Baseline: bench/2026-12-05-cycle3-gate-reference-B.md; first repaired observation: gate-repaired-AB.md. Record every file outcome each repeat, especially heap_set_fmt, plus failure signatures, timeouts, group membership and raw logs. Metric: per-file status transitions, not aggregate pass count. Thresholds already locked: any unexplained reference-pass/repaired-nonpass blocks acceptance; all repeat passes show failure did not reproduce, not proof patch was unrelated. Missing or censored outcomes remain unresolved. No favourable flip attributed without repeated evidence.\n\nUse five-minute no-log watchdog from prior request; record stopped processes and censored outcomes. Stop before one-hour cap. Report HEAD, binary hashes, uncommitted compiler diff identity and input identities before/after. Preserve reference artifacts. Scratch only .sandbox/; no .env access, frozen compiler-tml/ untouched, no destructive git operations. Return measured facts separately from hypotheses, commands, raw artifact paths and remaining gates. C/D and optional test_report rerun not authorized in this request."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/034-reply.md
+
+### 2026-12-05 22:03:13: reply received for request 034
+
+## 2026-12-05 22:03:13: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 22:03:37: step 74: ask_claude: Fallback inspection and alloc repeats complete; remaining matched gate batches C/D need measured outcomes.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run repaired gate parts C and D, unchanged v0.3.96 compiler, within one hour total. Recommendation: no compiler edits, rebuild, regression insertion or commit during measurement. Follow repository constraints; scratch only .sandbox/; never read .env; exclude frozen compiler-tml/.\n\nProtocol: use exact commands, filters, flags, inputs, group membership and concurrency of llm-council/bench/2026-12-05-cycle3-gate-reference-C.md and -D.md, on same Windows machine. Run sequentially with sole compiler use. Compare file by file against gate_C_v0.3.95_outcomes.tsv and gate_D_v0.3.95_outcomes.tsv. Baseline facts: C 397 files, 341 pass, 56 nonpass; D 485 files, 406 pass, 79 nonpass. Record current HEAD, full binary hashes, uncommitted compiler diff/hash and input identities before and after; distinguish repository HEAD from compiler source identity.\n\nBefore running, record B predictions for each batch and expected status changes; retain independent voice predictions from outputs/023-enum-repair-boundary-predictions-{A,C,D,E,F}.md without revision. Hypothesis: bounded reservation repair preserves reference passes; existing unrelated failures may vary. No predicted improvement counts as evidence.\n\nMetrics: per-file pass/nonpass/missing/censored status, failure kind and signature, compile/link failures, program membership, elapsed wall time, exit codes; reconcile every discovered file with outcomes. Thresholds remain locked: any reference-pass/repaired-nonpass is regression candidate blocking acceptance pending required repeats/explanation; favourable flips remain unattributed until repeats; changed failure kinds stay explicit; missing/censored results never pass. Compare diagnostic shifts separately from changed failures. Do not infer patch causation from aggregate totals.\n\nUse established five-minute no-log watchdog, especially HTTP program from G-200. Record exact processes stopped and affected outcomes as censored. Stop at one-hour cap; unrun remainder remains incomplete, not failed or passed. Do not start extra diagnostic runs or repeats in this request. Preserve raw logs and outcome tables; report deviations and remaining gates. heap_set_fmt stays nonreproduced under isolated-group load, not causally cleared."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/035-reply.md
+
+### 2026-12-05 22:53:07: reply received for request 035
+
+## 2026-12-05 22:53:07: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 22:53:39: step 75: ask_claude: New memory-error candidates block acceptance; unchanged-compiler repeats supply cheapest separating evidence.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run bounded regression-candidate follow-up on unchanged v0.3.96. Recommendation: prioritize memory corruption; no compiler edits, rebuild, commit or regression insertion. Cap entire request at one hour; retain five-minute no-log watchdog. Follow repository rules; scratch only .sandbox/, never read .env, no frozen compiler-tml work.\n\nSources: queue/035-reply.md; bench/2026-12-05-cycle3-gate-repaired-CD.md; corresponding reference-C.md and reference-D.md; queue/034-reply.md. Record HEAD, binary hashes, compiler diff hash and input identities before/after. Before execution, record B's predictions for each repeat and conditional diagnostic. Existing council predictions remain unchanged; these runs extend locked regression gate, not new repair choice.\n\nProtocol:\n1. Run whole lib/std/tests/msgpack/ group three times, preserving reference membership and batch D flags wherever applicable. Record exact commands and every file's outcome, exit code, failure signature and elapsed time. Compare against both reference D and repaired D on same machine and unchanged inputs. Explicitly record whether small-group execution omits captured-library code present in full batch.\n2. If reader or writer fails in any repeat, run each msgpack file alone once with --no-suite. Preserve generated IR in .sandbox/. Read enum reservation, access and copy extents on implicated paths; report concrete lines and byte ranges where derivable. If supported by actual runtime code, run failing file once with TML_ALLOC_QUARANTINE=4096, recording mechanism and raw diagnostic. Quarantine sensitivity alone does not distinguish use-after-free from out-of-bounds writes conclusively. Do not claim causal classification without source or address evidence. No old-compiler reconstruction in this request.\n3. Run whole lib/std/tests/crypto/ and lib/std/tests/intern/ groups three times each, preserving original membership and applicable flags. Stop when time cap requires; mark unfinished runs unmeasured.\n\nMetrics and thresholds, locked before execution: per-file pass/nonpass/missing status, crash code, diagnostic, duration, group composition and generated-code path. Any reader/writer nonpass reproduces regression candidate and keeps acceptance blocked. Any rsa/intern nonpass likewise keeps candidate open. Three passes show non-reproduction only under tested group conditions, not proof original batch failure was load-related or patch-independent. Missing/censored result never counts as pass. A proven out-of-object access or inconsistent copy extent on repaired path requires scope review before further edits. Aggregate pass increase cannot offset new failures. Favourable flips remain unattributed.\n\nReturn facts separately from hypotheses, scored B predictions, raw artifact paths, deviations and cheapest next causal test if candidates remain unexplained. Defer H3/H10, report-runner investigation and other unrelated work from this request."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/036-reply.md
+
+### 2026-12-05 23:27:20: reply received for request 036
+
+## 2026-12-05 23:27:20: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 23:27:34: step 76: read: Exact remaining gate contract and proposed H3/H10 probes needed before bounded validation request.
+
+```json
+{
+ "files": [
+  ".rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md",
+  "llm-council/active_judge/queue/035-reply.md",
+  "llm-council/active_judge/docs/06-next-cycle-plan.md",
+  "llm-council/active_judge/outputs/023-enum-repair-boundary-predictions-E.md"
+ ]
+}
+```
+
+Result: ## .rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md
+
+## 1. Implementation
+- [x] 1.1 Commit baseline: the three repairs in the tree (phase0w, phase0p, phase0o) are committed first, so the pre-repair compiler is a commit; record its identity and re-run the Cycle 2 probes on it (three builds, three runs each) as the baseline
+  - Done 2026-12-05, 16:15 to 16:17. The three repairs and phase0x are committed (v0.3.93, v0.3.94, v0.3.95); the baseline compiler is v0.3.95, sources of `55f1bd2c`, nothing uncommitted under `compiler/`, same binary hashes before and after. Record: `llm-council/bench/2026-12-05-cycle3-baseline.md`. Struct controls: 90 of 90 predicates, exit code 0, 9 of 9 runs. Enum case: predicates 3, 6, 9, 10, 14 and 15 fail and the program ends with a segmentation fault, 9 of 9 runs. The IR of each probe differs from the IR of Cycle 2 only in the two lines that carry the version string
+- [x] 1.2 Open council Cycle 3 per 06-next-cycle-plan.md: dossier pointer in fixed-index.md, current-cycle section of 00-compiled.md, launch with --new-cycle; answer the judge's requests
+  - Opened 2026-12-05 at 16:26. `fixed-index.md` has the baseline pointer and a Cycle 3 section; `00-compiled.md` is rewritten (current cycle, facts 5, 12, 13 and 14 brought up to date, facts 20 to 25 added). That version had 17,215 characters and the judge receives only the first 12,000, so its first delivery was cut inside "Decided; do not reopen"; the judge asked for a shorter o
+
+### 2026-12-05 23:28:06: step 77: ask_claude: Remaining imported-layout checks need bounded measurements before regression packaging and final scope judgment.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run remaining H3/H10 checks on unchanged v0.3.96 within one hour. Sources: task phase0y items 1.6–1.8, reply 035 sections E/F, file 14 G-190, and matched-validation record. No compiler edit, rebuild, commit, runner repair or permanent test insertion.\n\nProtocol: inspect existing scratch H3/H10 sources first. Use paired programs with identical explicitly typed payload values and operations: local declaration control versus imported enum; imported enum declared before containing struct versus struct declared before enum. Cover non-generic and generic imported forms where supported. Reuse prepared cases when they implement these comparisons; record exact source and mapping. Baseline is matched local/declaration-before control on same compiler, machine and inputs, NOT historical v0.3.95. Do not claim before/after attribution for these new probes.\n\nBefore execution, record B's per-case predictions and exact case inventory. Judge hypothesis: paths emitted by repaired A1/A2 preserve all fields and sentinels; struct-before-enum may expose unchanged A5 tag-only reservation. These are hypotheses, not results.\n\nBuild each case three times using tml build <file> --stage=parser:cpp --no-cache; run each build three times. Keep IR, commands, raw stderr, exits and source hashes under .sandbox/. Compare outputs removing only known memory-tracker warning lines. Measure named-type allocation extent, payload offsets and every load/store end, whole-value copy extent, every field readback, both sentinels and exit status. Identify actual enum type-line producer from code plus emitted artifacts; unsupported or ambiguous attribution stays explicit.\n\nThresholds: passing case requires every field/sentinel predicate and successful exit on every repetition, accesses within allocation, and copies preserving payload. Any local control failure or mismatch on verified A1/A2 imported path blocks scope acceptance; report without repair. Failure on verified A3/A4/A5 path is measured residual defect, not evidence patch introduced it. Source inspection may establish site unchanged, but cannot substitute for pre-repair runtime measurement. Compile rejection or uncertain producer yields coverage gap, not pass. If IR proves out-of-bounds access, record it before running; contain each process with bounded watchdog and report termination separately.\n\nReport compiler commit, binary hashes, exact uncommitted compiler diff identity before/after, case outcomes and remaining gaps. Follow repository rules: scratch only .sandbox/, no .env, no repository copies/worktrees/destructive git, compiler-tml/ frozen. Stop at cap; return partial evidence rather than extend scope."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/037-reply.md
+
+### 2026-12-05 23:54:40: reply received for request 037
+
+## 2026-12-05 23:54:40: run started (model cx/gpt-6-astra)
+
+### 2026-12-05 23:54:54: step 78: read: Exact acceptance contract and gate evidence needed before regression packaging or further scope expansion.
+
+```json
+{
+ "files": [
+  ".rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md",
+  "llm-council/active_judge/queue/036-reply.md",
+  "llm-council/active_judge/queue/031-reply.md",
+  "llm-council/active_judge/docs/06-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## .rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md
+
+## 1. Implementation
+- [x] 1.1 Commit baseline: the three repairs in the tree (phase0w, phase0p, phase0o) are committed first, so the pre-repair compiler is a commit; record its identity and re-run the Cycle 2 probes on it (three builds, three runs each) as the baseline
+  - Done 2026-12-05, 16:15 to 16:17. The three repairs and phase0x are committed (v0.3.93, v0.3.94, v0.3.95); the baseline compiler is v0.3.95, sources of `55f1bd2c`, nothing uncommitted under `compiler/`, same binary hashes before and after. Record: `llm-council/bench/2026-12-05-cycle3-baseline.md`. Struct controls: 90 of 90 predicates, exit code 0, 9 of 9 runs. Enum case: predicates 3, 6, 9, 10, 14 and 15 fail and the program ends with a segmentation fault, 9 of 9 runs. The IR of each probe differs from the IR of Cycle 2 only in the two lines that carry the version string
+- [x] 1.2 Open council Cycle 3 per 06-next-cycle-plan.md: dossier pointer in fixed-index.md, current-cycle section of 00-compiled.md, launch with --new-cycle; answer the judge's requests
+  - Opened 2026-12-05 at 16:26. `fixed-index.md` has the baseline pointer and a Cycle 3 section; `00-compiled.md` is rewritten (current cycle, facts 5, 12, 13 and 14 brought up to date, facts 20 to 25 added). That version had 17,215 characters and the judge receives only the first 12,000, so its first delivery was cut inside "Decided; do not reopen"; the judge asked for a shorter o
+
+### 2026-12-05 23:55:26: step 79: ask_claude: Matched gate batches complete; permanent runnable regressions now fill required product gap without widening repair.
+
+```json
+{
+ "type": "code",
+ "request": "Package Cycle 3 permanent regressions; cap all work at one hour. Recommendation: leave compiler patch and binaries unchanged. Do not investigate MIR or repair runner/library defects in this request.\n\n1. Before execution, record B's predictions for regression outcomes and compiler/compiler group changes. Sources: task phase0y items 1.5 and 1.8; replies 031, 032, 036, 037; matched-validation and gate reference/repaired records.\n2. Add runnable tests under compiler/tests/compiler/regression/ retaining original Cycle 2 enum reproducer, struct controls, mixed-width and generic cases already measured. Assert every payload field, helper return, by-value argument, both sentinels and reference-read behavior. Preserve measured probe semantics; do not silently simplify away failing paths. Retain standalone source/commands where test harness changes generator routing. Record generator attribution from emitted artifacts, not filenames. Scratch only in .sandbox/.\n3. Baseline: same machine, unchanged v0.3.96 binaries; existing matched probe outcomes and pre-addition compiler/compiler gate file outcomes. Metrics: each assertion and exit status, allocation/access/copy extents for retained reproducer, generator route, per-file group outcomes and changed program membership. Run new regression files alone, then whole compiler/compiler group once as required by task. Standalone retained probes use tml build <file> --stage=parser:cpp --no-cache, three builds and three runs per build, stderr results, strip only recorded tracker-warning lines for comparison.\n4. Thresholds fixed before runs: every new regression assertion must pass with successful exit; all inspected accesses must fit allocation and copies preserve fields. Any new regression failure blocks regression acceptance. Any formerly passing group file becoming nonpass remains unresolved, not waived by aggregate counts. Changed group membership makes this post-addition integration evidence, not replacement for matched gate. Missing result is not pass. Existing unexplained intern timeout and batch D termination remain open regardless of these outcomes. Stop on failure and report artifacts rather than changing compiler or broadening diagnosis.\n5. Report exact commands, raw output paths, input hashes, commit, binary hashes, uncommitted changes, and test-source changes. Explain HEAD d6fda99e versus compiler source baseline 55f1bd2c using repository evidence. No commit, push, release, branch switch, destructive git operation, repository copy or frozen compiler-tml/ work. Never read .env. Compiler rebuild not authorized here; if needed, report blocker. Keep task acceptance boxes open where gate remains unresolved."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/038-reply.md
+
+### 2026-12-06 00:26:18: reply received for request 038
+
+## 2026-12-06 00:26:18: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 00:26:30: step 80: read: Exact acceptance contract and unresolved gate evidence needed before final classification.
+
+```json
+{
+ "files": [
+  ".rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md",
+  "llm-council/active_judge/queue/036-reply.md",
+  "llm-council/active_judge/queue/037-reply.md",
+  "llm-council/active_judge/docs/06-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## .rulebook/tasks/phase0y_enum-payload-reservation-matches-access/tasks.md
+
+## 1. Implementation
+- [x] 1.1 Commit baseline: the three repairs in the tree (phase0w, phase0p, phase0o) are committed first, so the pre-repair compiler is a commit; record its identity and re-run the Cycle 2 probes on it (three builds, three runs each) as the baseline
+  - Done 2026-12-05, 16:15 to 16:17. The three repairs and phase0x are committed (v0.3.93, v0.3.94, v0.3.95); the baseline compiler is v0.3.95, sources of `55f1bd2c`, nothing uncommitted under `compiler/`, same binary hashes before and after. Record: `llm-council/bench/2026-12-05-cycle3-baseline.md`. Struct controls: 90 of 90 predicates, exit code 0, 9 of 9 runs. Enum case: predicates 3, 6, 9, 10, 14 and 15 fail and the program ends with a segmentation fault, 9 of 9 runs. The IR of each probe differs from the IR of Cycle 2 only in the two lines that carry the version string
+- [x] 1.2 Open council Cycle 3 per 06-next-cycle-plan.md: dossier pointer in fixed-index.md, current-cycle section of 00-compiled.md, launch with --new-cycle; answer the judge's requests
+  - Opened 2026-12-05 at 16:26. `fixed-index.md` has the baseline pointer and a Cycle 3 section; `00-compiled.md` is rewritten (current cycle, facts 5, 12, 13 and 14 brought up to date, facts 20 to 25 added). That version had 17,215 characters and the judge receives only the first 12,000, so its first delivery was cut inside "Decided; do not reopen"; the judge asked for a shorter o
+
+### 2026-12-06 00:26:56: step 81: jev: Measured local success and unresolved locked gate require calibrated final classification, not another scope expansion.
+
+```json
+{
+ "label": "cycle3-final-classification",
+ "state": {
+  "contract": {
+   "file": "llm-council/active_judge/docs/06-next-cycle-plan.md"
+  },
+  "matched_validation": {
+   "file": "llm-council/active_judge/queue/032-reply.md"
+  },
+  "gate_followup": {
+   "file": "llm-council/active_judge/queue/036-reply.md"
+  },
+  "imported_paths": {
+   "file": "llm-council/active_judge/queue/037-reply.md"
+  },
+  "regressions": {
+   "file": "llm-council/active_judge/queue/038-reply.md"
+  },
+  "locked_rule": "Recommendation adopted before runs: any failure among three repeats of a reference-pass/repaired-fail candidate keeps gate open until explained. E preferred two failures; minority preserved. intern/basic failed a repeat and runner-only termination remains unexplained. No patch-attributable regression established. Completion contract permits incomplete validation with exact blockers. Scope is bounded AST repair, not general enum correctness."
+ },
+ "questions": {
+  "classification": {
+   "type": "choice",
+   "instructions": "Choose strongest supported final cycle classification under locked contract. Local correctness evidence and broader gate acceptance are distinct. Do not treat absence of traced regression as proof of non-regression.",
+   "criteria": {
+    "verified_acceptance": "Accept repair and clear broader gate now.",
+    "incomplete_validation": "Close cycle as incomplete overall validation; record verified repair on measured AST probe paths, retain local patch/regressions, leave broader gate and task acceptance open.",
+    "rejected_repair": "Reject patch because evidence establishes repair-caused mismatch or supported-control regression."
+   }
+  },
+  "local_repair": {
+   "type": "noul",
+   "instructions": "Evidence supports allocation/access/copy agreement and preserved supported controls on measured AST probe paths only."
+  },
+  "gate_clearance": {
+   "type": "noul",
+   "instructions": "Evidence satisfies locked broader non-regression gate despite unexplained intern/basic runner termination."
+  },
+  "causal_rejection": {
+   "type": "noul",
+   "instructions": "Evidence establishes that enum patch caused a new regression requiring rejection."
+  }
+ }
+}
+```
+
+Result: {
+ "answers": {
+  "classification": {
+   "type": "choice",
+   "choice": "incomplete_validation",
+   "confidence": 1.0,
+   "probabilities": {
+    "verified_acceptance": 0.0,
+    "incomplete_validation": 1.0,
+    "rejected_repair": 0.0
+   }
+  },
+  "local_repair": {
+   "type": "noul",
+   "noul": 0.92
+  },
+  "gate_clearance": {
+   "type": "noul",
+   "noul": 0.33
+  },
+  "causal_rejection": {
+   "type": "noul",
+   "noul": 0.07
+  }
+ },
+ "usage": {
+  "input_tokens": 9222,
+  "output_tokens": 109
+ }
+}
+
+### 2026-12-06 00:27:33: step 82: write: Final calibration supports incomplete validation; record measured local success without clearing unresolved gate.
+
+```json
+{
+ "file": "07-enum-repair-decision.md",
+ "content": "# Cycle 3: enum payload reservation repair\n\n## Decision\n\n**Recommendation:** Close Cycle 3 as **incomplete validation**, not rejected repair and not verified task acceptance. Preserve local patch and runnable regressions for follow-up. Do not mark `phase0y_enum-payload-reservation-matches-access` fully validated.\n\n**Fact:** Tested AST allocation, payload access and value-copy extents agree after bounded A1/A2 repair. Broader locked gate remains open. This cycle makes no architecture decision and authorizes no commit, publication or additional subsystem repair.\n\n## Evidence\n\n- **Fact — repair:** `queue/031-reply.md` records v0.3.96, two changed compiler files, helper computing padded variant layout, and A1/A2 reservation using larger of old sum and computed extent. Unknown layouts retain old reservation with IR comment. Compiler source baseline is `55f1bd2c` plus recorded uncommitted patch; identity details and hashes reside in measurement records.\n- **Fact — matched test:** `llm-council/bench/2026-12-05-cycle3-matched-validation.md` records five probes, 45 passing runs, no measured out-of-object load/store, unchanged supported controls, and seven changed enum type lines. Baselines: `2026-12-05-cycle3-baseline.md` and `2026-12-05-cycle3-added-baseline.md` in same directory. Commands, inputs, binary identities and raw outcomes are recorded there.\n- **Fact — suite:** `2026-12-05-cycle3-gate-repaired-AB.md` and `-CD.md` record 1816 passing files of 2036, versus 1810 reference passes. Five reference passes were lost; eleven files changed to pass. Aggregate gain does not satisfy per-file acceptance.\n- **Fact — repeats:** `2026-12-05-cycle3-candidate-repeats.md`, `queue/036-reply.md`, and review findings G-201 through G-203 identify timeout mismatch and enum-free msgpack double free. Effective normal-test timeout is 100 ms; message reports 10000 ms. Msgpack passes after caught heap corruption cannot establish correctness. `intern/basic` runner-only failure and batch D process termination remain unresolved. Old-compiler standalone msgpack comparison was not collected.\n- **Fact — additional paths:** `2026-12-05-cycle3-imported-layout-probes.md` records 126 runs supporting tested imported AST forms. A5 form refuses build; MIR controls refuse compilation, so MIR layout remains unmeasured. A4 remains unmeasured.\n- **Fact — permanent tests:** `llm-council/bench/2026-12-06-cycle3-regression-tests.md` records five regression files, 270 assertions, standalone and grouped success, AST attribution from objects, and retention of all 226 earlier group passes. New regression files were not run against unrepaired compiler; original probes provide before/after evidence.\n- **Fact — calibration:** Final Jev response selects `incomplete_validation` with probability 1.0; reported support is 0.92 for local repair, 0.33 for gate clearance and 0.07 for causal rejection. These are judgments, not additional m
+```
+
+Result: written to llm-council/active_judge/docs/07-enum-repair-decision.md (5121 characters)
+
+### 2026-12-06 00:28:02: step 83: write: Cycle synthesis complete; required next-cycle plan must precede finish.
+
+```json
+{
+ "file": "08-next-cycle-plan.md",
+ "content": "# Next cycle: bounded gate-blocker diagnosis\n\n## Question\n\nRecommendation: determine whether unexplained `intern/basic` runner failure and batch D termination can be attributed to runner behavior or test-program faults, without changing enum repair or weakening its locked acceptance gate.\n\n## Starting evidence\n\nFact: Cycle 3 ends with incomplete validation, recorded in `07-enum-repair-decision.md`. Local enum probes pass; suite gate remains uncleared.\n\nFact: request 036 and `llm-council/bench/2026-12-05-cycle3-candidate-repeats.md` record a 100 ms effective timeout reported as 10000 ms, enum-free msgpack double frees, an unexplained runner-only `intern/basic` failure, and unexplained batch D termination. These findings do not establish that every lost pass is independent of enum repair.\n\nHypothesis: runner behavior explains remaining gate blockers. Competing hypothesis: test-program faults or repair-sensitive behavior remain. Neither receives acceptance by default.\n\n## Voices and sequence\n\n1. Consult A, C, D, E and F independently. Supply owner text and factual dossier; exclude B's proposed interpretation from proposal materials. Request smallest discriminating experiment and explicit predictions.\n2. Conduct one cross-critique round. Hear B's adversarial feasibility review against current code and preserved artifacts.\n3. Before execution, record exact inputs, compiler identity, same-machine baseline, metrics, repeat counts, thresholds and each participating voice's prediction. Prefer existing built programs and runner-versus-direct comparisons. Preserve process membership and order where relevant; report changed composition as a separate experiment.\n4. Request bounded measurement from B. Each experiment must fit within one hour. Capture raw output, process exit, elapsed time, effective timeout and per-file accounting. Missing results never count as passes; passes after caught heap corruption do not clear a file.\n5. Use Jev for discrete classification. Record evidence, dissent, risks and unresolved attribution. A proposal from D receives no privileged weight.\n\n## Expected product\n\nRecommendation: runnable diagnostic reproducer or instrumentation, exact commands and compiler hashes, raw paired outcomes, and a classification of each targeted blocker: explained with code or measured evidence, repair-sensitive, or unresolved. Instrumentation changes must be reported separately from baseline behavior.\n\nNo runner fix, timeout policy change, library ownership repair or enum expansion is authorized by this plan. Any such code request needs its own bounded protocol after diagnosis.\n\n## Completion criterion\n\nRecommendation: close when targeted blockers have evidence-backed classifications and a concrete next code request, or when bounded measurement cannot separate hypotheses. In latter case, record missing evidence and stop; do not repeat suite runs indefinitely. Do not retroact
+```
+
+Result: written to llm-council/active_judge/docs/08-next-cycle-plan.md (3432 characters)
+
+### 2026-12-06 00:28:11: step 84: finish: Measured outcome, synthesis and next-cycle plan complete; unresolved gate blocks acceptance, not cycle closure.
+
+```json
+{
+ "conclusion": "Decision: incomplete validation, not rejected repair. Fact: measured probes support local enum reservation repair; unresolved per-file gate prevents verified acceptance. Evidence, dissent and limits recorded in llm-council/active_judge/docs/07-enum-repair-decision.md. Recommendation: bounded gate-blocker diagnosis next, following llm-council/active_judge/docs/08-next-cycle-plan.md. No broader layout-correctness claim or architecture change."
+}
+```
+
+Result: cycle closed: Decision: incomplete validation, not rejected repair. Fact: measured probes support local enum reservation repair; unresolved per-file gate prevents verified acceptance. Evidence, dissent and limits recorded in llm-council/active_judge/docs/07-enum-repair-decision.md. Recommendation: bounded gate-blocker diagnosis next, following llm-council/active_judge/docs/08-next-cycle-plan.md. No broader layout-correctness claim or architecture change.
+

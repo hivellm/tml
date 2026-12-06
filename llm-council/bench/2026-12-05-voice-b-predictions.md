@@ -577,3 +577,660 @@ What this scoring is worth:
 - What I did not predict and should name: all eight files that passed at midday and do not
   pass now end with heap corruption, and 26 of the 38 crashes of this part are of that
   class. I predicted a count of files, not their class.
+
+## Part 11: Cycle 3, reference batch D of the gate (request 029), recorded at 19:24, after the identity and input checks and before the batch was started
+
+Batch D is the other 36 modules of `lib/std/tests/`, `ia` to `zlib`: 485 files, 36 groups,
+44 programs. What I know before the run: in the second full run (12:55, sources older than
+v0.3.94) 80 of these files did not pass: 38 did not compile and 42 failed when run, 28 of
+those by a crash (14 with heap corruption). 16 of the 80 are in `std/protobuf` (of 17
+files), 15 in `std/net`, 14 in `std/thread`, 9 in `std/ia`. Two of the 38 compile failures
+were "Codegen timed out after 60s", and five of the run-time failures hit the 100 ms
+limit of a single test (four TLS tests and one of thread parking). After part 10 I wrote
+that wide intervals say little, so these are narrower and the main ones have a central
+guess.
+
+72. The log's first line says 485 tests in 44 suites, and the programs built are the 44
+    planned and no other, except one-file programs of a program that does not build as a
+    whole.
+73. Between 68 and 90 files do not pass. Central guess: 78.
+74. At least 462 of the 485 files have the status (pass or not) they had in the second
+    full run. Central guess: 471.
+75. At least 33 of the 38 files that did not compile in the second run do not compile
+    here. I give one chance in three that one of the two "Codegen timed out" files
+    compiles.
+76. Between 0 and 2 files that passed in the second run do not compile here. Central
+    guess: none.
+77. Of the 42 files that failed when run in the second run, at least 32 do not pass here,
+    and at least 7 change class or pass.
+78. Between 1 and 8 files that passed in the second run time out, crash or fail here.
+    Central guess: 4.
+79. `std/protobuf`: between 13 and 17 of its 17 files do not pass. `std/thread`: between
+    11 and 17 of its 34. `std/net`: between 11 and 19 of its 65.
+80. The runner prints no "Skipped" line, or one with a count of 1. I give one chance in
+    six of a count above zero.
+81. Wall clock between 13 and 25 minutes. Central guess: 18. The run is bounded to end by
+    20:05:00; I give one chance in twenty that the bound cuts it.
+82. The runner's exit code is not zero, and the compiler's identity and the inputs are
+    unchanged after the run.
+83. A class, not a count: if any file that passed in the second run does not pass here,
+    more than half of those files end with heap corruption (0xC0000374). Two chances in
+    three.
+
+## Outcome of part 11 (added 2026-12-05 at 19:48, after the run of 19:24:07 to 19:45:49; the predictions above are unchanged)
+
+Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-D.md`. Of 485 files, 406
+pass and 79 do not (37 do not compile, 27 crash, 13 time out, 2 fail a check); every file
+has an outcome.
+
+| Prediction | Outcome |
+|---|---|
+| 72. 485 tests in 44 suites; the 44 planned programs and no other, except one-file programs | held: 44 of 44, and no other program |
+| 73. Between 68 and 90 files do not pass; central guess 78 | held: 79 |
+| 74. At least 462 files keep the status of the second full run; central guess 471 | held: 482 |
+| 75. At least 33 of the 38 compile failures of the second run stay; one chance in three that a "Codegen timed out" file compiles | held: 37; one of the two compiles (`tcp_echo`) |
+| 76. 0 to 2 files newly fail to compile; central guess none | held: none |
+| 77. Of the 42 run-time failures of the second run, at least 32 do not pass, at least 7 change class or pass | held: 41 do not pass; 8 change class, 1 passes |
+| 78. 1 to 8 files newly time out, crash or fail; central guess 4 | held at its lower edge: 1 |
+| 79. `std/protobuf` 13 to 17 of 17 do not pass; `std/thread` 11 to 17 of 34; `std/net` 11 to 19 of 65 | held: 16, 14 and 14 |
+| 80. No "Skipped" line, or a count of 1 | held: no line |
+| 81. Wall clock 13 to 25 minutes, central guess 18; one chance in twenty that the bound cuts the run | held: 21 min 42 s; the bound was not reached |
+| 82. Exit code not zero; compiler identity and inputs unchanged | held: 1; identical |
+| 83. If any file newly fails, more than half of those end with heap corruption (two chances in three) | wrong: the one such file ends with a timeout |
+
+What I had wrong:
+
+- The class (83). In part C all eight newly failing files ended with heap corruption, and
+  I carried that to this part. The one newly failing file here is a timeout. One sample
+  set the expectation: the mistake of part 9 again, about another quantity.
+- The amount of movement. I guessed that about fourteen files would change between
+  passing and not passing since midday; three did. I had taken part C as the model for
+  the rest of the standard library, and part C holds the two unstable folders.
+- The rate. I guessed 18 minutes from six programs at a time; the run took 21.7 at about
+  five at a time, with one program of `std/stream` taking 13 minutes by itself.
+
+What held and was worth something: the central guess of the failing count, 78 against 79.
+
+## Part 12: Cycle 3, one more pass of the six groups of item 1.8 and the four files alone (request 030), recorded at 19:54, after the identity, input and listing checks and before anything was started
+
+The six groups are `compiler/compiler` (231 files), `core/option` (28), `core/result` (20),
+`std/db` (33), `std/http` (161) and `std/protobuf` (17): 490 files in 23 programs, the
+programs of the reference runs A to D by the runner's own listing. Same binaries, same
+inputs: whatever differs from the reference is instability of the baseline and nothing
+else. In the reference 418 of these files pass and 72 do not: 15 do not compile, 48
+crash (32 with heap corruption), 6 time out and 3 fail a check. What I know about
+repeats on one binary: `std/db` gave 10, 12, 7 and 7 failing files in four runs this
+morning (G-136). I have no such repeat for `std/http`.
+
+84. The log's first line says 490 tests in 23 suites, and the programs built are the 23
+    planned and no other, except one-file programs of a program that does not build as a
+    whole.
+85. Between 60 and 84 files do not pass. Central guess: 72.
+86. At least 474 of the 490 files have the status (pass or not) of the reference.
+    Central guess: 482, eight files moving.
+87. The 15 files that do not compile in the reference do not compile here, each with the
+    same class, and no other file fails to compile. Nine chances in ten.
+88. Of the 57 files that fail when run in the reference, at least 47 do not pass here,
+    and at least 6 change class or pass. Central guesses: 52 and 10.
+89. Between 1 and 9 files that pass in the reference time out, crash or fail here.
+    Central guess: 4. More than half of them are in `std/http` or `std/db`.
+90. None of the four files of item 1.8 passes in the group run.
+91. Files that do not pass, by group: `std/http` between 28 and 38 (33 in the reference),
+    `std/db` between 7 and 13 (10), `std/protobuf` 15 to 17 (16), `compiler/compiler`
+    between 3 and 8 (5).
+92. The runner prints no "Skipped" line. Five chances in six.
+93. Wall clock between 14 and 22 minutes. Central guess: 17.5 (90.4 minutes of builds in
+    the reference, five to six programs at a time). The run is bounded to end by
+    20:27:00; I give one chance in twenty that the bound cuts it.
+94. The runner's exit code is not zero, and the compiler's identity and the inputs are
+    unchanged after the run.
+95. The four files alone, three runs each, if time permits: at least 10 of the 12 runs do
+    not pass, and a file that crashes ends with the same code in its three runs. I give
+    one chance in four that some file passes alone at least once.
+96. Each run of a file alone takes between 60 and 110 seconds.
+
+## Outcome of part 12 (added 2026-12-05 at 20:24, after the group run of 19:54:40 to 20:17:54 and the runs of the four files alone of 20:18:20 to 20:20:58; the predictions above are unchanged)
+
+Record: `llm-council/bench/2026-12-05-cycle3-gate-reference-repeat.md`. Of 490 files, 426
+pass and 64 do not (15 do not compile, 43 crash, 3 time out, 3 fail a check); every file
+has an outcome. 472 end as in the reference; 8 that did not pass there pass here, none
+that passed there fails here, and 10 fail in another way. The four files alone crash in
+12 of 12 runs.
+
+| Prediction | Outcome |
+|---|---|
+| 84. The first line says 490 tests in 23 suites; the 23 planned programs and no other, except one-file programs of a program that does not build as a whole | held: 23 of 23, and no other program |
+| 85. Between 60 and 84 files do not pass; central guess 72 | held: 64 |
+| 86. At least 474 files keep the status (pass or not) of the reference; central guess 482, eight files moving | held: 482; the eight all moved from not passing to passing |
+| 87. The 15 files that do not compile stay, each with the same class, and no other file fails to compile (nine chances in ten) | held |
+| 88. Of the 57 files that fail when run in the reference, at least 47 do not pass and at least 6 change class or pass; central guesses 52 and 10 | held: 49 do not pass; 10 change class and 8 pass |
+| 89. Between 1 and 9 files that pass in the reference time out, crash or fail here; central guess 4; more than half in `std/http` or `std/db` | wrong: none |
+| 90. None of the four files of item 1.8 passes in the group run | held |
+| 91. Do not pass: `std/http` 28 to 38, `std/db` 7 to 13, `std/protobuf` 15 to 17, `compiler/compiler` 3 to 8 | held: 30, 8, 15 and 3; the last two at the lower edge |
+| 92. No "Skipped" line (five chances in six) | held |
+| 93. Wall clock between 14 and 22 minutes, central guess 17.5; one chance in twenty that the bound cuts the run | wrong: 23 min 14 s. The bound did not cut it; a stuck test program held it for 6 min 52 s until it was ended by hand. Up to that program's start the run took 16 min 21 s |
+| 94. Exit code not zero; compiler identity and inputs unchanged | held: 1; identical |
+| 95. The four files alone: at least 10 of the 12 runs do not pass; a file that crashes ends with the same code in its three runs; one chance in four that some file passes alone at least once | half held: 12 of 12 do not pass and no file passes; `option_inspect` ends with two codes |
+| 96. Each run of a file alone takes between 60 and 110 seconds | wrong: 9 to 10 seconds |
+
+Nine held, three are wrong (89, 93, 96) and one is half wrong (95).
+
+- 89, the direction. I expected files to move both ways, as between the midday run and
+  part C, where eight files went from passing to heap corruption. Here every file that
+  moved between passing and not passing moved to passing: eight, and none the other way.
+  My count of moving files was right and my picture of them was not.
+- 96, by a factor of eight. I took the cost of a run of one file from this morning's
+  runs, about a minute. A run of one file uses the runtime archive already on disk and
+  skips the capture of the library state. I did not check before predicting. The mistake
+  reached the plan: twelve runs were budgeted at 24 minutes and took two.
+- 93. The interval would have held without the stuck program. I gave odds for the bound
+  cutting the run and none for a test program that neither ends nor is ended.
+- 95. A crash code is not a property of a file: `option_inspect` gave two codes alone
+  and a timeout in a group.
+
+## Outcome of part 6 on the repaired compiler (added 2026-12-05 at 20:57, after the runs of 20:51:53 to 20:55:14; the predictions above are unchanged)
+
+Request 032 of the judge: the five probe programs on the repaired compiler (v0.3.96, the patch of
+request 031, uncommitted), three builds and three runs each, 45 runs. Record:
+`llm-council/bench/2026-12-05-cycle3-matched-validation.md`. Predictions 16 to 22, 25 and 26 concern
+the baseline compiler and were scored at 17:40; Hf and Hi (25, 26) were never built.
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| 12 | The IR of the enum probe differs from the baseline in the line of `%struct.Three`, which becomes `{ i32, [3 x i64] }`, and in the version lines; in nothing else | exactly that, in the three builds | held |
+| 13 | `Three` 32 bytes, `HaBox` 48, the trailing sentinel at offset 40; 16 of 16 predicates in 9 of 9 runs | 32, 48, 40; 16 of 16 in 9 of 9 | held |
+| 14 | Exit code 0 in 9 of 9 runs (85%) | exit code 0 in 9 of 9; the baseline ended with a segmentation fault in 9 of 9 | held |
+| 15 | Struct controls: IR equal to the baseline except the version lines; 90 of 90, exit code 0, 9 of 9 | exactly that | held |
+| 23 | S1 to S6, `Wrap` and `Small`: the type lines of the table of part 6; every predicate passes; exit code 0 | `[3 x i64]` for `HbSa`, `HbSb`, `HbSd`, `HgGt__I64` and `Wrap`; `HbCtl` and `HgGc__I64` unchanged; `Small` is `{ i32, i64 }`; every predicate, exit code 0, 27 of 27 runs | held |
+| 24 | `Small` grows from 8 to 16 bytes | 16 bytes, its box 32, the last sentinel at 24 | held |
+| table | Sizes after the repair: 32 bytes, box 48, last sentinel at 40 for the 24-byte payloads; the controls unchanged | as printed by the programs (section 5) | held |
+
+Six of six held, and the table of layouts. Nothing here was uncertain except prediction 14, and
+one outcome does not measure its 85%. What part 6 did not predict and the repair as built adds:
+the layouts the helper reports as unknown (reply 031, section C). No probe has one.
+
+## Part 13: Cycle 3, batches A and B of the gate on the repaired compiler (request 033), recorded at 21:01, after the input check and before either batch was started
+
+The repaired compiler is v0.3.96 (the patch of request 031, uncommitted; binaries of reply 031). The
+reference is one run of each batch on v0.3.95: A, 350 files in 29 programs, 306 pass, 43 do not
+(20 at compile or link, 14 crash, 6 time out, 3 fail), 1 has no outcome; B, 804 files in 75
+programs, 757 pass, 47 do not (24 at compile, 16 crash, 7 time out). What is known about noise:
+the second pass of six groups on the same binaries changed 18 of 490 files, none from passing to
+not passing. What I do not know: how many enums of the libraries get a larger reservation, and
+how many "payload layout unknown" comments the library IR receives. The voices' gate predictions
+in outputs 023 are not touched. Numbers continue part 12.
+
+| # | Prediction | Wrong if |
+|---|---|---|
+| 97 | A and B: the planned programs are the observed ones, 29 and 75, with the files of the reference | a program or a file differs |
+| 98 | A: no file goes from passing to not passing (70%); at most 2 do | 3 or more do |
+| 99 | A: between 0 and 4 files go from not passing to passing, all among the run-time failures (crash, timeout) | a file that did not compile passes, or 5 or more change |
+| 100 | A: the 20 files that fail at compile or link are the same 20 with the same class; the file with no outcome has no outcome again | the set or a class changes |
+| 101 | B: no file goes from passing to not passing (65%); at most 3 do | 4 or more do |
+| 102 | B: between 0 and 6 files go from not passing to passing | 7 or more |
+| 103 | B: the 24 files that fail at compile are the same 24 with the same class: the IR comment for an unknown layout breaks no build | the set or a class changes |
+| 104 | B: the four files of item 1.8 still do not pass (75%); if one passes it is `option_zip` or `option_zip_with2`, which build a tuple inside `Maybe` | stated uncertainty |
+| 105 | No test program has to be ended by the watchdog (90%) | stated uncertainty |
+| 106 | Elapsed: A 10 to 15 minutes, B 19 to 26 minutes | outside either range |
+| 107 | Totals: A 304 to 310 passing, B 755 to 763 passing | outside either range |
+
+A file that passes in the reference and not here is run three more times with its whole group in
+a later request; a file that fails there and passes here is not attributed to the repair without
+repeats.
+
+## Outcome of part 13 (added 2026-12-05 at 21:39, after the runs of 21:01:45 to 21:14:12 and 21:14:30 to 21:35:58; the predictions above are unchanged)
+
+Record: `llm-council/bench/2026-12-05-cycle3-gate-repaired-AB.md`. One run of each batch on the
+repaired compiler, compared file by file with the reference.
+
+| # | Result |
+|---|---|
+| 97 | held: 29 and 75 programs, every file in the program of the reference |
+| 98 | held: no file of A goes from passing to not passing |
+| 99 | held: none goes the other way either |
+| 100 | held: the same 20 files with the same class; `test_report` again has one file with no outcome, which the batch alone does not name |
+| 101 | the 65% case did not happen: `lib/core/tests/alloc/heap_set_fmt.test.tml` passes in the reference and is stopped by the 10-second limit here; inside the bound of 3 |
+| 102 | held: 2 (`array_try_from_slice_error`, `ops_arith_assign`), both stopped by the 10-second limit in the reference only |
+| 103 | held: the same 24 files with the same class |
+| 104 | held: the four files do not pass, each with the reference's kind of failure |
+| 105 | held: the watchdog ended nothing |
+| 106 | held: 12 min 27 s and 21 min 28 s |
+| 107 | held: 306 (the runner's count) and 758 |
+
+Not foreseen:
+
+- `ptr_ops_advanced` and `reflect_field_access` crashed with 0xC0000409 in three runs before the
+  repair and are stopped by the 10-second limit here. I expected the failing files to keep their
+  kind of failure or to move the way they had moved before.
+- In 17 of the 44 compile failures the same message sits 11 lines further down. I had written
+  that I did not know how many "payload layout unknown" comments the library code receives; the
+  shift suggests 11 in the types every test loads. That is a reading of line numbers, not a
+  measurement.
+- I gave no number for files of A that fail in another way: three did, and the day's earlier logs
+  show each of them changing before the repair.
+
+## Part 14: Cycle 3, the unknown-layout comments and three repeats of `lib/core/tests/alloc/` (request 034), recorded at 21:44, before any program was built or run for it
+
+Compiler: v0.3.96 as in part 13, unchanged. What I know: 17 compile errors of batches A and B
+report their message 11 lines further down than in the reference, in files of different
+programs; the patch adds a line only where it keeps an old reservation. `heap_set_fmt` passed in
+the reference and in both full runs and was stopped by the 10-second limit once, in batch B on
+the repaired compiler; its two tests set and read a `Heap[I32]` and use no enum of their own; two
+other files of batch B were stopped by the same limit in the reference only. What I do not know:
+which enums the comments name, whether a plain `tml build` of a scratch program loads the types
+a test run loads, and how a test of the group behaves when the group runs alone, under less
+load than inside the batch. The voices' gate predictions in outputs 023 are not touched. Numbers
+continue part 13.
+
+| # | Prediction | Wrong if |
+|---|---|---|
+| 108 | No generated code of the gate runs is kept on disk: the inspection needs a new build | a kept file of a gate test is found |
+| 109 | The generated code of a gate test that fails to compile holds "payload layout unknown" comments, and exactly 11 of them stand before the line of the error (80%) | another count, or none |
+| 110 | The scratch program built with `tml build` holds fewer comments than the gate test, possibly none: it loads fewer library types (60%) | it holds the same comments |
+| 111 | At least 8 of the comments of the gate test give the reason "no recorded field list" for a named type; none gives a union, a packed or SIMD type, or an alignment above 8 (70%) | another reason dominates |
+| 112 | None of the commented variants has two or more fields (65%); if one has, it holds a named type declared after the enum in the same unit | stated uncertainty |
+| 113 | `heap_set_fmt` passes in all three repeats of its group (80%); it fails in all three with 10%, and is mixed with 10% | stated uncertainty |
+| 114 | The other 44 files of the group pass in every repeat (90%) | one of them does not pass in some repeat |
+| 115 | Each repeat builds the two programs of the batch, `core_alloc_1` with 25 files and `core_alloc_2` with 20, and takes between 1.5 and 5 minutes | another grouping, or a time outside the range |
+| 116 | The watchdog ends nothing (95%) | stated uncertainty |
+
+Three passes of `heap_set_fmt` will show that the failure did not come back; they will not show
+that the patch had no part in it, because the group alone runs under less load than the batch.
+
+## Outcome of part 14 (added 2026-12-05 at 22:03, after the runs of 21:44:55 to 21:47:28 and the three repeats of 21:49:09 to 21:56:03; the predictions above are unchanged)
+
+Record: `llm-council/bench/2026-12-05-cycle3-unknown-layouts-and-alloc-repeats.md`.
+
+| # | Result |
+|---|---|
+| 108 | held: nothing of the gate runs is kept on disk |
+| 109 | held: 11 comments before the line of the error, in the text built the way the gate builds it (error at line 4934, the position of batch A) |
+| 110 | held: the scratch program holds none |
+| 111 | held: 11 of 11 give "no recorded field list" for a named type |
+| 112 | held: every commented variant has one field (ten `Err(E)` of `Outcome`, one `Just(T)` of `Maybe`) |
+| 113 | held: `heap_set_fmt` passes in the three repeats |
+| 114 | held: the other 44 files pass in every repeat |
+| 115 | held: `core_alloc_1` with 25 files and `core_alloc_2` with 20; 2 min 01 s, 2 min 05 s, 2 min 05 s |
+| 116 | held: the watchdog ended nothing |
+
+Not foreseen:
+
+- A small run does not build the text of a large one. The library text is put in front of a
+  test only when the run has 32 files or more, so the same test fails at line 574 in a small run
+  and at line 4934 in a batch. I had expected "fewer library types", not another text; the first
+  three sources I tried were empty for that reason.
+- `Maybe__T`, an instance named after a type parameter, in the library text.
+- `option_unit` compiles and passes alone and fails to compile inside its group.
+
+All nine held, which says little: the numbers I gave were between 60% and 95%, and the two I was
+least sure of (110, 112) are the ones the request turned on.
+
+## Part 15: Cycle 3, batches C and D of the gate on the repaired compiler (request 035), recorded at 22:05, before either batch was started
+
+The repaired compiler is the unchanged v0.3.96 of parts 13 and 14. The reference is one run of
+each batch on v0.3.95: C, 397 files in 28 programs, 341 pass, 56 do not (13 at compile, 38
+crash, 4 time out, 1 fails); D, 485 files in 44 programs, 406 pass, 79 do not (37 at compile, 27
+crash, 13 time out, 2 fail). What is known about noise in these folders: the second pass on the
+same binaries changed 12 of the 211 files of `std/db`, `std/http` and `std/protobuf`, 6 of them
+from not passing to passing and none the other way; but 8 files of `db` and `http` that passed
+in the full run of midday crash in reference C, and one program of `std/http` kept running for
+seven minutes in the second pass (G-200). Batch B showed that a 10-second limit can stop a file
+under the load of a batch and not when its folder runs alone. So a file that passes in the
+reference and not here is expected by noise alone in C; it would say nothing by itself, and the
+repeats decide. The voices' gate predictions in outputs 023 are not touched. Numbers continue
+part 14.
+
+| # | Prediction | Wrong if |
+|---|---|---|
+| 117 | C and D: the planned programs are the observed ones, 28 and 44, with the files of the reference | a program or a file differs |
+| 118 | C: at least one file goes from passing to not passing (55%); every such file is in `std/db` or `std/http` (80%); at most 6 do | 7 or more do, or one outside the two folders (stated uncertainty) |
+| 119 | C: between 1 and 8 files go from not passing to passing, all in `std/db` or `std/http`, none among the 13 that do not compile | none, 9 or more, or a file that did not compile passes |
+| 120 | C: the 13 files that fail at compile are the same 13 with the same class | the set or a class changes |
+| 121 | C and D: no file that compiles in the reference fails to compile here (90%) | stated uncertainty |
+| 122 | C and D: where a compile message names a position in the generated code after the library text, the position is 11 lines further down than in the reference, as in A and B (75%) | stated uncertainty |
+| 123 | C: the watchdog ends nothing (60%); if it ends a program, it is one of `std/http` | it ends a program of another folder |
+| 124 | D: no file goes from passing to not passing (55%); at most 4 do; any that does is in a folder with crashes or time-outs in the reference (`net`, `thread`, `sync`, `ia`, `observable`, `json`, `protobuf`) (75%) | 5 or more do |
+| 125 | D: between 0 and 6 files go from not passing to passing, none among the 37 that do not compile | 7 or more, or a file that did not compile passes |
+| 126 | D: the 37 files that fail at compile are the same 37 with the same class; `std/protobuf` has at most 2 passing files of 17 (reference: 1) | the set or a class changes; 3 or more pass |
+| 127 | D: the watchdog ends nothing (85%) | stated uncertainty |
+| 128 | Elapsed: C 12 to 18 minutes, D 19 to 27 minutes, when nothing is ended by the watchdog | outside either range |
+| 129 | Totals: C 335 to 348 passing, D 400 to 412 passing | outside either range |
+| 130 | Commit, binaries, patch and inputs are identical before and after each batch (95%) | stated uncertainty |
+| 131 | Both batches end before the cap of 23:03:37 (80%) | stated uncertainty |
+
+Expected status changes, in one line: in C a handful of files of `db` and `http` change in both
+directions, as they did between runs of the same binaries; in D few or none change. I expect no
+change that the repair explains in either direction, and I would not be able to tell one from
+noise in these two folders without the repeats.
+
+A file that passes in the reference and not here is a regression candidate until its whole group
+has been run three more times in a later request; a file that fails there and passes here is not
+attributed to the repair without repeats.
+
+## Outcome of part 15 (added 2026-12-05 at 22:52, after the runs of 22:05:05 to 22:19:27 and 22:19:50 to 22:42:24; the predictions above are unchanged)
+
+Record: `llm-council/bench/2026-12-05-cycle3-gate-repaired-CD.md`.
+
+| # | Result |
+|---|---|
+| 117 | held: 28 and 44 programs, every file in the program of the reference |
+| 118 | one file goes from passing to not passing, inside the bound of 6; the 80% part is wrong: it is `crypto/rsa`, not a file of `db` or `http` |
+| 119 | held, at the edge: 8 files, all of `std/http` |
+| 120 | held: the same 13 |
+| 121 | held: no new compile failure in either batch |
+| 122 | held: 35 of 35 positions are 11 lines further down |
+| 123 | held: the watchdog ended nothing in C |
+| 124 | wrong twice: three files go from passing to not passing (inside the bound of 4), and they are in `msgpack` (two) and `intern` (one), folders I had not named |
+| 125 | held: 1 file (`sync/once_lock_get`) |
+| 126 | held: the same 37; one file of `std/protobuf` passes |
+| 127 | held: the watchdog ended nothing in D |
+| 128 | held: 14 min 22 s and 22 min 34 s |
+| 129 | held: 348 (at the edge) and 404 |
+| 130 | held |
+| 131 | held: D ended at 22:42:24 |
+
+Not foreseen:
+
+- A pass that becomes a memory error. `msgpack/reader` and `msgpack/writer` passed in three
+  earlier runs and end with heap corruption here, and the third file of their program changed
+  its kind of failure in the same run. I had written that I expected no change the repair
+  explains; I cannot say from this run whether it explains this one.
+- Where the noise is. I had put it in `db` and `http`. `db` did not move at all; the changes
+  outside `http` are in `crypto`, `intern`, `msgpack` and `sync`.
+
+Two wrong out of fifteen, and both wrong ones are the predictions about where a lost pass would
+be: my picture of which folders are unstable came from two runs and was too narrow.
+
+## Part 16: Cycle 3, the repeats of the three folders with a lost pass (request 036), recorded at 22:55, before any run
+
+Request 036 (recorded 22:53:39, cap 23:53:39): `lib/std/tests/msgpack/` three times, a
+conditional diagnosis if `reader` or `writer` fails, then `lib/std/tests/crypto/` and
+`lib/std/tests/intern/` three times each, on the unchanged v0.3.96.
+
+Known before the runs, from the runner's code (`testing_compile_parallel.cpp`, the condition
+`total_files_for_fastpath >= 32`): the three folders have 3, 25 and 1 files, so none of these
+runs builds the captured library text that every test of batches C and D received. The repeats
+therefore build the library code by the other path. I cannot remove that difference with the
+flags of the batch; an environment variable (`TML_STDLIB_FASTPATH=1`) forces the text on, and
+the batch did not use it.
+
+I hold two readings of the `msgpack` result with about equal weight, and they predict
+differently: (a) the failure needs the captured library text, where the type lines of an
+`enum` are written in another order: then the small runs pass; (b) the repair enlarged
+`MsgPackValue` (its `Bin` and `Ext` variants hold a struct, which the old rule counted short)
+and some code still sizes the value by another rule: then the small runs fail every time.
+
+| # | Prediction |
+|---|---|
+| 132 | `msgpack`, three runs: `reader` and `writer` both pass in all three (50%). The three runs agree with each other for these two files, whichever way (85%) |
+| 133 | `msgpack/float_bin_ext` does not pass in any of the three runs (70%): a memory error or the 10-second limit |
+| 134 | If `reader` or `writer` fails in a repeat: alone (`--no-suite`) each of the three files ends as it does in the group (80%); the type line of `MsgPackValue` in the generated code reserves at least the padded size of `ExtValue` (90%); the generated code shows at least one store, load or copy of a `MsgPackValue`, or of an `enum` instance holding one, wider than the room of its destination (45%) |
+| 135 | If that file is run under the allocator quarantine: it still fails (60%); the quarantine reports a double free (10%) |
+| 136 | `crypto`, three runs: `rsa` passes in all three (75%); every file of the folder that passes in reference C passes in all three (65%). If `rsa` does not pass, it is the 10-second limit again, not a crash (90%) |
+| 137 | `intern`, three runs: `basic` passes in all three (80%) |
+| 138 | Each run plans and builds the programs of the reference for its folder: one program of 3 files, one of 25, one of 1 (90%) |
+| 139 | Elapsed per run: `msgpack` under 90 s, `crypto` under 240 s, `intern` under 60 s (70%); everything ends before the cap (85%) |
+| 140 | Commit, binaries, patch and inputs identical before and after every run (95%); the watchdog ends nothing (90%) |
+| 141 | If `reader` and `writer` pass in the three small runs and time is left after `crypto` and `intern`, I add one run of the `msgpack` folder with the captured library text forced on, outside the three protocol repeats and reported as a deviation. In that run `reader` and `writer` fail as in batch D (65%) |
+
+The five voices' predictions of outputs 023 are not touched.
+
+## Outcome of part 16 (added 2026-12-05 at 23:26, after the runs of 22:55:50 to 23:10:39 and the direct runs that ended 23:22; the predictions above are unchanged)
+
+Record: `llm-council/bench/2026-12-05-cycle3-candidate-repeats.md`.
+
+| # | Result |
+|---|---|
+| 132 | held: `reader` and `writer` pass in the three runs, and the runs agree |
+| 133 | held: `float_bin_ext` ends with heap corruption in the three runs |
+| 134 | not triggered by the repeats. In the direct runs the 80% part is wrong: alone `reader` and `writer` end with heap corruption, in the group they pass. On the path read, the generated code shows no store wider than its destination; it shows two drops of one pointer |
+| 135 | it still fails under the quarantine; the quarantine reports a double free, which I had put at 10% |
+| 136 | first part held: `rsa` passes three times. Second part wrong: `key`, a reference pass, is ended once |
+| 137 | wrong: `intern/basic` is ended in the third run |
+| 138 | held |
+| 139 | held: 19 s, 140 to 152 s, 11 to 12 s; the last runner run ended at 23:10:39 |
+| 140 | held |
+| 141 | wrong: with the captured library text forced on, `reader` and `writer` pass |
+
+Not foreseen:
+
+- That the limit named in a time-limit message is not the limit applied: the message says
+  10,000 ms, the program ends a normal test at 100 ms. I had explained three results of the
+  day by "the load of the batch" without asking how a program that runs for two seconds
+  could wait ten.
+- That a file's outcome depends on its place in the process: `reader` and `writer` pass after
+  a file that crashed and fail alone.
+
+Neither of my two readings of `msgpack` was what was found. Both looked for the cause in the
+change under test. The cause was in the way the result is produced, and I found it only when
+I ran the test program itself and read what it printed.
+
+## Part 17 — request 037: the imported enum and the declaration order (recorded 2026-12-05 at 23:35, before any build of these cases)
+
+Nothing of this part has been compiled or run when it is recorded: no check, no build, no
+IR. The six prepared sources were written in an earlier request and never built.
+
+### Case inventory (twelve programs, four modules; SHA-256 of each source)
+
+| SHA-256 | Bytes | Predicates | Source |
+|---|---|---|---|
+| `cd654b0ec541fb5141199e1ec88d854dd6823d26ad8c40c71b78acee43beda09` | 1575 | 0 | `.sandbox/layout_h3_mod.tml` |
+| `9da81c662b16a6cfbf6ea9c247b324c8c1ddb93ad8d70ca40d05613c0774930e` | 4692 | 17 | `.sandbox/layout_h3a.tml` |
+| `9b63531550dec0bdfd71e4da0c8c4196a7f9d6b0a12e66a5f27cc37b08b536a9` | 6174 | 17 | `.sandbox/layout_h3a_loc.tml` |
+| `40084cae9613f3a040648fc02127ea0b1e60af36ea57f2bced2c6fbbb809363f` | 5421 | 22 | `.sandbox/layout_h3b.tml` |
+| `7dd31e8d9f837bf1c5d0411ed4f9c967e31775f965096c2e9e5a12363aea63a1` | 6903 | 22 | `.sandbox/layout_h3b_loc.tml` |
+| `4a1655592a672dbe5e7b436445c51e258c26911318a3990e45cd0df8022d3a00` | 4983 | 20 | `.sandbox/layout_h3c.tml` |
+| `7f064066063c83b506c24ba16355d28216920b8b0c4ef857abfb5000831c078d` | 6465 | 20 | `.sandbox/layout_h3c_loc.tml` |
+| `284a6db1ab244babfafd0b2ecddb818aacee94e759e1cc4c845af0774a38d6b2` | 954 | 0 | `.sandbox/layout_h3g_mod.tml` |
+| `2e51ca062b903ff96af9c275837973d90db82b6cbe2770664bbeed7cc440e6ef` | 6326 | 26 | `.sandbox/layout_h3g.tml` |
+| `80e39b3abab1391a224139fd45c7a6e839d286a2b6aa47fd7dc178477de3953b` | 7269 | 26 | `.sandbox/layout_h3g_loc.tml` |
+| `c587fdb1be9523664a806f8c1ac8bc5e9dbb5e87f7f1909617189eabf42637c4` | 1277 | 0 | `.sandbox/layout_h3e_mod.tml` |
+| `cd1a66cbc4f7cf29a2c9b7faa635d44ea8cde5eedce3da77407e04c60a28067b` | 4790 | 21 | `.sandbox/layout_h3e.tml` |
+| `315982bb76e0051647d4eb6eea9d3a8d186b1692c8784115b7ce76525cfe53f4` | 5986 | 21 | `.sandbox/layout_h3e_loc.tml` |
+| `db7e1bb69071841b1fbfa5c1297b66fd1d840ed8343995aa6f2750e8b8d9ebc5` | 1268 | 0 | `.sandbox/layout_h3d_mod.tml` |
+| `226f2b3ca40dd877ccdfacc80d8db9235c80226ef35b3336ff5907652233e5e8` | 4761 | 21 | `.sandbox/layout_h3d.tml` |
+| `2276cac972c0c6f898cc74fbee2fcd12151128b768db9e269b2108135a9dc804` | 5957 | 21 | `.sandbox/layout_h3d_loc.tml` |
+
+Every program prints one line per predicate to stderr and exits with the number of the first
+failed predicate. The values are explicitly typed and the same on both sides of a pair; the
+two sentinels are `1229782938247303441i64` and `2459565876494606882i64`.
+
+| Pair | Control | Subject | What differs | Comparison of request 037 |
+|---|---|---|---|---|
+| P1 | `layout_h3a_loc` | `layout_h3a` + `layout_h3_mod` | the two enums and their helper functions are in the same file, or imported | local declaration against imported enum, non-generic, in locals and across calls (no sentinel in this pair) |
+| P2 | `layout_h3b_loc` | `layout_h3b` + `layout_h3_mod` | the same | the same, with the enum held by a struct of the using file between two sentinels |
+| P3 | `layout_h3c_loc` | `layout_h3c` + `layout_h3_mod` | the same | the same, with the enum held by an instance of a generic struct between two sentinels |
+| P4 | `layout_h3g_loc` | `layout_h3g` + `layout_h3g_mod` | the same | local declaration against imported enum, generic enum used with `I64` |
+| P5 | `layout_h3e_loc` | `layout_h3e` + `layout_h3e_mod` | the same | local against imported, the enum declared before the struct that holds it |
+| P6 | `layout_h3e` + `layout_h3e_mod` | `layout_h3d` + `layout_h3d_mod` | the order of two declarations in the imported module | imported enum declared before the containing struct against the struct declared first |
+| P7 | `layout_h3e_loc` | `layout_h3d_loc` | the order of two declarations in one file | the same order change with no import: tells an effect of the order from an effect of the import |
+
+Reused unchanged: `layout_h3_mod`, `layout_h3a`, `layout_h3b`, `layout_h3c`, `layout_h3d_mod`,
+`layout_h3d`. Written for this request by `.sandbox/c037_make_cases.py`: each `_loc` file is
+its importer with the `use <module>::{...}` line replaced by the text of the module without
+`pub`; `layout_h3e_mod` is `layout_h3d_mod` with the two type declarations swapped;
+`layout_h3e` is `layout_h3d` importing it; `layout_h3g_mod` and `layout_h3g` are new. In a
+`_loc` file the declarations stand where the import stood, so the enum is declared before the
+struct of the using file in every `_loc` file except `layout_h3d_loc`.
+
+### Layouts derived from the code of v0.3.96
+
+- `V(I32, I64, I32)`, `L(I32, I64, I32)`, `GV(I32, I64, I32)`: fields at payload bytes 0, 8
+  and 16, extent 24; the old sum is 16. Declaration site A1 or instance site A2 writes
+  `{ i32, [3 x i64] }`: 32 bytes.
+- `W(I8, I64, I8)`: fields at 0, 8 and 16, extent 24; the old sum is 10. `{ i32, [3 x i64] }`.
+- A struct `{ i64, <enum>, i64 }`: 48 bytes, the enum at 8, the second sentinel at 40.
+- Site A5 writes `{ i32 }` for a non-generic enum of an imported module that has no type
+  line yet when a struct that holds it is declared. With that line the enum is 4 bytes, the
+  struct `{ i64, { i32 }, i64 }` is 24 bytes, and a store of the third field ends 24 bytes
+  after the start of the payload, past the end of the struct.
+
+### Predictions (voice B)
+
+142. `layout_h3a_loc` compiles; 17 of 17 predicates hold and the exit is 0 in nine of nine
+     runs; both enums have `{ i32, [3 x i64] }`. 90%.
+143. `layout_h3a` gives the same result as its control, with the same two type lines. 75%.
+     It fails to compile for a reason that is not the layout: 15%.
+144. `layout_h3b_loc`: 22 of 22, nine of nine; the struct is 48 bytes with the second
+     sentinel at 40. 88%.
+145. `layout_h3b` gives the same result as its control. 70%. The struct of the using file
+     makes site A5 write a tag-only line for the imported enum, and a sentinel or a size
+     predicate fails: 20%.
+146. `layout_h3c_loc`: 20 of 20, nine of nine. 85%.
+147. `layout_h3c` gives the same result as its control. 70%.
+148. `layout_h3g_loc`: 26 of 26, nine of nine; the instance has `{ i32, [3 x i64] }`. 85%.
+149. `layout_h3g` gives the same result as its control. 60%. The compiler refuses it (an
+     imported generic enum built with a qualified variant, or its size asked from another
+     file): 25%. It compiles and a predicate fails: 15%.
+150. `layout_h3e_loc`: 21 of 21, nine of nine. 88%.
+151. `layout_h3e` gives the same result as its control. 70%.
+152. `layout_h3d_loc` (struct first, one file): 21 of 21. 65%. I have not read what the
+     struct declaration does with a local enum that has no line yet.
+153. `layout_h3d` (struct first, imported module) does not pass: its IR holds a tag-only
+     line for `LateEnum`, the size predicate (number 3) fails, and a sentinel predicate
+     fails or the program is ended. 60%. It passes: 25%. It fails to compile: 15%.
+154. Every case is deterministic: its three IR files are identical apart from lines that
+     name the build, and its nine outputs are identical once the memory-tracker warning
+     lines are removed. 85%.
+155. For every pair in which both sides pass, the two outputs are identical line for line
+     (the labels are the same on both sides). 60%.
+156. In every case whose enum lines are `{ i32, [3 x i64] }`, no load or store of a payload
+     field ends after byte 24 of the payload. 85%.
+157. The line of an imported non-generic enum is written by the repaired declaration site
+     (A1), reached through the module path, in `layout_h3a`, `layout_h3b`, `layout_h3c` and
+     `layout_h3e`. 65%. I cannot tell the producer from the artifacts alone with certainty:
+     30% that the attribution stays ambiguous for at least one case.
+
+### Addition to part 17 (recorded 2026-12-05 at 23:45, after the twelve cases of the inventory were built and run, before any build of the three programs added here)
+
+What is already known when this is recorded: the twelve cases were built and run and their
+IR was read (the outcome section below says what was found); three local twins were refused
+by the compiler and replaced by a second form with one added import line (`_loc2`, hashes in
+the table). The code of the type sites was then read: the struct-before-enum cases do not
+reach the tag-only branch of site A5, because an earlier phase writes the enum's line for
+every struct of an imported module. By that code, the branch is reached when the imported
+module declares only types (it has no function, so its declarations are not generated) and
+a struct of the importing file is the first thing that needs the enum's line. Nothing of
+the three programs below has been compiled.
+
+| SHA-256 | Bytes | Predicates | Source |
+|---|---|---|---|
+| `84a0e7670952aed9f356e4916012423682de0db6467474e26117c375a2a40e7e` | 6308 | 17 | `.sandbox/layout_h3a_loc2.tml` |
+| `a6e83967c7c30cfa75a129c4b2803ab35b08235cfc6d182fee1ee062a3e44a9f` | 6120 | 21 | `.sandbox/layout_h3e_loc2.tml` |
+| `c8e6a76ee45c9a28b792655794cae82df829ac88aedf32dd646dec259d442163` | 6091 | 21 | `.sandbox/layout_h3d_loc2.tml` |
+| `76d862f089016960608bdc9f2003e2b4b637a5670a679805f2273a9515c8bba3` | 275 | 0 | `.sandbox/layout_h3t_mod.tml` |
+| `b955ccff194e4ca7c62b753b8a66103c38468cbca4f15d386d830c05e1477f06` | 3424 | 12 | `.sandbox/layout_h3t.tml` |
+| `3ad92ed5efa53d35e17645c1d5b9acd41c1485bb645ea44008f21a26c27b2cdc` | 3751 | 12 | `.sandbox/layout_h3t_loc.tml` |
+| `ba108ab66f2b0dc47810848f54cdab8271c00ec463cdce410b9e6170e4e6877f` | 339 | 0 | `.sandbox/layout_h3u_mod.tml` |
+| `876a441a087eba0cd81b4267d91f64cbda90b0445f17a5987bc79e7811078171` | 3424 | 12 | `.sandbox/layout_h3u.tml` |
+
+| Pair | Control | Subject | What differs |
+|---|---|---|---|
+| P8 | `layout_h3t_loc` | `layout_h3t` + `layout_h3t_mod` | the enum is declared in the same file, or in an imported module that declares nothing else |
+| P9 | `layout_h3u` + `layout_h3u_mod` | `layout_h3t` + `layout_h3t_mod` | the imported module has one function besides the enum, or none |
+
+158. `layout_h3t_loc`: 12 of 12 predicates, nine of nine runs; `{ i32, [3 x i64] }`. 88%.
+159. `layout_h3u` gives the same result as that control. 75%.
+160. `layout_h3t`: its IR holds `%struct.OnlyEnum = type { i32 }`, written by site A5, and
+     either the executable is refused (a field address names a payload the type does not
+     have) or it builds and a predicate fails. 50%. The line is complete and everything
+     passes, because another site writes it first: 40%. The compiler refuses the program
+     for another reason: 10%.
+
+### Outcome of part 17 (added 2026-12-05 at 23:54, after the runs of request 037)
+
+Record: `llm-council/bench/2026-12-05-cycle3-imported-layout-probes.md`. Fourteen held, four
+were wrong, one half.
+
+- 142 wrong as written. `layout_h3a_loc` did not compile: a file with no import and no
+  generic declaration is built by the MIR pipeline, which refused it with an internal
+  error, three builds of three. Its second form, with one import line added, passes 17 of
+  17 in nine of nine runs with the two expected type lines.
+- 143 held. `layout_h3a` gives the output of that second form, line for line.
+- 144 held. 22 of 22, nine of nine; the struct is 48 bytes, the second sentinel at 40.
+- 145 held. The tag-only alternative (20%) did not happen in this form.
+- 146 held. 147 held. 148 held.
+- 149 held (60%). The imported generic enum compiles with a qualified variant and its size
+  can be asked from the other file; the 25% refusal did not happen.
+- 150 wrong as written, as 142: refused by the MIR pipeline; the second form passes 21 of 21.
+- 151 held.
+- 152 wrong as written, as 142; the second form passes 21 of 21. What I said I had not read
+  is now read: for a local enum the struct declaration writes nothing, and the enum's own
+  declaration writes the full line afterwards.
+- 153 wrong (60%). The struct-first imported module passes, 21 of 21 in nine of nine runs;
+  the 25% alternative held. A phase before the declarations walks the structs of an
+  imported module, and the registry site writes the enum's line with aligned fields, so the
+  tag-only site is never asked.
+- 154 held. Three identical IR files for each of the fifteen programs that produced IR;
+  nine identical outputs for each of the fourteen that ran.
+- 155 held, for every pair with both sides built.
+- 156 held. The largest end is 20 (17 for the `I8` shape).
+- 157 half. By the code the line is the declaration site's in `layout_h3a`, `h3b` and `h3c`;
+  in `layout_h3e` it is the registry site's, because that module has a struct that holds the
+  enum. The artifacts cannot tell the two sites apart on v0.3.96, as I had allowed for.
+- 158 held. 159 held.
+- 160 held (50%). `layout_h3t`: the tag-only line, and the executable refused three times of
+  three with `invalid getelementptr indices`.
+
+What I got wrong and why. Twice I reasoned about one pipeline only. For 142, 150 and 152 I
+did not ask which pipeline builds a file with no import; the answer was in fact 6 of the
+compiled state (the generator is chosen per file). For 153 I took the hypothesis of reply
+035, which rested on reading one site, and did not read the phase that runs before it. The
+prediction that held at 50% was made after reading that phase.
+
+## Part 18 — request 038: the regression tests in the tree (recorded 2026-12-05 at 23:57, before any test file is written or run)
+
+Request 038 asks for the permanent regression tests under
+`compiler/tests/compiler/regression/`, each new file run alone, the group
+`compiler/tests/compiler/` run once, and the standalone probes built and run again; the
+compiler and its binaries stay as they are. Planned files, each converted from a measured
+probe with every predicate kept as an assertion: three fields (`layout_ha`, the Cycle 2
+reproducer in its five stages), struct controls (the struct part of `layout_probe`), mixed
+widths (`layout_hb`), generic (`layout_hg`), tuple and small fields (`layout_he`).
+
+161. Every new test file, run alone, passes with every assertion true and exit 0. 70% for
+     all of them together; about 88% for each one.
+162. At least one converted file needs a correction of the test source before it compiles
+     or passes (a name collision, a type in an assertion, a form the test framework does
+     not take); none needs a change of an expected value. 70% that a correction is needed;
+     90% that no expected value changes.
+163. Every new test file is built by the AST generator, as the section comments of its IR
+     show. 90%.
+164. In the IR of the three-fields test the enum has `{ i32, [3 x i64] }` and no payload
+     access ends after byte 24. 90%.
+165. In the run of the whole group the new files pass. 80%.
+166. In that run, every file that passed in the repaired gate run of part A passes again.
+     65%. One to three files change their outcome, none of them an enum test: 28%. More: 7%.
+     A changed file would most likely carry the time-limit text (fact 42 of the compiled
+     state).
+167. The new files change which test program holds which file for at least ten older files
+     of the group. 70%.
+168. The five standalone probes, three builds and three runs each, give the outputs of the
+     matched validation: every predicate true, exit 0, in 45 of 45 runs. 92%.
+169. The work fits the hour, including the record. 55%. If it does not, the tests that are
+     in the tree are reported with what was run and the rest is named as not done.
+
+### Outcome of part 18 (added 2026-12-06 at 00:26, after the runs of request 038)
+
+Record: `llm-council/bench/2026-12-06-cycle3-regression-tests.md`. Eight held, one half.
+
+- 161 held. Five files, five passes alone, exit 0; the built programs run directly give a
+  pass event in 15 of 15 runs.
+- 162 half. No expected value changed: 270 pairs of label and expected value equal to the
+  probes'. The predicted correction of a test source (70%) did not happen: the five
+  conversions compiled and passed at the first attempt. The estimate rested on no measured
+  rate.
+- 163 held. Not only by the section comments of the IR of `tml build`: under the harness,
+  where no IR is kept, the objects hold the thunk names that only the AST generator writes,
+  one per `@test` function, in the alone runs and in the group run.
+- 164 held. `{ i32, [3 x i64] }`; the largest end of a payload access is 20 of 24.
+- 165 held. Five of five pass in the group, all in one program.
+- 166 held. 226 of 226. One file went the other way, from the time-limit text to a pass.
+- 167 held. Exactly ten older files changed program: the estimate was at its lower edge.
+- 168 held. 45 of 45, every output and every IR identical to the matched validation.
+- 169 held. The runs ended at 00:19:56 and the reply was written at the time in this
+  heading, before 00:55:26.
+
+All nine predictions were on the passing side: this part does not show whether voice B can
+predict a failure of these tests. The one that would, their behaviour on the unrepaired
+compiler, was not run.
