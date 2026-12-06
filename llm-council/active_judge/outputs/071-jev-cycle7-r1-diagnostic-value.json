@@ -1,0 +1,63 @@
+{
+ "request": {
+  "label": "cycle7-r1-diagnostic-value",
+  "state": {
+   "lock": {
+    "file": "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md"
+   },
+   "results": {
+    "file": "llm-council/bench/2026-12-06-cycle7-r1-results.md"
+   },
+   "review": {
+    "file": "llm-council/active_judge/queue/070-reply.md"
+   },
+   "positions": "Recorded outputs 069: A/E recommend induced-load matched diagnosis; C/F recommend fixed interleaving without induced load; D recommends blocked closure. All keep R2 unauthorized now. B's review corrects their factual premises: saved cmd.exe controls slowed within original failure window; same candidate later normal; sampled CPU load does not establish window conditions. B proposes symmetric fresh archive/image replica, not further ordinary repeats. No proposed replica outcome establishes historical cause or clears locked gate. Judge and D share model; do not privilege D.",
+   "decision_context": "Recommendation sought: spend bounded execution on diagnostic that can separate reproducible symmetric slowdown from candidate-specific sensitivity, or close blocked with exact missing evidence. No gate relaxation, production wiring, subsystem change or acceptance authorized. If replica selected, independent predictions and executable protocol verification still required before execution."
+  },
+  "questions": {
+   "next_action": {
+    "type": "choice",
+    "instructions": "Choose highest-value next action under locked stop rule and progress requirement. Weigh whether diagnostic changes concrete next repair decision despite not clearing acceptance.",
+    "criteria": {
+     "close_blocked": "Close Cycle 7 blocked: retain uncommitted unwired R1, preserve failures, record missing explanation and continuation decision; no further diagnostic this cycle.",
+     "freshness_replica": "Authorize preparation of B's bounded symmetric freshness diagnostic, subject to independent predictions and protocol verification; all original gates stay open.",
+     "ordinary_interleaving": "Prefer bounded unchanged-input full-suite U/P interleaving over freshness manipulation; diagnostic only, no gate clearance."
+    }
+   },
+   "historical_explanation": {
+    "type": "noul",
+    "instructions": "Probability saved evidence establishes sufficient explanation of original drain failures to satisfy locked R1 stop rule and permit R2 without relaxing gate."
+   },
+   "replica_value": {
+    "type": "noul",
+    "instructions": "Probability proposed freshness replica supplies decision-relevant new evidence beyond saved controls and alternation, sufficient to justify its bounded cost even though historical attribution remains unresolved."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "next_action": {
+    "type": "choice",
+    "choice": "freshness_replica",
+    "confidence": 0.88,
+    "probabilities": {
+     "close_blocked": 0.07,
+     "freshness_replica": 0.92,
+     "ordinary_interleaving": 0.01
+    }
+   },
+   "historical_explanation": {
+    "type": "noul",
+    "noul": 0.11
+   },
+   "replica_value": {
+    "type": "noul",
+    "noul": 0.58
+   }
+  },
+  "usage": {
+   "input_tokens": 8715,
+   "output_tokens": 94
+  }
+ }
+}

@@ -1,0 +1,47 @@
+**Position.** The sound contract is the sticky one shared by A, C, D and F: preserve parsed file outcomes, record every abnormal attempt independently, block command success and cache. E's absorption rule and status-0 requeue must be rejected. The minimal patch is A's boundary plus three additions A lacks: stale-cache invalidation, a JUnit synthetic error case, and a refusal gate for `--unified`.
+
+## Strongest objection to each contract
+
+**A.** Two holes. First, no JUnit representation of process failure; see below, its transitive-fix claim fails exactly on `g217_exit3`. Second, no invalidation of pre-patch cache entries: a false `all_passed` entry written by the current binary survives the patch and keeps skipping the suite (G-223 mechanism, file 26 §7), unless compiler-hash invalidation covers a runner-only rebuild, which file 26 §7 does not establish.
+
+**C.** Scope creep beyond the measured defects: requested-index validation, duplicate-outcome protocol failure, mandatory reports under `--quiet`, and full attempt records are all unmeasured-problem repairs riding on a false-pass fix. Each is defensible; together they threaten the one-hour and smallest-boundary constraints. HYPOTHESIS: the parser-validation items address no observed failure class in B1.
+
+**D.** Same bulk as C, plus routing coverage and link-fallback paths through the new finalizer in the same patch. That widens the blast radius into paths B1 never exercised (file 26 §8: coverage and link fallback read only). The rest is the strongest complete design.
+
+**E.** Absorption is the decisive flaw, detailed below. Also: the status-0 requeue of never-started files expands retry policy beyond the existing abnormal-only trigger (file 26 §4: retries arise only from branch A, which requires abnormal status), contradicting the constraint that retry policy stay untouched. And E's JUnit keeps `tests` at file count while adding a synthetic error case, making emitted elements disagree with the header count — internally inconsistent by E's own description.
+
+**F.** Insisting `--unified` join this patch breaks the smallest-boundary requirement for a path that is off by default and never reads status today (file 26 §8). F's per-attempt struct and fail-fast handling are otherwise the consensus core.
+
+## Required resolutions
+
+**Sticky abnormal attempt vs E's absorption for `retry_ok`.** Sticky wins. E absorbs an abnormal attempt when it emitted zero outcome lines and a clean solo retry resolved its files. FACT: `retry_ok`'s first attempt emits only `suite_start` before status 3 (B1 preparation §2 diff), so absorption would fire there. The absorbed suite then satisfies `all_passed` and is cache-skipped next run — recreating the G-223 shape, where one abnormal termination is hidden behind a cached pass and never re-executed. The locked gate says a pass after caught corruption clears nothing; the abnormal death is the failure evidence here, and absorption clears its aggregate effect. E's own risk note concedes absorption could mask real flakiness. RECOMMENDATION: reject absorption; `retry_ok` file stays passed, the status-3 attempt blocks suite success, cache and command exit.
+
+**Preserve reported passes vs aggregate unsuccessful execution.** Preserve passes, mark aggregate unsuccessful. All five voices converge; invalidation of real pass lines rewrites genuine evidence (the pass lines were emitted; file 26 §10). This is a contract choice, not a fact B1 measures — B1 measured only current behavior, and the oracle's "correct outcome" column encodes a file-level verdict, not a suite-level one.
+
+**Raw status per attempt vs one suite status.** One sticky flag plus first abnormal status suffices for correct exit and cache decisions (A demonstrates this). Per-attempt records (C/D/F, and E's `attempts` list) are required only to keep both `retry_ok` launches visible, which the plan's "process failure must remain visible" clause demands. RECOMMENDATION: a bounded attempt list (status + kind per launch) is part of the minimal patch; richer per-attempt diagnostics are optional.
+
+**Missing results after normal exit, without expanding retry policy.** Failed with an explicit no-result error, no requeue. A, C, D, F agree; only E requeues at status 0. The existing trigger is abnormal-only (file 26 §4); extending it to status 0 is a policy change disguised as accounting.
+
+**Fail-fast cancellation and stale cache entries.** G-222's zeroing block must additionally mark suites cancelled and `update_cache_entries` must skip them; `all_passed` must require `test_count > 0` (A/E minimal form is sufficient). Separately, pre-patch successful entries must be invalidated: either an accounting-version bump in the cache (C/D/F) or a FACT from B that a runner-only rebuild changes the compiler hash. A and E are silent here; silence is not acceptable because G-223 persists through exactly these entries.
+
+**JUnit with internally consistent counts.** Synthetic `<testcase>` carrying `<error>` per failed attempt, counted in both `tests` and `errors` (C/D). E's half-counted version is inconsistent; A's absence of any case is worse.
+
+**Assessment of A's JUnit claim.** False for the complete-pass case. A argues G-224 dies transitively because resultless files now carry failure text. That covers only files with missing outcomes. For `g217_exit3` — all files reported passed, then status 3 — no file gains a failure element, so JUnit renders green while the command exits 1. FACT basis: the JUnit writer emits failure elements only for non-passed files (file 26 §6, G-224). A needs the synthetic error case it omits.
+
+**E's retry rule vs existing trigger and corruption prohibition.** The trigger itself is untouched in E (still abnormal-only, never-started); the violation is absorption downstream of it, and the status-0 requeue is a separate expansion. Against the corruption prohibition: E's defense — that nothing was reported before the death, so no "pass after corruption" exists — is formally clean but defeats the gate's purpose, since a silent abnormal death is precisely the case where corruption would leave no protocol evidence. Do not infer real corruption from status 3 either way: FACT, generated programs return only 0, 1 or 99 (file 26 §2), so status 3 in B1 is fixture-synthetic and proves abnormal termination of unknown cause, nothing more.
+
+**Contract choices vs B1 facts.** B1 facts: current classifications, statuses, relaunch counts, durations (file 26 §10; B1 results §2). Contract choices: what `retry_ok` should aggregate to, whether process failure blocks cache, JUnit representation. Unmeasured and load-bearing: whether any real program exits 0 without result lines (file 26, "not known"); whether real suites exit nonzero after complete pass lines (A/E's disconfirmer); compiler-hash coverage of runner-only rebuilds; JUnit consumer tolerance of synthetic cases; G-222, G-223, G-224 are labeled INFERRED/NOT MEASURED in file 26.
+
+## Unified paths
+
+RECOMMENDATION: defer integration, and make `--unified` refuse execution with an explicit unsupported-accounting error until repaired (C/D's gate), rather than A/E's silent deferral, which leaves a known false-pass path live, and rather than F's same-patch integration, which breaks the size bound. Refusal costs nothing beyond runner-local accounting: `--unified` is off by default (file 26 §8), and coverage uses one-file programs, not unified (`cmd_test.cpp` 186), so no other subsystem's availability changes.
+
+## Essential vs optional
+
+Essential: unconditional raw-status capture; sticky process-failure flag plus attempt list; missing-outcome-becomes-failure at status 0; cache predicate (`test_count > 0`, `!process_failed`, `!cancelled`) with cancellation skip and stale-entry invalidation; command-exit term; JSON fields; JUnit synthetic error case; pure-classifier seam. Optional, defer with tracking: timeout diagnostic wording (G-201 misquote — classification of 99 already exists); explicit outcome enums; parser validation of retry indices and duplicates (file 26 §4 hole is real but unmeasured); quiet-mode report writing; per-attempt stderr retention.
+
+## Seam and matched protocol
+
+RECOMMENDATION: the permanent seam is a pure `classify(expected, reported, status, stopping) -> dispositions + suite flags` used by both production paths, tested in a target that builds — FACT, `testing_coordinator_test.cpp` sits in the non-building program (file 26 §9, G-100), while `tml_process_tests` builds (B1 preparation §2). The cheapest matched protocol: unchanged vs patched runner, same six fixture copies and placeholders, `--no-suite --no-fail-fast`, JSON and JUnit requested per run, a traced arm for raw attempt statuses, plus (a) a cache pair run twice without removing `tests.json`, (b) a fail-fast pair for G-222, and (c) a five-role subset excluding `unresolved_exit3` so command exit discriminates 0 vs 1 — without the crash role, baseline exits 0 and any correct patch exits 1. Feasibility review by B precedes any locked predictions.
+
+**Evidence that changes my position:** measurement that real suites legitimately exit nonzero after complete pass lines (demotes sticky failure to warning); B finding compiler-hash invalidation already covers runner-only builds (drops the version bump); B finding no buildable unit-test target within the hour (falls back to the real-runner script as sole seam).

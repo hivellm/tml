@@ -1,0 +1,78 @@
+{
+ "request": {
+  "label": "cycle7-blocked-disposition",
+  "state": {
+   "contract": {
+    "file": "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md"
+   },
+   "replica_lock": {
+    "file": "llm-council/active_judge/docs/16-cycle7-freshness-replica-lock.md"
+   },
+   "r1": {
+    "file": "llm-council/bench/2026-12-06-cycle7-r1-results.md"
+   },
+   "corrections": {
+    "file": "llm-council/active_judge/queue/070-reply.md"
+   },
+   "replica": {
+    "file": "llm-council/bench/2026-12-06-cycle7-freshness-replica-results.md"
+   },
+   "disposition": "Recommendation: close Cycle 7 blocked, retain isolated uncommitted R1 as incomplete work, authorize no integration. Finalizer has no production caller; B1 matched repaired-runner validation not performed. Original drain failures remain unexplained. Replica category (d) cannot clear gate under its explicit lock. Further quiet-machine retries would repeat later greens without explaining original failures. Missing decision: evidence-backed bounded diagnosis that can resolve original blocker without relaxing gates; otherwise impasse goes to owner. Earlier D supported blocked closure; assess independently. E/F opposed further diagnostic spending. No production repair rejection can be inferred solely from timing failures."
+  },
+  "questions": {
+   "disposition": {
+    "type": "choice",
+    "instructions": "Choose disposition consistent with locked gates and measured evidence.",
+    "criteria": {
+     "close_blocked": "Close incomplete; preserve R1 uncommitted, no R2 authorization, record exact blocker and missing decision.",
+     "continue_diagnosis": "Keep cycle open for another discriminating bounded diagnosis; current record must justify its value without gate relaxation.",
+     "advance_r2": "Authorize integration from current evidence.",
+     "reject_r1": "Reject finalizer as demonstrated cause of failures."
+    }
+   },
+   "clearance": {
+    "type": "noul",
+    "instructions": "Current evidence satisfies locked R1 gate and permits R2 without changing acceptance rules."
+   },
+   "causality": {
+    "type": "noul",
+    "instructions": "Evidence establishes R1 finalizer change caused original drain timing failures."
+   },
+   "completion": {
+    "type": "noul",
+    "instructions": "Cycle 7 delivered validated production outcome-accounting repair, including matched B1 runner runs."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "disposition": {
+    "type": "choice",
+    "choice": "close_blocked",
+    "confidence": 0.97,
+    "probabilities": {
+     "close_blocked": 0.98,
+     "continue_diagnosis": 0.02,
+     "advance_r2": 0.0,
+     "reject_r1": 0.0
+    }
+   },
+   "clearance": {
+    "type": "noul",
+    "noul": 0.09
+   },
+   "causality": {
+    "type": "noul",
+    "noul": 0.03
+   },
+   "completion": {
+    "type": "noul",
+    "noul": 0.03
+   }
+  },
+  "usage": {
+   "input_tokens": 14471,
+   "output_tokens": 114
+  }
+ }
+}

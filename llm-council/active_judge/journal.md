@@ -3496,3 +3496,772 @@ Result: written to llm-council/active_judge/docs/14-next-cycle-plan.md (4849 cha
 
 Result: cycle closed: Recommendation: retain W0 as uncommitted candidate; production validation remains incomplete. Fact: B1 exposes shared false passes and incorrect report exit status, not W0-specific regression. Decision and dissent recorded in llm-council/active_judge/docs/13-w0-validation-blocked-decision.md. Next cycle: bounded outcome-accounting repair under llm-council/active_judge/docs/14-next-cycle-plan.md. Concurrent capture, clean burst regression and experimental-code removal remain unvalidated; enum acceptance gate stays open.
 
+## 2026-12-06 06:44:14: new cycle opened (brake and compilation counters reset)
+
+## 2026-12-06 06:44:14: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 06:44:25: step 128: read: Exact plan, factual dossier and B1 evidence needed before independent proposals.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/docs/14-next-cycle-plan.md",
+  "docs/analysis/general-review-2026-12/26-how-the-runner-decides-pass-or-fail-2026-12-06.md",
+  "llm-council/bench/2026-12-06-cycle6-b1-results.md",
+  "llm-council/bench/2026-12-06-cycle6-b1-preparation.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/docs/14-next-cycle-plan.md
+
+# Next cycle: bounded runner outcome-accounting repair
+
+## Question
+
+Recommendation: determine smallest isolated runner change that prevents measured false passes and preserves abnormal process status, without changing W0 pacing or weakening acceptance gates.
+
+Fact: Cycle 6 B1 found shared false passes in `g217_exit3`, `retry_exit3`, and `silent_exit0`; crash classification did not propagate into report `exit_code`. Sources: `llm-council/bench/2026-12-06-cycle6-b1-results.md`, findings G-217, G-220 and G-221 in `docs/analysis/general-review-2026-12/25-found-in-the-blocker-measurement-2026-12-06.md`.
+
+Fact: W0-specific regression was not demonstrated. Production validation remains incomplete. Source: `13-w0-validation-blocked-decision.md`.
+
+## Voices and sequence
+
+1. Consult A, C, D, E and F independently. Supply factual dossier, B1 measurements and owner's constraints, excluding B's implementation recommendations. Request minimal repair boundary, explicit outcome contract, risks and disconfirming evidence. Responses at most 10,000 characters.
+2. Conduct one cross-critique with proposals visible. Preserve dissent about attribution of process failures to already completed files and retry behavior.
+3. Ask B for adversarial code review: exit-status collection, missing outcomes, report propagation, retry semantics, feasible patch boundary and bounded test cost. Distinguish report status from actual command exit status; do not
+
+### 2026-12-06 06:44:51: step 129: consult: Dossier ready; independent repair proposals must precede cross-critique and B's implementation view.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle7-accounting-proposals",
+ "instruction": "Propose smallest runner-local outcome-accounting repair. Answer independently, at most 10000 characters. Label claims FACT with source, HYPOTHESIS, or RECOMMENDATION. Attached file 26 supplies factual dossier; B1 preparation supplies exact fixtures. No B implementation proposal supplied. Known options: conservatively invalidate file passes from abnormal processes; preserve parsed file outcomes but record independent process/suite failure that blocks successful command and cache; propose narrower alternative if sound. Specify exact contract for complete/partial/absent results with normal/abnormal exit, already-reported files, never-started files, retries, status 99, fail-fast cancellation, cache, JSON/JUnit and command exit. Distinguish entry return code from raw process status. Address retry_ok: B1 oracle calls recovered file passed after initial status 3; decide whether original process failure must remain independently visible and block aggregate success. Do not silently rewrite this oracle or erase attempt evidence. Explain smallest necessary patch boundary versus explicitly deferred paths, including --unified. Recommend permanent regression seam and cheapest matched real-runner experiment using unchanged and patched runner, same machine/fixture binaries/inputs/fixed pacing. Name metrics, proposed thresholds, controls, disconfirming evidence and risks; predictions will be locked separately after B verifies feasibility. Each code/experiment request must fit one hour. Constraints: W0 pacing, enum patch, libraries, warning policy, limits, watchdog and handle lifetime untouched; no W2, commit, push, worktree, repository copies or destructive git operations; scratch only .sandbox/; compiler builds only scripts\\build.bat; compiler-tml/ frozen; never read .env. Missing outcome never pass; pass after caught heap corruption clears nothing. W0 and historical enum gates remain open. Owner directs execution of council repair tasks, not redesign or gate relaxation.",
+ "attachments": [
+  "docs/analysis/general-review-2026-12/26-how-the-runner-decides-pass-or-fail-2026-12-06.md",
+  "llm-council/bench/2026-12-06-cycle6-b1-preparation.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/063-cycle7-accounting-proposals-A.md
+
+**Position.** The smallest sound repair is the judge's second option plus one addition: keep parsed file outcomes as evidence, but read the process status unconditionally, record an abnormal exit as an independent suite-level failure that blocks command success and the cache, and turn "no result line after exit 0" into a failure, never a pass or a hole. I reject invalidating already-reported passes (option one): it rewrites real evidence, and the B1 oracle shows the pass lines were genuinely emitted (file 26 §10). `--unified` is explicitly deferred.
+
+**FACT basis.** Status is read only when a started file lacks a result (G-217); silence plus exit 0 passes every file (G-220); a resultless file after exit 0 is counted nowhere and `tml test` can exit 0 (G-198); branch A reports `exit_code` 0 and loses the raw status (G-221); fail-fast cancellation caches never-started suites as passed (G-222); false passes are cached and skipped later (G-223); JUnit writes a counted-nowhere file as passing (G-224).
+
+## Proposed contract
+
+Terminology: **entry return code** is the value a file's generated entry returns, carried by the fail line (file 26 §2); **raw process status** is what `wait()` returns. The report must carry both; today they are conflated (G-221).
+
+1. Raw process status is read for every started program, in both the whole-file and one-file paths. Per suite, store `process_
+
+### 2026-12-06 06:47:30: step 130: consult: Proposals expose retry, report and scope conflicts; sole cross-critique must sharpen contract before B checks code feasibility.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle7-accounting-cross-critique",
+ "instruction": "Sole cross-critique. Read all attached proposals. Reply within 10000 characters. Label claims fact with source, hypothesis, or recommendation. Give strongest objection to each competing contract, factual corrections, remaining unmeasured claims, and smallest sound patch boundary. Resolve explicitly: sticky abnormal attempt versus E's absorption rule for retry_ok; preserve reported file passes versus aggregate unsuccessful execution; required raw status for every attempt versus one suite status; missing results after normal exit without expanding retry policy; fail-fast cancellation and stale successful cache entries; JUnit representation of process failure with internally consistent counts. Assess A's assertion that missing-result fixes alone repair JUnit when all files reported passes before abnormal exit. Assess E's retry rule against existing abnormal-only retry trigger and prohibition on clearing caught corruption. Distinguish expected contract choices from facts B1 measures. Unified options: integrate shared accounting now, explicitly defer with bounded acceptance claim, or refuse execution pending repair; state whether refusal changes subsystem availability beyond runner-local accounting mandate. Identify essential versus optional parser validation, quiet-report changes, timeout diagnostic changes and explicit outcome enums. Do not infer real corruption solely from status 3. Existing limits/watchdog/pacing stay untouched. Give minimal permanent regression seam and cheapest matched unchanged/patched protocol that distinguishes false aggregate success, file outcomes, report fields, raw attempt statuses and cache behavior. No final experiment predictions yet: B feasibility review precedes locked protocol. Preserve dissent; no new topic or second critique round.",
+ "attachments": [
+  "llm-council/active_judge/outputs/063-cycle7-accounting-proposals-A.md",
+  "llm-council/active_judge/outputs/063-cycle7-accounting-proposals-C.md",
+  "llm-council/active_judge/outputs/063-cycle7-accounting-proposals-D.md",
+  "llm-council/active_judge/outputs/063-cycle7-accounting-proposals-E.md",
+  "llm-council/active_judge/outputs/063-cycle7-accounting-proposals-F.md",
+  "docs/analysis/general-review-2026-12/26-how-the-runner-decides-pass-or-fail-2026-12-06.md",
+  "llm-council/bench/2026-12-06-cycle6-b1-preparation.md",
+  "llm-council/bench/2026-12-06-cycle6-b1-results.md",
+  "llm-council/active_judge/docs/14-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/064-cycle7-accounting-cross-critique-A.md
+
+**Position.** The sound contract is the sticky one shared by A, C, D and F: preserve parsed file outcomes, record every abnormal attempt independently, block command success and cache. E's absorption rule and status-0 requeue must be rejected. The minimal patch is A's boundary plus three additions A lacks: stale-cache invalidation, a JUnit synthetic error case, and a refusal gate for `--unified`.
+
+## Strongest objection to each contract
+
+**A.** Two holes. First, no JUnit representation of process failure; see below, its transitive-fix claim fails exactly on `g217_exit3`. Second, no invalidation of pre-patch cache entries: a false `all_passed` entry written by the current binary survives the patch and keeps skipping the suite (G-223 mechanism, file 26 §7), unless compiler-hash invalidation covers a runner-only rebuild, which file 26 §7 does not establish.
+
+**C.** Scope creep beyond the measured defects: requested-index validation, duplicate-outcome protocol failure, mandatory reports under `--quiet`, and full attempt records are all unmeasured-problem repairs riding on a false-pass fix. Each is defensible; together they threaten the one-hour and smallest-boundary constraints. HYPOTHESIS: the parser-validation items address no observed failure class in B1.
+
+**D.** Same bulk as C, plus routing coverage and link-fallback paths through the new finalizer in the same patch
+
+### 2026-12-06 06:50:44: step 131: ask_claude: Sole critique complete; B must verify patch boundary and matched-run feasibility against actual code.
+
+```json
+{
+ "type": "voice_b",
+ "request": "Cycle 7 adversarial feasibility review only; no patch, build or experiment yet. Read plan llm-council/active_judge/docs/14-next-cycle-plan.md, dossier docs/analysis/general-review-2026-12/26-how-the-runner-decides-pass-or-fail-2026-12-06.md, B1 preparation/results, proposals outputs/063-cycle7-accounting-proposals-{A,C,D,E,F}.md and sole critiques outputs/064-cycle7-accounting-cross-critique-{A,C,D,E,F}.md under llm-council/active_judge/. Inspect actual code; distinguish facts with paths/lines, hypotheses and recommendations.\n\nReview candidate contract: preserve accepted file outcomes; retain raw status separately for every launched attempt; any abnormal attempt blocks aggregate success, successful cache and command success even after clean retry. Missing required outcome after normal exit fails, without new retry eligibility. Keep abnormal-only retry trigger and existing bounds. Never infer corruption from fixture status 3. Preserve cancellation evidence and selected file slots; unknown status must not become zero. JSON exposes attempt statuses; JUnit preserves file cases and adds execution-error cases with counts derived from emitted elements. Reported file entry return code must not impersonate process status.\n\nResolve feasibility questions with concrete smallest diff boundary: grouped/indexed completion, launch failure, fail-fast recognition/cancellation, success predicates, cache invalidation/update, command exit, console/JSON/JUnit. Verify which artifact contains runner and whether runner-only rebuild invalidates old successful cache entries, including stale entries for selected failed/cancelled suites. Check unified, coverage and link-fallback routing: cost shared accounting versus explicit bounded deferral versus refusal; do not disable anything during review. Inspect project JUnit consumers if present; external assumptions remain hypotheses. Identify whether index membership/duplicate guards are necessary for this repair or separable hardening. Quiet-mode report changes and timeout wording remain disputed scope, not authorized additions.\n\nPropose permanent regression seam in buildable target, preferably production-used finalization plus real-runner harness. Give exact bounded work requests, each within one hour, compiler builds only through scripts\\build.bat. Propose same-machine/same-input unchanged-versus-patched protocol with fixed W0 pacing: full B1 roles, subset excluding unresolved_exit3 to expose command-exit difference, clean control alone, partial/absent results at normal exit, retry histories, fail-fast cancellation, legacy/stale cache and repeated-run behavior, JSON/JUnit consistency. Separate essential measurements from optional additions. Supply commands, artifacts, baseline identity/preservation strategy, metrics, acceptance/revise/reject thresholds and stop rules before execution. Confirm old harness assumptions that must change; retain historical B1 oracle and add separate file/at
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/065-reply.md
+
+### 2026-12-06 07:27:55: reply received for request 065
+
+## 2026-12-06 07:27:55: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 07:28:12: step 132: read: Full code findings and matched protocol needed before scope choice and prediction lock.
+
+```json
+{
+ "files": [
+  "llm-council/bench/2026-12-06-cycle7-feasibility.md",
+  "llm-council/bench/2026-12-06-cycle7-protocol-proposal.md",
+  "docs/analysis/general-review-2026-12/27-found-while-planning-the-runner-repair-2026-12-06.md"
+ ]
+}
+```
+
+Result: ## llm-council/bench/2026-12-06-cycle7-feasibility.md
+
+# Cycle 7: feasibility of the outcome-accounting repair (review for request 065)
+
+Recorded 2026-12-06 at 07:23 by voice B, before any patch, build or run for Cycle 7.
+Labels: FACT (code read for this review; line numbers are those of the work tree, which
+carries the uncommitted W0 change), MEASURED (B1, request 061,
+`2026-12-06-cycle6-b1-results.md`), HYPOTHESIS, RECOMMENDATION. The protocol is in
+`2026-12-06-cycle7-protocol-proposal.md`; voice B's predictions are part 23 of
+`2026-12-05-voice-b-predictions.md`. Unqualified line numbers are
+`compiler/src/testing/testing_coordinator.cpp`.
+
+Correction. File 26 section 10 first said the `retry_` roles write a start line in the
+whole-file run. They write the suite start line only, so the file never starts, which is
+why the runner runs them again. Voices C and D found it; the file was corrected at 06:58
+with a dated note. No other statement of file 26 rested on it.
+
+## 1. Verdict
+
+- FEASIBLE as one bounded repair inside the runner library. Nothing changes in the process
+  layer, the pacing rule (W0), the watchdog, the limits, the warning policy, the enum patch
+  or the libraries. Estimate: about 550 changed production lines and 550 lines of tests,
+  in four code requests of at most one hour each (section 11).
+- The candidate contract holds, with two refinements (section 3): status 1 after a
+  complete run with at least one accepted fail line is the dispatcher's own failing end,
+
+### 2026-12-06 07:28:38: step 133: consult: New code facts resolve contract details; independent predictions and scope positions needed before Jev and code authorization.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle7-contract-predictions",
+ "instruction": "Prediction and scope lock, not another critique round. Reply independently, at most 10000 characters. Sources attached: B's code review and proposed matched protocol; nothing executed yet. Label fact with source, hypothesis, recommendation. Record predictions for U and P on E1-E9, including file disposition versus process status, sticky retry failure, ordinary complete status-1 failure, missing results, cancellation/cache, JSON/JUnit and command exit. Give probabilities for oracle agreement and most likely concrete mismatch; distinguish desired contract from forecast. Also predict R1 finalizer tests and existing drain tests under unchanged pacing. Accept or identify blocking error in protocol thresholds before execution. Resolve scope independently: choose --unified bounded deferral with explicit exclusion, bounded integration, or refusal; choose MCP structured fields now versus separate follow-up; choose quiet-report fix now versus exclusion. Explain smallest viable boundary given B's facts, not broad redesign. No owner-only subsystem freeze authorized. Assess B's status-1 exception and unchanged retry/fail-fast triggers. Note that optional scenarios are not authorized, no existing gate relaxes, and all code/experiment requests must fit one hour. Preserve your earlier dissent where unchanged. Any requested protocol correction must specify exact oracle or validity change, not leave it for post-result interpretation.",
+ "attachments": [
+  "llm-council/bench/2026-12-06-cycle7-feasibility.md",
+  "llm-council/bench/2026-12-06-cycle7-protocol-proposal.md",
+  "docs/analysis/general-review-2026-12/27-found-while-planning-the-runner-repair-2026-12-06.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/066-cycle7-contract-predictions-A.md
+
+**Position.** The protocol is executable as written except for one oracle defect in E7a: the "7 killed, 1 never launched" split is scheduling-dependent and must be parameterized before execution, with an exact replacement given below. I accept B's status-1 exception, the unchanged retry and fail-fast triggers, bounded deferral of `--unified`, MCP fields as follow-up, and quiet-report exclusion. Everything else in the contract is sound and the smallest viable boundary is B's section 4, not wider.
+
+**1. Blocking error: E7a oracle.**
+
+FACT (protocol, section 4): E7a P oracle fixes "7 and 1 with 8 threads". The concurrency cap is min(8, hardware threads) (feasibility, section 3, E7). The split of eight slow suites into killed versus never-launched depends on launch queue order and thread count: if the failing program is queued behind the slow ones, one slow suite finishes at 3 s, the failing program then starts and fails, and the split becomes 7 killed, 0 never-launched; with fewer than 9 hardware threads the numbers shift again. B1's 9-of-9 determinism (FACT, protocol section 1) was measured on the six-role set, not on this nine-program burst.
+
+Exact oracle correction, to be written into `.sandbox/c7_oracle_outcomes.json` before any run: E7a P oracle becomes "eight slow suites, each disposition not-run, each with either one attempt with end `killed` and status null or no at
+
+### 2026-12-06 07:32:46: step 134: jev: Independent predictions expose cancellation disagreement; calibrated scope and contract choice needed before code authorization.
+
+```json
+{
+ "label": "cycle7-scope-contract",
+ "state": {
+  "feasibility": {
+   "file": "llm-council/bench/2026-12-06-cycle7-feasibility.md"
+  },
+  "protocol": {
+   "file": "llm-council/bench/2026-12-06-cycle7-protocol-proposal.md"
+  },
+  "voice_c": {
+   "file": "llm-council/active_judge/outputs/066-cycle7-contract-predictions-C.md"
+  },
+  "voice_d": {
+   "file": "llm-council/active_judge/outputs/066-cycle7-contract-predictions-D.md"
+  },
+  "voice_e": {
+   "file": "llm-council/active_judge/outputs/066-cycle7-contract-predictions-E.md"
+  },
+  "summary": "FACT: B1 measured shared false passes, independent of W0. B code review finds normal coordinator shared by coverage/link fallback; unified separate and unused by gates; MCP structured fields omit status; quiet suppresses reports. RECOMMENDATION: all available voices now favor bounded coordinator repair, unified deferral, MCP follow-up, quiet-report exclusion. No subsystem frozen or removed. Preserve accepted file results but retain abnormal-attempt failure across retries. Status 1 non-abnormal only with accepted fail and complete required outcomes. Retry/fail-fast triggers unchanged. Protocol corrections: E7 trace-derived launch membership, fail before slow completion, at least one killed and one never launched; otherwise invalid harness, bounded revision. Unknown status null. File counters derive from dispositions, process counters from abnormal attempts, JUnit counters from elements. E3 compares semantics excluding timing/hash. Preserve historical fixture bytes, not defective patched outcomes. E1-E7 prescribed three repetitions; E8 once per listed scenario; E9 hash inequality, not measured cache migration. Disagreement: C/D classify intentional fail-fast cancellation separately, no process failure; E demands killed attempts abnormal and process failures. Judge is same model as D; assess evidence, not identity. A accepts parameterized E7 but requires only killed-path exercise; C/D require both cancellation branches. No execution authorized yet."
+ },
+ "questions": {
+  "scope": {
+   "type": "choice",
+   "instructions": "Choose smallest defensible repair boundary given actual code, bounded requests, and explicit acceptance exclusions.",
+   "criteria": {
+    "bounded": "Repair shared coordinator and reports/cache/exit; explicitly defer unified and MCP structured fields; exclude quiet-report behavior.",
+    "integrate": "Require unified, MCP structured fields and quiet-report integration before proceeding.",
+    "refuse_unified": "Repair coordinator and refuse unified option pending integration.",
+    "stop": "Evidence insufficient to authorize bounded repair."
+   }
+  },
+  "cancellation": {
+   "type": "choice",
+   "instructions": "Choose accounting semantics for runner-initiated fail-fast cancellation, distinct from unexpected child termination; preserve raw end evidence and non-success for incomplete suites.",
+   "criteria": {
+    "separate": "Killed attempts record end killed, status null, abnormal false; se
+```
+
+Result: {
+ "answers": {
+  "scope": {
+   "type": "choice",
+   "choice": "bounded",
+   "confidence": 1.0,
+   "probabilities": {
+    "bounded": 1.0,
+    "integrate": 0.0,
+    "refuse_unified": 0.0,
+    "stop": 0.0
+   }
+  },
+  "cancellation": {
+   "type": "choice",
+   "choice": "separate",
+   "confidence": 0.94,
+   "probabilities": {
+    "separate": 0.97,
+    "abnormal": 0.03
+   }
+  },
+  "validity": {
+   "type": "noul",
+   "noul": 0.88
+  },
+  "contract": {
+   "type": "noul",
+   "noul": 0.89
+  },
+  "ready": {
+   "type": "noul",
+   "noul": 0.76
+  }
+ },
+ "usage": {
+  "input_tokens": 18845,
+  "output_tokens": 138
+ }
+}
+
+### 2026-12-06 07:33:03: step 135: read: Jev settles scope and cancellation; exact protocol and R1 boundary needed for executable lock without invented details.
+
+```json
+{
+ "files": [
+  "llm-council/bench/2026-12-06-cycle7-feasibility.md",
+  "llm-council/bench/2026-12-06-cycle7-protocol-proposal.md",
+  "llm-council/active_judge/outputs/066-cycle7-contract-predictions-request.md"
+ ]
+}
+```
+
+Result: ## llm-council/bench/2026-12-06-cycle7-feasibility.md
+
+# Cycle 7: feasibility of the outcome-accounting repair (review for request 065)
+
+Recorded 2026-12-06 at 07:23 by voice B, before any patch, build or run for Cycle 7.
+Labels: FACT (code read for this review; line numbers are those of the work tree, which
+carries the uncommitted W0 change), MEASURED (B1, request 061,
+`2026-12-06-cycle6-b1-results.md`), HYPOTHESIS, RECOMMENDATION. The protocol is in
+`2026-12-06-cycle7-protocol-proposal.md`; voice B's predictions are part 23 of
+`2026-12-05-voice-b-predictions.md`. Unqualified line numbers are
+`compiler/src/testing/testing_coordinator.cpp`.
+
+Correction. File 26 section 10 first said the `retry_` roles write a start line in the
+whole-file run. They write the suite start line only, so the file never starts, which is
+why the runner runs them again. Voices C and D found it; the file was corrected at 06:58
+with a dated note. No other statement of file 26 rested on it.
+
+## 1. Verdict
+
+- FEASIBLE as one bounded repair inside the runner library. Nothing changes in the process
+  layer, the pacing rule (W0), the watchdog, the limits, the warning policy, the enum patch
+  or the libraries. Estimate: about 550 changed production lines and 550 lines of tests,
+  in four code requests of at most one hour each (section 11).
+- The candidate contract holds, with two refinements (section 3): status 1 after a
+  complete run with at least one accepted fail line is the dispatcher's own failing end,
+
+### 2026-12-06 07:33:59: step 136: write: Exact contract and protocol corrections must lock before R1 code and tests.
+
+```json
+{
+ "file": "15-cycle7-accounting-protocol-lock.md",
+ "content": "## Decision\n\nRECOMMENDATION — Lock bounded normal-coordinator repair and matched protocol before execution. Adopt `llm-council/bench/2026-12-06-cycle7-feasibility.md` sections 3, 4 and R1–R6, and `llm-council/bench/2026-12-06-cycle7-protocol-proposal.md`, subject to corrections below. Each stage requires separate request, bounded by one hour. No execution authorized by this document alone.\n\nContract: preserve accepted file outcomes; retain every launched attempt separately. Abnormal attempts block suite, cache and command success even after clean retry. Status 1 is ordinary failure only when at least one accepted fail exists and every required file has an outcome. Missing required outcome after normal exit fails. Required indices exclude prefailed files; single-file attempts accept only requested index. Derive counters from dispositions; duplicate outcomes cannot inflate counts. Keep retry bounds and triggers, fail-fast triggers, W0 pacing and process layer unchanged.\n\nIntentional fail-fast cancellation is distinct from abnormal termination: killed attempt has end `killed`, unknown status null, not an invented process failure. Preserve already accepted outcomes; unresolved selected slots are not run. Never-launched work has no fabricated attempt. Neither cancellation nor absent outcomes can produce cache or command success.\n\nScope excludes `--unified` integration, MCP structured fields and quiet-report changes. Track unified integration before use by any gate or promotion to default. R7/R8 and optional O1–O5 remain unauthorized.\n\nProtocol corrections, binding over proposal:\n- E7 uses observed launch membership, not assumed hardware concurrency. Require failing role to finish before slow roles complete; exercise both killed and never-launched branches. Do not require fixed killed/queued split. If scheduling violates prerequisites, classify scenario invalid, not patch failure or success.\n- Compare raw status only where observed. Killed attempts retain null; absence of trace exit cannot justify zero.\n- File totals, attempt/process-failure totals and JUnit synthetic cases are separate quantities. JUnit totals must equal emitted elements, not file count alone.\n- E3 requires semantic equality except additive fields; durations, hashes and incidental timing are excluded.\n- B1 preservation means fixture bytes and direct statuses stay identical; repaired classification must change false passes as prescribed.\n- E1–E7 run three repetitions per arm. E8 runs once per listed scenario per arm. E9 checks cache-key inequality with code evidence; it is not dynamic legacy-cache migration coverage.\n- Scratch artifacts belong only in `.sandbox/`; permanent test sources belong in normal source paths. Adapt proposed reporter scratch paths accordingly.\n\n## Evidence\n\nFACT — B1 measured shared false passes under unchanged pacing and W0: `llm-council/bench/2026-12-06-cycle6-b1-results.md`.
+```
+
+Result: written to llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md (6637 characters)
+
+### 2026-12-06 07:34:21: step 137: ask_claude: Contract and predictions locked; bounded R1 code work supplies next concrete progress.
+
+```json
+{
+ "type": "code",
+ "request": "Authorize R1 ONLY, as defined in llm-council/bench/2026-12-06-cycle7-feasibility.md, subject to llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md. Read both before editing; lock overrides proposal. Execute R1 within one hour wall-clock, then stop and report. Do not start R2-R8 or optional scenarios O1-O5. If R1 cannot fit or requires changed contract, report exact blocker and partial state; do not widen scope.\n\nPreserve unchanged runner identity and required baseline artifacts before any change that could invalidate them. Protect real tests.json before any authorized swaps. Scratch only in .sandbox/; no repository copies, worktrees, temporary directories, destructive git operations, commits or pushes. Build only through scripts\\build.bat. Leave compiler-tml frozen. Do not change enum patch, libraries, warning policy, limits, watchdog, handle lifetime, Process behavior or W0 pacing.\n\nApply locked scope and cancellation contract exactly. Permanent regression coverage and isolated uncommitted accounting patch remain required products; this request authorizes only their R1 portion. For any checks included in R1, use predeclared baseline, metrics and thresholds in protocol lock and llm-council/bench/2026-12-06-cycle7-protocol-proposal.md; predictions already recorded in outputs/066-cycle7-contract-predictions-{A,C,D,E,F}.md and voice B predictions part 23. Do not run later matched scenarios early or invent replacement thresholds.\n\nReturn changed paths, isolated diff, commands and outcomes of authorized checks, before/after identities, elapsed time, preservation/restoration evidence, deviations, and exact remaining R2 boundary. Label facts, hypotheses and recommendations. No validation claim from code inspection alone; historical W0 and enum gates stay open."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/068-reply.md
+
+### 2026-12-06 07:55:15: reply received for request 068
+
+## 2026-12-06 07:55:15: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 07:55:29: step 138: read: R1 adds executable evidence but timing failures remain; exact lock and finalizer needed before bounded coordinator wiring.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md",
+  "llm-council/bench/2026-12-06-cycle7-r1-results.md",
+  "compiler/include/testing/testing_outcome.hpp",
+  "compiler/src/testing/testing_outcome.cpp"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md
+
+## Decision
+
+RECOMMENDATION — Lock bounded normal-coordinator repair and matched protocol before execution. Adopt `llm-council/bench/2026-12-06-cycle7-feasibility.md` sections 3, 4 and R1–R6, and `llm-council/bench/2026-12-06-cycle7-protocol-proposal.md`, subject to corrections below. Each stage requires separate request, bounded by one hour. No execution authorized by this document alone.
+
+Contract: preserve accepted file outcomes; retain every launched attempt separately. Abnormal attempts block suite, cache and command success even after clean retry. Status 1 is ordinary failure only when at least one accepted fail exists and every required file has an outcome. Missing required outcome after normal exit fails. Required indices exclude prefailed files; single-file attempts accept only requested index. Derive counters from dispositions; duplicate outcomes cannot inflate counts. Keep retry bounds and triggers, fail-fast triggers, W0 pacing and process layer unchanged.
+
+Intentional fail-fast cancellation is distinct from abnormal termination: killed attempt has end `killed`, unknown status null, not an invented process failure. Preserve already accepted outcomes; unresolved selected slots are not run. Never-launched work has no fabricated attempt. Neither cancellation nor absent outcomes can produce cache or command success.
+
+Scope excludes `--unified` integration, MCP structured fields and quiet-report ch
+
+### 2026-12-06 07:55:54: step 139: consult: R1 timing failures trigger locked stop rule; new evidence needs bounded diagnostic choice before coordinator wiring.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle7-r1-gate-blocker",
+ "instruction": "New evidence only: R1 pure finalizer passes contract tests, but initial drain set failed timing bounds. Lock says failure blocks next stage. R2 remains unauthorized. Independently recommend: bounded diagnostic that can explain failures without weakening gate, or blocked closure with exact missing evidence. Do not reopen accounting contract or repeat full critique. Later green runs alone do not erase failures. Read attached results and lock. State facts with sources, hypotheses separately, strongest limitation of proposed diagnostic, exact same-machine baseline/inputs/metrics/thresholds, and prediction before execution. Prefer cheapest discriminating experiment within one hour; explain if none separates plausible causes. Address whether evidence can separate patch sensitivity from machine-state effects without reproducing historical load. No arbitrary load threshold or retry-until-green. Preserve original failures in any verdict. Reply at most 10000 characters.",
+ "attachments": [
+  "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md",
+  "llm-council/bench/2026-12-06-cycle7-r1-results.md",
+  "compiler/src/testing/testing_outcome.cpp"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/069-cycle7-r1-gate-blocker-A.md
+
+## Position
+
+Recommend bounded diagnostic, not blocked closure. Failure already well-localized to machine state, but attribution rests on one load sample and an after-the-fact alternation; cheap matched-pair experiment under controlled load separates patch sensitivity from machine state in under one hour. Gate stays blocked until diagnostic runs; original failures stay in verdict permanently, whatever outcome.
+
+## Facts relied on
+
+- FACT (R1 results §1, §4): first set 3 runs, W0: 54/55 exit 1, 55/55, 53/55 exit 1. All failures time bounds in drain fixture. CPU 77–84% busy with other work when sampled right after set.
+- FACT (R1 results §4): two minutes later, before-binary and after-binary alternated (before, after, before, after): 21/21, 55/55, 21/21, 55/55, matching times. Second set 3/3 green at load 54/54/66%.
+- FACT (R1 results §4): slowness sat in children themselves: 256 KiB stdout child ended 1,016–1,657 ms after launch vs 22 ms baseline; whole runs 9.8–22.5 s vs 4.4 s baseline.
+- FACT (R1 results §3, §8): no drain test calls new code; nothing calls finalizer yet (wiring is R2). Only tracked change: 2 CMake lines; binary grew 1,968,640 → 2,216,448 bytes.
+- FACT (lock, Evidence): runner DLL in cache hash; real `tests.json` untouched here and unchanged.
+- FACT (lock, Decision): later green runs alone do not erase failures; failure blocks next stage; report exact mismatc
+
+### 2026-12-06 07:57:26: step 140: ask_claude: New diagnostic proposals need B's feasibility check before Jev chooses bounded measurement or blocked closure.
+
+```json
+{
+ "type": "voice_b",
+ "request": "Review only; no execution, edits, rebuilds or R2 wiring. Read outputs 069-cycle7-r1-gate-blocker-{A,C,D,E,F}.md, docs/15-cycle7-accounting-protocol-lock.md and bench/2026-12-06-cycle7-r1-results.md under llm-council paths. Compare options: C's fixed matched failed-case sequence without induced load; A/E's controlled-load contrast; D's blocked closure. F supplies another interleaving design. Check exact executable identities, original commands, fixture equivalence, available timing observations and existing sampling tools against saved artifacts/code. Can any bounded contrast produce useful new evidence beyond already-recorded alternation? Distinguish present-condition sensitivity, sufficient environmental cause, and historical attribution; none are interchangeable. Identify unsupported claims in proposals, especially claims that null differences exclude patch sensitivity or synthetic failures explain original failures. Recommend cheapest feasible discriminator within one hour, or exact reason none warrants running. If recommending experiment, supply exact baseline, inputs, fixed schedule, metrics, unchanged assertion thresholds, stop rules and your pre-execution prediction. No arbitrary CPU acceptance cutoff, retry-until-green, or automatic gate clearance. Original failures remain; R1 blocked and R2 unauthorized pending explicit decision. Preserve all repository constraints. Answer within 10000 characters."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/070-reply.md
+
+### 2026-12-06 08:06:47: reply received for request 070
+
+## 2026-12-06 08:06:47: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 08:07:19: step 141: jev: B's new saved-run evidence narrows diagnostic value; calibrated choice needed before more execution or blocked closure.
+
+```json
+{
+ "label": "cycle7-r1-diagnostic-value",
+ "state": {
+  "lock": {
+   "file": "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md"
+  },
+  "results": {
+   "file": "llm-council/bench/2026-12-06-cycle7-r1-results.md"
+  },
+  "review": {
+   "file": "llm-council/active_judge/queue/070-reply.md"
+  },
+  "positions": "Recorded outputs 069: A/E recommend induced-load matched diagnosis; C/F recommend fixed interleaving without induced load; D recommends blocked closure. All keep R2 unauthorized now. B's review corrects their factual premises: saved cmd.exe controls slowed within original failure window; same candidate later normal; sampled CPU load does not establish window conditions. B proposes symmetric fresh archive/image replica, not further ordinary repeats. No proposed replica outcome establishes historical cause or clears locked gate. Judge and D share model; do not privilege D.",
+  "decision_context": "Recommendation sought: spend bounded execution on diagnostic that can separate reproducible symmetric slowdown from candidate-specific sensitivity, or close blocked with exact missing evidence. No gate relaxation, production wiring, subsystem change or acceptance authorized. If replica selected, independent predictions and executable protocol verification still required before execution."
+ },
+ "questions": {
+  "next_action": {
+   "type": "choice",
+   "instructions": "Choose highest-value next action under locked stop rule and progress requirement. Weigh whether diagnostic changes concrete next repair decision despite not clearing acceptance.",
+   "criteria": {
+    "close_blocked": "Close Cycle 7 blocked: retain uncommitted unwired R1, preserve failures, record missing explanation and continuation decision; no further diagnostic this cycle.",
+    "freshness_replica": "Authorize preparation of B's bounded symmetric freshness diagnostic, subject to independent predictions and protocol verification; all original gates stay open.",
+    "ordinary_interleaving": "Prefer bounded unchanged-input full-suite U/P interleaving over freshness manipulation; diagnostic only, no gate clearance."
+   }
+  },
+  "historical_explanation": {
+   "type": "noul",
+   "instructions": "Probability saved evidence establishes sufficient explanation of original drain failures to satisfy locked R1 stop rule and permit R2 without relaxing gate."
+  },
+  "replica_value": {
+   "type": "noul",
+   "instructions": "Probability proposed freshness replica supplies decision-relevant new evidence beyond saved controls and alternation, sufficient to justify its bounded cost even though historical attribution remains unresolved."
+  }
+ }
+}
+```
+
+Result: {
+ "answers": {
+  "next_action": {
+   "type": "choice",
+   "choice": "freshness_replica",
+   "confidence": 0.88,
+   "probabilities": {
+    "close_blocked": 0.07,
+    "freshness_replica": 0.92,
+    "ordinary_interleaving": 0.01
+   }
+  },
+  "historical_explanation": {
+   "type": "noul",
+   "noul": 0.11
+  },
+  "replica_value": {
+   "type": "noul",
+   "noul": 0.58
+  }
+ },
+ "usage": {
+  "input_tokens": 8715,
+  "output_tokens": 94
+ }
+}
+
+### 2026-12-06 08:07:32: step 142: read: Jev selects bounded replica; exact schedule and stop rules needed before independent predictions and execution lock.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/queue/070-reply.md",
+  "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md",
+  "llm-council/bench/2026-12-06-cycle7-r1-results.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/queue/070-reply.md
+
+# Reply 070 (voice B): the saved runs hold a within-run control; one symmetric contrast adds evidence
+
+Review only: nothing run, built or edited for this reply; read-only checks of saved logs, file
+sizes and code. Labels: FACT, HYPOTHESIS, EXTERNAL (general knowledge, unverified here),
+RECOMMENDATION. The original failures stand whatever follows.
+
+## 1. Answer
+
+- No new run can attribute the failures of 07:46:48 to 07:47:31. Only evidence from that
+  window can, and the saved runs hold some that the proposals did not use (section 3).
+- One bounded contrast adds evidence beyond the recorded alternation: a replica of the one
+  recorded event that sets the window apart (a freshly written 203 MB archive and a never-run
+  program image, first run 47 s later), applied to both programs alike (section 6). It tests
+  sufficiency and symmetry, never history. About 30 minutes with the record.
+- If no outcome of it would change the ruling, nothing warrants running; the decision then
+  rests on section 3 and the lock.
+
+## 2. Checks against the saved artifacts (FACT)
+
+- Identities. U = `.sandbox/c7_fixture_before_r1.exe`, 1,968,640 bytes, SHA-256
+  `e248d91e8793728c26be165473a95bd0972406d8388d3a387eb8d934703d573a`, equal to the program
+  recorded before R1 (07:36:59). P = `build/debug/bin/tml_process_tests.exe`, 2,216,448 bytes,
+  `2ede8939d86ad845a0a28b75fcaf5bc6874159a23705647da48e89e846d99b41`, written 07:46:01, the
+  program of every run
+
+### 2026-12-06 08:07:59: step 143: consult: Replica schedule known; independent forecasts must precede protocol lock and execution.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle7-freshness-replica-predictions",
+ "instruction": "Prediction phase only; answer independently, at most 10000 characters. Jev selected bounded symmetric freshness replica from reply 070, section 6; no reopening proposal or critique round. Read attached facts and lock. Record probabilities summing to one for section 6 outcomes (a) symmetric reproduction, (b) both normal throughout, (c) P-only sensitivity, (d) inconclusive, including invalid/stopped experiment under (d). Predict whether cmd.exe timings inflate whenever child timings inflate. Label forecasts HYPOTHESIS. Identify only execution-blocking ambiguity or validity flaw, not new experimental branches. In particular, appended-tail loader equivalence is unverified on this toolchain; recommend minimal validity check that does not prewarm scheduled images. Original assertion failures remain binding; no replica result clears R1 or authorizes R2. For classification, original assertion failures are primary; outside-normal-range observations must reference exact saved bounds fixed before execution, never post-hoc ranges. Distinguish observed symmetric response from causal proof: replica lacks matched no-write cycles, cannot establish historical cause or exclude transient patch interaction. Preserve any dissent against spending this bounded experiment. No voice receives other prediction answers.",
+ "attachments": [
+  "llm-council/active_judge/queue/070-reply.md",
+  "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md",
+  "llm-council/bench/2026-12-06-cycle7-r1-results.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/072-cycle7-freshness-replica-predictions-A.md
+
+**Position.** The replica is worth its small cost but will most likely come back normal: the recorded window shows system-wide slowness including `cmd.exe`, an untouched, non-fresh image (FACT: reply 070, section 3), which a freshness manipulation cannot reproduce by its hypothesized mechanism. I therefore weight (b) higher than voice B does, and I lower the conditional `cmd.exe` forecast sharply, for the reason below.
+
+## Probabilities for section 6 outcomes (HYPOTHESIS)
+
+- **(b) both normal throughout: 60%.** The original failures coincided with `cmd.exe` launches 3–17x slower than normal (FACT: reply 070, section 3, 69–725 ms against 20–44 ms). Freshness of P's image cannot explain slow launches of a system binary already on disk. HYPOTHESIS: the window's cause was transient machine-wide load not captured by the post-hoc samples, and writing 203 MB plus two ~2 MB images does not recreate it. Falsifier: outcome (a) with controls and children outside pre-registered bounds in 2+ cycles.
+- **(a) symmetric reproduction: 20%.** EXTERNAL (unverified): Windows Defender or another filter driver can scan newly written executables on first execute, and a 202 MB archive write can trigger scan-on-write; whether this machine's Defender configuration does so, and whether 47 s is the right delay, voice B would have to check via `Get-MpPreference` and the Defender operational
+
+### 2026-12-06 08:09:57: step 144: read: Exact replica commands, saved bounds and stop rules needed to lock executable protocol without inventing details.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/queue/070-reply.md",
+  "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/queue/070-reply.md
+
+# Reply 070 (voice B): the saved runs hold a within-run control; one symmetric contrast adds evidence
+
+Review only: nothing run, built or edited for this reply; read-only checks of saved logs, file
+sizes and code. Labels: FACT, HYPOTHESIS, EXTERNAL (general knowledge, unverified here),
+RECOMMENDATION. The original failures stand whatever follows.
+
+## 1. Answer
+
+- No new run can attribute the failures of 07:46:48 to 07:47:31. Only evidence from that
+  window can, and the saved runs hold some that the proposals did not use (section 3).
+- One bounded contrast adds evidence beyond the recorded alternation: a replica of the one
+  recorded event that sets the window apart (a freshly written 203 MB archive and a never-run
+  program image, first run 47 s later), applied to both programs alike (section 6). It tests
+  sufficiency and symmetry, never history. About 30 minutes with the record.
+- If no outcome of it would change the ruling, nothing warrants running; the decision then
+  rests on section 3 and the lock.
+
+## 2. Checks against the saved artifacts (FACT)
+
+- Identities. U = `.sandbox/c7_fixture_before_r1.exe`, 1,968,640 bytes, SHA-256
+  `e248d91e8793728c26be165473a95bd0972406d8388d3a387eb8d934703d573a`, equal to the program
+  recorded before R1 (07:36:59). P = `build/debug/bin/tml_process_tests.exe`, 2,216,448 bytes,
+  `2ede8939d86ad845a0a28b75fcaf5bc6874159a23705647da48e89e846d99b41`, written 07:46:01, the
+  program of every run
+
+### 2026-12-06 08:10:47: step 145: write: Replica predictions recorded; executable bounds and interpretation must lock before bounded measurement.
+
+```json
+{
+ "file": "16-cycle7-freshness-replica-lock.md",
+ "content": "## Decision\n\nRECOMMENDATION — Lock diagnostic replica from queue/070-reply.md section 6, with corrections below. Execution needs separate experiment request. R1 remains blocked; no result authorizes R2 or clears any gate.\n\nBefore any execution, B must save exact original assertion expressions and numeric bounds, plus metric-specific normal ranges extracted only from saved runs identified in reply 070. Record source log, case, units and aggregation for each bound. Compare like cases and pacing rules; never use old-rule drain timings as W0 bounds. Missing or ambiguous source data blocks execution; do not derive thresholds from new observations.\n\nPrimary outcomes remain original assertions, unchanged. Secondary inflation flag requires both a cmd.exe control timing and a drain-child timing above their respective saved normal maxima in the same run. Record each individual comparison; no pooled timing cutoff.\n\nBefore creating scheduled images, validate trailing-byte behavior using separate sacrificial U and P copies in .sandbox/, each with a 16-byte ASCII tail, each running full W0 command without arguments. Verify byte-prefix identity, exact tail length, case inventory and child routing against saved originals. Timing failures remain recorded, not hidden; structural, routing or loading mismatch stops replica. No scheduled image may launch during validation. Successful validation supports compatibility only, not complete binary equivalence. Record shared warming risk.\n\nThen follow reply 070 exactly: verify source hashes; three cycles; fresh archive, U copy and P copy written in that order with tails; wait 47 seconds after last write; six back-to-back W0 runs per cycle, UPUPUP / PUPUPU / UPUPUP. No filters, extra pauses or reruns. Names must not contain `_c6_`. Record tails and hashes. Only explicitly created replica artifacts may be removed.\n\n## Evidence\n\nFACT — Reply 070 records U/P identities, shared test-object code, original commands, saved control timings, archive write and first-run interval. Its loader claim remains HYPOTHESIS until sacrificial validation.\n\nFACT — Independent forecasts recorded in outputs/072-cycle7-freshness-replica-predictions-{A,C,D,E,F}.md. Category probabilities (a,b,c,d): A (.20,.60,.03,.17); C (.23,.57,.04,.16); D (.24,.56,.05,.15); E (.20,.55,.03,.22); F (.22,.60,.03,.15). B's reply 070 forecast: (.30,.55,.03,.12). Forecasts are hypotheses, not acceptance criteria.\n\nRECOMMENDATION — Baseline: saved unchanged U and R1 P, same machine, same fixture inputs, full W0 invocation. Record process exit, every case outcome and duration, original assertion operands, all drain lines, cmd.exe timings, timestamps, write times, context load samples and stray-process checks specified in reply 070.\n\nRECOMMENDATION — Classify each run as affected when an original assertion fails or secondary inflation flag holds. Category (a): both programs affected within 
+```
+
+Result: written to llm-council/active_judge/docs/16-cycle7-freshness-replica-lock.md (5012 characters)
+
+### 2026-12-06 08:11:07: step 146: ask_claude: Protocol and independent forecasts locked; bounded replica supplies new evidence on R1 blocker.
+
+```json
+{
+ "type": "experiment",
+ "request": "Execute only bounded freshness replica locked in llm-council/active_judge/docs/16-cycle7-freshness-replica-lock.md, using exact schedule from llm-council/active_judge/queue/070-reply.md. Read both before execution; docs/16 controls refinements. Baseline: unchanged U against R1 P, same machine, matched inputs, W0, as specified there. Record source-derived bounds before any execution. Validate sacrificial tailed U/P with full W0 tests before creating scheduled images. Preserve original assertions as primary metrics; record process status, assertion outcomes, launch/control timing, image identity and schedule deviations separately. Apply locked category thresholds and stop rules exactly; no retrospective threshold changes. Total request cap 40 minutes; per-run cap 120 seconds, per docs/16. If prerequisite fails or protocol cannot be followed, stop and report exact blocker rather than substitute experiment. Score forecasts from outputs/072-cycle7-freshness-replica-predictions-{A,C,D,E,F}.md and B's recorded predictions in 070/part 24 against observed category. Report raw artifact paths, commands, timestamps, hashes, outcomes, deviations, and facts apart from hypotheses. No no-write control exists: do not infer sufficiency or historical cause from symmetric slowdown. Controls and later passes erase no earlier failure; no gate clearance authorized. R2-R8 and O1-O5 remain unauthorized. No production changes; protect enum patch, libraries, Process behavior, pacing, watchdog, limits, handle lifetime and cache. Scratch only .sandbox/; no repository copies, worktrees or destructive git operations. Build only through scripts\\build.bat if locked protocol requires build. Do not access .env or compiler-tml/. No commit or push."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/073-reply.md
+
+### 2026-12-06 08:32:26: reply received for request 073
+
+## 2026-12-06 08:32:26: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 08:32:40: step 147: read: Replica inconclusive under locked rules; exact stop contract needed before choosing blocked closure or further code.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md",
+  "llm-council/active_judge/docs/16-cycle7-freshness-replica-lock.md",
+  "llm-council/active_judge/queue/070-reply.md",
+  "llm-council/bench/2026-12-06-cycle7-r1-results.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md
+
+## Decision
+
+RECOMMENDATION — Lock bounded normal-coordinator repair and matched protocol before execution. Adopt `llm-council/bench/2026-12-06-cycle7-feasibility.md` sections 3, 4 and R1–R6, and `llm-council/bench/2026-12-06-cycle7-protocol-proposal.md`, subject to corrections below. Each stage requires separate request, bounded by one hour. No execution authorized by this document alone.
+
+Contract: preserve accepted file outcomes; retain every launched attempt separately. Abnormal attempts block suite, cache and command success even after clean retry. Status 1 is ordinary failure only when at least one accepted fail exists and every required file has an outcome. Missing required outcome after normal exit fails. Required indices exclude prefailed files; single-file attempts accept only requested index. Derive counters from dispositions; duplicate outcomes cannot inflate counts. Keep retry bounds and triggers, fail-fast triggers, W0 pacing and process layer unchanged.
+
+Intentional fail-fast cancellation is distinct from abnormal termination: killed attempt has end `killed`, unknown status null, not an invented process failure. Preserve already accepted outcomes; unresolved selected slots are not run. Never-launched work has no fabricated attempt. Neither cancellation nor absent outcomes can produce cache or command success.
+
+Scope excludes `--unified` integration, MCP structured fields and quiet-report ch
+
+### 2026-12-06 08:33:06: step 148: jev: Locked stop rules and inconclusive replica require final disposition, not another unplanned retry.
+
+```json
+{
+ "label": "cycle7-blocked-disposition",
+ "state": {
+  "contract": {
+   "file": "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md"
+  },
+  "replica_lock": {
+   "file": "llm-council/active_judge/docs/16-cycle7-freshness-replica-lock.md"
+  },
+  "r1": {
+   "file": "llm-council/bench/2026-12-06-cycle7-r1-results.md"
+  },
+  "corrections": {
+   "file": "llm-council/active_judge/queue/070-reply.md"
+  },
+  "replica": {
+   "file": "llm-council/bench/2026-12-06-cycle7-freshness-replica-results.md"
+  },
+  "disposition": "Recommendation: close Cycle 7 blocked, retain isolated uncommitted R1 as incomplete work, authorize no integration. Finalizer has no production caller; B1 matched repaired-runner validation not performed. Original drain failures remain unexplained. Replica category (d) cannot clear gate under its explicit lock. Further quiet-machine retries would repeat later greens without explaining original failures. Missing decision: evidence-backed bounded diagnosis that can resolve original blocker without relaxing gates; otherwise impasse goes to owner. Earlier D supported blocked closure; assess independently. E/F opposed further diagnostic spending. No production repair rejection can be inferred solely from timing failures."
+ },
+ "questions": {
+  "disposition": {
+   "type": "choice",
+   "instructions": "Choose disposition consistent with locked gates and measured evidence.",
+   "criteria": {
+    "close_blocked": "Close incomplete; preserve R1 uncommitted, no R2 authorization, record exact blocker and missing decision.",
+    "continue_diagnosis": "Keep cycle open for another discriminating bounded diagnosis; current record must justify its value without gate relaxation.",
+    "advance_r2": "Authorize integration from current evidence.",
+    "reject_r1": "Reject finalizer as demonstrated cause of failures."
+   }
+  },
+  "clearance": {
+   "type": "noul",
+   "instructions": "Current evidence satisfies locked R1 gate and permits R2 without changing acceptance rules."
+  },
+  "causality": {
+   "type": "noul",
+   "instructions": "Evidence establishes R1 finalizer change caused original drain timing failures."
+  },
+  "completion": {
+   "type": "noul",
+   "instructions": "Cycle 7 delivered validated production outcome-accounting repair, including matched B1 runner runs."
+  }
+ }
+}
+```
+
+Result: {
+ "answers": {
+  "disposition": {
+   "type": "choice",
+   "choice": "close_blocked",
+   "confidence": 0.97,
+   "probabilities": {
+    "close_blocked": 0.98,
+    "continue_diagnosis": 0.02,
+    "advance_r2": 0.0,
+    "reject_r1": 0.0
+   }
+  },
+  "clearance": {
+   "type": "noul",
+   "noul": 0.09
+  },
+  "causality": {
+   "type": "noul",
+   "noul": 0.03
+  },
+  "completion": {
+   "type": "noul",
+   "noul": 0.03
+  }
+ },
+ "usage": {
+  "input_tokens": 14471,
+  "output_tokens": 114
+ }
+}
+
+### 2026-12-06 08:33:18: step 149: read: Closure chosen; exact locked blocker and dissent needed for final synthesis.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md",
+  "llm-council/active_judge/docs/16-cycle7-freshness-replica-lock.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/docs/15-cycle7-accounting-protocol-lock.md
+
+## Decision
+
+RECOMMENDATION — Lock bounded normal-coordinator repair and matched protocol before execution. Adopt `llm-council/bench/2026-12-06-cycle7-feasibility.md` sections 3, 4 and R1–R6, and `llm-council/bench/2026-12-06-cycle7-protocol-proposal.md`, subject to corrections below. Each stage requires separate request, bounded by one hour. No execution authorized by this document alone.
+
+Contract: preserve accepted file outcomes; retain every launched attempt separately. Abnormal attempts block suite, cache and command success even after clean retry. Status 1 is ordinary failure only when at least one accepted fail exists and every required file has an outcome. Missing required outcome after normal exit fails. Required indices exclude prefailed files; single-file attempts accept only requested index. Derive counters from dispositions; duplicate outcomes cannot inflate counts. Keep retry bounds and triggers, fail-fast triggers, W0 pacing and process layer unchanged.
+
+Intentional fail-fast cancellation is distinct from abnormal termination: killed attempt has end `killed`, unknown status null, not an invented process failure. Preserve already accepted outcomes; unresolved selected slots are not run. Never-launched work has no fabricated attempt. Neither cancellation nor absent outcomes can produce cache or command success.
+
+Scope excludes `--unified` integration, MCP structured fields and quiet-report ch
+
+### 2026-12-06 08:33:59: step 150: write: Locked stop remains unmet; record blocked disposition and exact missing decision before closure.
+
+```json
+{
+ "file": "17-cycle7-accounting-blocked-decision.md",
+ "content": "## Decision\n\nRECOMMENDATION — Close Cycle 7 blocked, not validated. Keep isolated R1 finalizer and permanent tests uncommitted as incomplete work. No production approval; no rejection of finalizer correctness established. R2–R8 and O1–O5 remain unauthorized.\n\nRECOMMENDATION — Preserve docs/15 stop rule. Initial drain-test failures block coordinator wiring. Later green runs do not replace failed observations. No further freshness replica or quiet-machine retry authorized.\n\nRECOMMENDATION — Exact missing decision: whether new, discriminating evidence can resolve original drain-test failures enough to authorize R2 under unchanged acceptance rules. Current evidence cannot make that decision. No authority granted to waive failures, change timing assertions or proceed with unresolved gate.\n\n## Evidence\n\nFACT — R1 added pure finalizer, permanent unit tests and build wiring, without production caller. Source and measured results: `llm-council/bench/2026-12-06-cycle7-r1-results.md`, queue/068-reply.md; `compiler/include/testing/testing_outcome.hpp`, `compiler/src/testing/testing_outcome.cpp`, `compiler/tests/testing/testing_outcome_test.cpp`.\n\nFACT — Initial R1 drain-test failures violate progression condition in docs/15. Later passing runs exist but do not satisfy retrospective clearance. Queue/070-reply.md shows cmd.exe controls also slowed during original window; sampled CPU load did not establish cause. Attribution to machine load remains unproven.\n\nFACT — Locked replica returned category (d): 18 scheduled runs exited 0, no original assertion failed, joint inflation flag never held, and three P runs exceeded saved comparison maxima. Source: `llm-council/bench/2026-12-06-cycle7-freshness-replica-results.md`, queue/073-reply.md. This is neither category (b) nor evidence that original failures were repaired or explained.\n\nFACT — Replica predictions and scores remain in outputs/072 and replica results; all participating voices selected category (b) as modal forecast, incorrectly. Original contract predictions in outputs/066 remain attached to their actual measured or unmeasured subjects; unrun production scenarios are not scored as passes.\n\nFACT — Final Jev judgment at step 148 selected close_blocked with probability 0.98 and confidence 0.97; advance_r2 and reject_r1 each received 0.0. These are judgments, not measurements of code correctness.\n\nFACT — Production matched accounting validation was not reached. B1 false-success findings therefore remain unrepaired in production by R1. Process status, parsed outcomes, report fields and command exit have not been validated together on patched coordinator.\n\n## Dissent\n\nFACT — E and F questioned further diagnostic spending; D earlier favored blocked closure. Those positions remain recorded in outputs/069 and outputs/072 despite authorization of bounded replica.\n\nFACT — Scope dissent preserved: A/E preferred unified refu
+```
+
+Result: written to llm-council/active_judge/docs/17-cycle7-accounting-blocked-decision.md (4971 characters)
+
+### 2026-12-06 08:34:28: step 151: write: Synthesis written; required next-cycle plan must preserve blocker before finish.
+
+```json
+{
+ "file": "18-next-cycle-plan.md",
+ "content": "# Next cycle: conditional restart of outcome-accounting repair\n\n## Question\n\nRecommendation: determine whether new evidence resolves original R1 drain-test failures sufficiently to resume runner-local outcome-accounting work under unchanged acceptance gates. Do not reopen Cycle 7 from later passing runs alone.\n\n## Entry condition\n\nFact: Cycle 7 ended blocked; decision `17-cycle7-accounting-blocked-decision.md` records evidence, dissent and missing decision. R1 exists without production callers. Replica did not explain original failures. Sources: `queue/068-reply.md`, `queue/070-reply.md`, `queue/073-reply.md`, protocol locks `15-cycle7-accounting-protocol-lock.md` and `16-cycle7-freshness-replica-lock.md`.\n\nRecommendation: Claude takes impasse to owner at closure. This plan authorizes no execution, gate waiver, new replica, quiet-machine retry or coordinator wiring. Restart requires new code facts or measurements that address blocked decision, not reinterpretation of saved greens. Without such evidence, preserve blocked state and stop.\n\n## Voices and sequence\n\nRecommendation: on qualifying new evidence, consult A, C, D, E and F independently using factual evidence and existing locks; obtain one cross-critique and B's adversarial feasibility review. Use Jev for discrete choice, including any choice resting on D's proposal. Preserve dissent.\n\nRecommendation: authorize only concrete code inspection or bounded experiment that separates remaining hypotheses. Before execution, lock same-machine, same-input baseline, metrics, thresholds, stop conditions and independent predictions. Each execution request must fit within one hour. No repeat-until-green schedule.\n\n## Expected product\n\nRecommendation: new repository evidence identifying or discriminating original failure mechanism, plus explicit disposition of blocked R1 gate. If gate resolves without relaxation, separately authorize remaining runner-local integration and matched validation from Cycle 7's locked contract. Record process status, parsed outcomes, report fields and command exit status separately; score predictions.\n\n## Completion criterion\n\nRecommendation: complete only with new executable or code-read evidence and justified resume, revise or reject decision; otherwise record exact remaining blocker and stop. Production accounting repair remains incomplete until permanent regressions and unchanged-versus-patched matched validation satisfy locked contract. Documents alone do not validate repair.\n\n## Constraints\n\nRecommendation: retain R1 uncommitted and unapproved pending evidence. R2-R8 and O1-O5 remain unauthorized. W0 and enum acceptance gates remain open. No changes to enum patch, libraries, warning policy, limits, watchdog, handle lifetime or W0 pacing; no W2. Missing outcome never counts as pass; pass after caught heap corruption clears nothing.\n\nRepository constraints: no commit or push; no destructive git op
+```
+
+Result: written to llm-council/active_judge/docs/18-next-cycle-plan.md (3091 characters)
+
+### 2026-12-06 08:34:39: step 152: finish: Blocked synthesis and next-cycle plan written; locked stop forbids further execution.
+
+```json
+{
+ "conclusion": "Cycle 7 blocked, not validated. Fact: R1 finalizer and regression tests exist but lack production integration; drain-test failures remain unexplained, and locked replica did not clear blocker. Decision recorded in llm-council/active_judge/docs/17-cycle7-accounting-blocked-decision.md. Conditional next-cycle plan: llm-council/active_judge/docs/18-next-cycle-plan.md. Keep patches uncommitted, W0 and enum gates open, further integration unauthorized. B takes recorded impasse to owner."
+}
+```
+
+Result: cycle closed: Cycle 7 blocked, not validated. Fact: R1 finalizer and regression tests exist but lack production integration; drain-test failures remain unexplained, and locked replica did not clear blocker. Decision recorded in llm-council/active_judge/docs/17-cycle7-accounting-blocked-decision.md. Conditional next-cycle plan: llm-council/active_judge/docs/18-next-cycle-plan.md. Keep patches uncommitted, W0 and enum gates open, further integration unauthorized. B takes recorded impasse to owner.
+

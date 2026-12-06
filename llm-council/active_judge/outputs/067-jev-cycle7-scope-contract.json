@@ -1,0 +1,95 @@
+{
+ "request": {
+  "label": "cycle7-scope-contract",
+  "state": {
+   "feasibility": {
+    "file": "llm-council/bench/2026-12-06-cycle7-feasibility.md"
+   },
+   "protocol": {
+    "file": "llm-council/bench/2026-12-06-cycle7-protocol-proposal.md"
+   },
+   "voice_c": {
+    "file": "llm-council/active_judge/outputs/066-cycle7-contract-predictions-C.md"
+   },
+   "voice_d": {
+    "file": "llm-council/active_judge/outputs/066-cycle7-contract-predictions-D.md"
+   },
+   "voice_e": {
+    "file": "llm-council/active_judge/outputs/066-cycle7-contract-predictions-E.md"
+   },
+   "summary": "FACT: B1 measured shared false passes, independent of W0. B code review finds normal coordinator shared by coverage/link fallback; unified separate and unused by gates; MCP structured fields omit status; quiet suppresses reports. RECOMMENDATION: all available voices now favor bounded coordinator repair, unified deferral, MCP follow-up, quiet-report exclusion. No subsystem frozen or removed. Preserve accepted file results but retain abnormal-attempt failure across retries. Status 1 non-abnormal only with accepted fail and complete required outcomes. Retry/fail-fast triggers unchanged. Protocol corrections: E7 trace-derived launch membership, fail before slow completion, at least one killed and one never launched; otherwise invalid harness, bounded revision. Unknown status null. File counters derive from dispositions, process counters from abnormal attempts, JUnit counters from elements. E3 compares semantics excluding timing/hash. Preserve historical fixture bytes, not defective patched outcomes. E1-E7 prescribed three repetitions; E8 once per listed scenario; E9 hash inequality, not measured cache migration. Disagreement: C/D classify intentional fail-fast cancellation separately, no process failure; E demands killed attempts abnormal and process failures. Judge is same model as D; assess evidence, not identity. A accepts parameterized E7 but requires only killed-path exercise; C/D require both cancellation branches. No execution authorized yet."
+  },
+  "questions": {
+   "scope": {
+    "type": "choice",
+    "instructions": "Choose smallest defensible repair boundary given actual code, bounded requests, and explicit acceptance exclusions.",
+    "criteria": {
+     "bounded": "Repair shared coordinator and reports/cache/exit; explicitly defer unified and MCP structured fields; exclude quiet-report behavior.",
+     "integrate": "Require unified, MCP structured fields and quiet-report integration before proceeding.",
+     "refuse_unified": "Repair coordinator and refuse unified option pending integration.",
+     "stop": "Evidence insufficient to authorize bounded repair."
+    }
+   },
+   "cancellation": {
+    "type": "choice",
+    "instructions": "Choose accounting semantics for runner-initiated fail-fast cancellation, distinct from unexpected child termination; preserve raw end evidence and non-success for incomplete suites.",
+    "criteria": {
+     "separate": "Killed attempts record end killed, status null, abnormal false; selected unfinished files not_run; suite/cache unsuccessful; no synthetic process-error case for intentional cancellation.",
+     "abnormal": "Killed attempts record end killed, status null, abnormal true; selected unfinished files not_run; add process failures and JUnit process-error cases."
+    }
+   },
+   "validity": {
+    "type": "noul",
+    "instructions": "Probability corrected E7 validity should require both launched-and-killed and never-launched branches, trace-derived membership, and failure before any slow outcome, rather than hard-coded scheduling counts."
+   },
+   "contract": {
+    "type": "noul",
+    "instructions": "Probability proposed sticky abnormal-attempt contract, complete-failure status-1 exception, unknown status null, and unchanged retry/fail-fast triggers form defensible runner-local repair without relaxing existing gates."
+   },
+   "ready": {
+    "type": "noul",
+    "instructions": "Probability available facts and independent predictions suffice to authorize bounded R1 pure finalizer code/tests after written protocol lock, without another consultation round."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "scope": {
+    "type": "choice",
+    "choice": "bounded",
+    "confidence": 1.0,
+    "probabilities": {
+     "bounded": 1.0,
+     "integrate": 0.0,
+     "refuse_unified": 0.0,
+     "stop": 0.0
+    }
+   },
+   "cancellation": {
+    "type": "choice",
+    "choice": "separate",
+    "confidence": 0.94,
+    "probabilities": {
+     "separate": 0.97,
+     "abnormal": 0.03
+    }
+   },
+   "validity": {
+    "type": "noul",
+    "noul": 0.88
+   },
+   "contract": {
+    "type": "noul",
+    "noul": 0.89
+   },
+   "ready": {
+    "type": "noul",
+    "noul": 0.76
+   }
+  },
+  "usage": {
+   "input_tokens": 18845,
+   "output_tokens": 138
+  }
+ }
+}

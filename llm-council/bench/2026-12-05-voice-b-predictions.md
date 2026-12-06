@@ -1571,3 +1571,107 @@ What would count against voice B: a complete pass followed by exit 3 classed as 
 passed in some arm (then another branch is reached than the one cited, and it must be
 explained before any gate is read); byte differences in the old arm of the batch (then the
 route or the export is wrong, not W0); the literal test writing to standard error.
+
+## Part 23 — Cycle 7, request 065: the matched protocol for the outcome-accounting repair (recorded 2026-12-06 at 07:26, before anything was written, built or run for Cycle 7)
+
+The file's SHA-256 before this part was `6bab31ade4794783...`. Reply 065
+(`llm-council/active_judge/queue/065-reply.md`; in full
+`llm-council/bench/2026-12-06-cycle7-feasibility.md` and
+`llm-council/bench/2026-12-06-cycle7-protocol-proposal.md`) proposes requests R1 to R6
+and the scenarios E1 to E9, with an unchanged arm U (x1 under W0) and a patched arm P (x2
+under W0). The judge may change them; these are voice B's predictions for the ones
+proposed. Voice B read the proposals and critiques 063 and 064 first. Tags: [B1] where a
+prior measurement carries the prediction, [code] where only code reading does, [contract]
+where it forecasts that the repair will do what the contract asks.
+
+What I know: B1's classification of the six roles; the code paths of file 26 and of the
+review; runs of 2 to 3 s. What I do not know: how many programs this machine lets the
+runner start at once; how long R1 to R4 take an agent; whether adding roles to the fixture
+leaves the six B1 roles' bytes unchanged (it must).
+
+Unchanged arm U:
+
+226. E1 reproduces B1 in 3 of 3: five passed, `unresolved_exit3` crashed with its 228
+     bytes, exit 1. 95%. [B1]
+227. E2: all five passed and exit 0 in 3 of 3, a success reported for a set that holds
+     three programs that should fail. 92%. [code, B1]
+228. E5: `started_silent0` and `retry_silent0` passed, `fail_exit1` failed,
+     `retry_unresolved3` crashed with report `exit_code` 3; exit 1; 3 of 3. 85%. [code]
+229. E6: Tests 2, Passed 1, Skipped 1, exit 0, entry not `all_passed`, 3 of 3; its JUnit
+     file shows file b as a passing case. 80%. [code]
+230. E7a saves the eight slow suites `all_passed` with `test_count` 0; E7b serves them as
+     "cached (passed, skipping)" and exits 0 without running them; 3 of 3. 80%. [code]
+
+Patched arm P:
+
+231. E1 equals the oracle in 3 of 3: four files passed, one missing, one crash, process
+     failures 5, every attempt status equal to the trace's. 80%. [contract]
+232. E2 exits 1 with process failures 4 and Failed 1; E3 exits 0 with none; E4 exits 1
+     with one; each 3 of 3. 85%. [contract]
+233. E5 equals the oracle; `fail_exit1`'s status-1 attempt is not abnormal;
+     `retry_unresolved3`'s report `exit_code` is 0. 82%. [contract]
+234. E6 exits 1 with file b missing. 85%. [contract]
+235. E7a: eight not run, `test_count` kept, killed attempts with status null; E7b runs the
+     eight, they pass, exit 0. 78%. [contract]
+236. E8: every JUnit count equals its elements in the three files. 88%. [contract]
+237. E9: the two stored compiler hashes differ. 97%. [code]
+238. Validity: every route as expected, nothing built, no placeholder text, every hash kept,
+     in all 54 runs. 88%. [B1 for the six roles, code for the rest]
+
+Preparation and cost:
+
+239. After R4 the six B1 roles are byte-identical to `c6_oracle.json` and
+     `tml_process_tests` passes 3 of 3. 85%.
+240. R1 to R3 change fewer than 700 production lines, and each of the four code requests
+     fits one hour. 60%.
+241. R6 runs from authorisation to restoration in under 30 minutes. 75%.
+242. The runner starts 8 programs at once here, so E7a splits as 7 killed and 1 never
+     launched. 80%.
+
+Overall:
+
+243. Cycle 7 ends with the repair accepted on this protocol without a second revision
+     round. 55%. Otherwise most likely a harness error in the new scenarios (suite-mode
+     copy or filters) 12%, a wiring error in the stop or the retry 8%, a JUnit count error
+     5%.
+
+What would count against voice B: U not showing G-220, G-198 or G-222 where the code says
+it should (then file 26 misreads the code somewhere and must be corrected before any
+acceptance); P counting an ordinary failing program (status 1 after a fail line) as a
+process failure; U classing the six B1 roles otherwise than B1 did.
+
+## Part 24 — Cycle 7, request 070: the window replica proposed after R1's first set (recorded 2026-12-06 at 08:06, before any replica run; none is authorised)
+
+The replica is the contrast of `llm-council/active_judge/queue/070-reply.md` section 6: per
+cycle, a fresh copy of the 203 MB runner archive and fresh copies of the programs before and
+after R1, then six alternated runs 47 s later, three cycles.
+
+244. If the replica runs as written, its reading is (b), both programs normal throughout:
+     55%. (a) symmetric reproduction in at least two cycles: 30%. (d) inconclusive: 12%.
+     (c) the program after R1 only, in at least two cycles: 3%.
+245. In any replica run where a drain child's end time falls outside every normal run
+     recorded on 2026-12-06, the `cmd.exe` control cases of the same run fall outside their
+     normal range too: 80%.
+
+### Outcome of part 24 (recorded 2026-12-06 at 08:31, after the runs of request 073)
+
+The predictions above are unchanged; the file's SHA-256 before this section was
+`4faa4095281f0929...`. At 08:30 the closing paragraph of part 23 ("What would count against
+voice B"), which had been left below part 24 when part 24 was added at 08:06, was moved back
+to the end of part 23, its words unchanged. Source:
+`llm-council/bench/2026-12-06-cycle7-freshness-replica-results.md`.
+
+244. WRONG. The locked reading is (d), given 12%. (b), given 55%, is missed by three runs of
+     P, each with one or two timings a few milliseconds above the highest of the eight saved
+     normal runs (68 against 65 ms, 331 against 330 ms, two `cmd.exe` launches at 43 against
+     32 and 31 against 26 ms). No original assertion failed in the 18 runs and the locked
+     flag never held. Brier 1.168, the worst of the six voices.
+245. WRONG. A drain child's end fell outside the saved range in 13 runs (above it in 2); the
+     `cmd.exe` controls were outside theirs in 8 of those 13 and above theirs in neither of
+     the 2. Nothing slowed at the window's scale, so the coupling at that scale was not tested.
+
+Calibration. Voice B proposed reading (b) as "both normal throughout" without checking how
+often a normal run leaves the range of the others. The saved runs answer it: 7 of 8 do. Once
+the lock made (b) exact, it was nearly out of reach, and 55% was far too high. A reading built
+on the range of a few saved runs must have its false-alarm rate measured on those runs before
+it is proposed, not after.

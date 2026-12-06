@@ -1346,6 +1346,98 @@ Cycle 5 (`llm-council/active_judge/docs/12-next-cycle-plan.md`). Task:
   unchanged runner against the changed one. Plan:
   `llm-council/active_judge/docs/14-next-cycle-plan.md`.
 
+## Cycle 7 — the test runner must count every result correctly
+
+Opened 2026-12-06 at 06:44 from the plan the judge wrote when it closed
+Cycle 6 (`llm-council/active_judge/docs/14-next-cycle-plan.md`). Task:
+`.rulebook/tasks/phase0w_test-runner-outcome-accounting/`. The reading repair
+of Cycles 5 and 6 waits for this one.
+
+- The question: what is the smallest change to the test runner after which a
+  test program that ends badly, or reports nothing, is never counted as
+  passed, and the report keeps the program's real exit code? The reading
+  repair kept from Cycle 5 is not touched, and no acceptance rule is relaxed.
+- The order of work, fixed by the judge: the five other voices propose first,
+  from the facts and the measurements of Cycle 6, without voice B's view of
+  the repair; one round of criticism; voice B checks the proposals against the
+  code; the comparison and the predictions are fixed in writing; only then is
+  the change made and measured, the unchanged runner against the changed one,
+  with the same six fake programs. Each step fits in one hour. Nothing is
+  committed of the change.
+- The facts were written first, with no proposal in them:
+  `docs/analysis/general-review-2026-12/26-how-the-runner-decides-pass-or-fail-2026-12-06.md`.
+  What weighs on the plan:
+  - The runner reads a program's exit code only when a test it started has no
+    result. That is why the three bad programs of Cycle 6 counted as passed.
+  - A result belongs to a whole test file, not to each test inside it.
+  - Three more weak points were found by reading the code, not by running it.
+    When a run stops at the first failure, which is the default, the test
+    programs it never started are saved as passed with no tests, and the next
+    run skips them (G-222). A false pass is saved too, so the next run skips
+    that program instead of running it again (G-223). The JUnit report shows a
+    test that got no result as passed (G-224).
+  - No existing test checks how the runner counts results.
+- 07:23 to 07:28, voice B's check of the proposals against the code
+  (`llm-council/bench/2026-12-06-cycle7-feasibility.md`, with the test plan
+  `llm-council/bench/2026-12-06-cycle7-protocol-proposal.md`):
+  - The repair fits in the runner's own code, in four small steps of at most
+    one hour each, plus one build and about half an hour of runs. Nothing else
+    is touched.
+  - The runner sits inside the compiler library, and the test cache is keyed on
+    that library's bytes. So the first run after the repair forgets every old
+    "passed" on its own, the false ones included. The price is one rebuild of
+    all test programs, as after any compiler change.
+  - A program that ends with an error after a failing test is the normal way a
+    test program reports a failure; it is not counted a second time as a
+    program fault.
+  - Left for a decision: the rarely used one-program mode (`--unified`) stays as
+    it is for now; the agents' test tool would need a small change of its own
+    to see program faults, which restarts that tool.
+  - Two more small counting faults were found by reading (G-225, G-226; file 27).
+- 07:34 to 07:54, the first of the four steps, allowed alone by the judge
+  (`llm-council/bench/2026-12-06-cycle7-r1-results.md`):
+  - The new counting rules are written as a separate piece of the runner, with
+    one test for each rule of the agreed contract; nothing uses them yet. The
+    34 new tests passed every time.
+  - The older tests of the test program failed some time limits in two of the
+    first three runs, while the machine was very busy with other work. Run
+    again a few minutes later, the program before the change and the one after
+    it both passed everything with the usual times, three times in a row.
+  - The installed compiler, the test cache and the saved copies did not change
+    by a single byte; only two lines of the build file changed besides the new
+    files. Nothing committed.
+- 08:11 to 08:31, the failing minute copied, as the judge fixed it
+  (`llm-council/bench/2026-12-06-cycle7-freshness-replica-results.md`):
+  - What the build did just before the failures was copied three times: fresh
+    copies of the 203 MB runner library and of both test programs, then six
+    runs 47 s later, alternating the program before and after the change.
+  - All 18 runs passed every test with the usual times; the slowness of the
+    failing minute did not come back.
+  - By the reading fixed in advance the result is "inconclusive", because three
+    runs were a few milliseconds slower than the slowest of the eight earlier
+    normal runs; that this was likely was written down before the runs.
+  - Nothing in the tree changed; nothing committed.
+
+**Closed by the judge on 2026-12-06 at 08:34**
+(`llm-council/active_judge/docs/17-cycle7-accounting-blocked-decision.md`):
+
+- The cycle ends with the repair not finished. The new counting rules stay in
+  the tree, uncommitted, not approved, and still unused by the runner.
+  Wiring them into the runner (steps R2 to R8) is not allowed until the
+  time-limit failures of 07:46 to 07:47 are explained by new evidence. Later
+  passing runs do not count as an explanation, and no time limit may be
+  relaxed.
+- Jev: 0.98 for closing here, 0.02 for one more diagnosis, 0 for going on to
+  R2, 0 for throwing the new rules away; 0.03 that the new rules caused the
+  failures; 0.09 that the evidence so far is enough to go on.
+- Kept on record: voices E and F questioned spending more on diagnosis; voice
+  D had favoured closing earlier; the disagreements on scope stay in outputs
+  063, 064 and 066.
+- **What the council recommends next:** a conditional cycle
+  (`llm-council/active_judge/docs/18-next-cycle-plan.md`). It starts only with
+  new evidence about that minute, from the code or from a measurement fixed in
+  advance. Without such evidence the question goes to the owner.
+
 ## The premise, asked again by the owner (2026-12-06)
 
 **The question** (02:52, translated): "Looking at the material, does the
@@ -1521,3 +1613,9 @@ judge model did not drive this analysis; it answered as voice D.
 | 2026-12-06 | Cycle 6: the first step prepared | 05:57-06:07 (request 060): the helper program gained six fake test programs (one build); their output checked against the expected bytes; the run script and the restoration written and tried without a run; every other file as before. Nothing measured. |
 | 2026-12-06 | Cycle 6: the first step measured | 06:13-06:14 (request 061): nine valid runs; three false passes in every run of every arm, the crash classed correctly, no difference made by the new rule; G-221 filed (review file 25); everything restored. |
 | 2026-12-06 | Cycle 6 closed | 06:21: closed by the judge without the check finished (decision 13, Jev 062): the simple rule stays the uncommitted candidate; next, Cycle 7 repairs the runner's counting first (plan 14). |
+| 2026-12-06 | Cycle 7 opened | 06:22: the records of Cycle 6 committed, documents only, not pushed (`7149e335`); task `phase0w` created. 06:25 to 06:43: how the runner counts results mapped by a helper and read again in the code; review file 26 (G-222 to G-224) written with no proposal in it; the compiled state rewritten for Cycle 7. 06:44: the judge started on a new cycle (run 039). |
+| 2026-12-06 | Cycle 7, the proposals checked | 06:50: the five voices' proposals and criticism done (outputs 063, 064); the judge asked voice B to check them against the code (request 065). 06:58: a wrong sentence about two fake programs corrected in file 26. 07:23 to 07:28: the check and the test plan written, predictions 226 to 243 recorded, findings G-225 and G-226 filed in file 27; nothing built or run. |
+| 2026-12-06 | Cycle 7, first step | 07:34: the judge allowed step R1 alone (request 068). 07:36 to 07:54: the new counting rules and their 34 tests written and built for the test program only; the older time-limit tests failed in two of the first three runs under heavy machine load and passed in every later run; nothing else changed; not committed. |
+| 2026-12-06 | Cycle 7, the failed runs looked at again | 07:55 to 07:57: the judge kept the first step's check as failed, asked the other voices how to find the cause (outputs 069) and asked voice B to check their ideas (request 070). 07:58 to 08:06: in the saved runs, ordinary Windows programs also started slowly during the failing minute, and the same new test program was normal 23 s later; one small test that copies what the build did right before the failures is proposed for both versions alike; nothing run. |
+| 2026-12-06 | Cycle 7, the failing minute copied | 08:07 to 08:11: the other voices gave their forecasts (outputs 072) and the judge fixed the test (lock 16, request 073). 08:14: the limits saved from earlier runs. 08:21 to 08:26: two trial copies checked, then three rounds of fresh copies and 18 runs: every test passed with the usual times; by the fixed reading the result is inconclusive (three runs a few milliseconds over the earlier highest); not committed. |
+| 2026-12-06 | Cycle 7 closed | 08:32 to 08:34: the judge read the result, asked Jev (output 074) and closed the cycle (decision 17): the new counting rules stay uncommitted and unused; wiring them in waits for new evidence about the failing minute; the next cycle (plan 18) starts only with such evidence, otherwise the question goes to the owner. |
