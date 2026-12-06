@@ -38,6 +38,9 @@ re-verified) and INFERRED (a conclusion).
 | [17-found-in-the-imported-layout-probes-2026-12-05.md](17-found-in-the-imported-layout-probes-2026-12-05.md) | The enum repair was checked on enums imported from another file and on a struct declared before its enum. What did those probes turn up that the repair does not cover? | G-204, G-205 |
 | [18-the-two-open-gate-events-2026-12-06.md](18-the-two-open-gate-events-2026-12-06.md) | The enum repair was not accepted because two outcomes of the test gate have no explanation: a test ended by the time limit under the runner only, and a test program ended during its first file. What is known about the two, and what was never measured? Facts only, written before the diagnosis. | none (facts for Cycle 4 of the council) |
 | [19-found-in-the-drain-experiment-2026-12-06.md](19-found-in-the-drain-experiment-2026-12-06.md) | The two outcomes of file 18 were put to a bounded experiment: the kept test programs read the way the runner reads them, and the real runner started again on one of them with nothing built. What did it turn up about the runner and about the time limit of a test? | G-206 to G-208 |
+| [20-how-the-runner-reads-a-test-program-2026-12-06.md](20-how-the-runner-reads-a-test-program-2026-12-06.md) | The council's next code work is the way the runner reads the output of a test program. What does the runner do today, what was measured about it, and what does a rebuilt runner do to the test programs a comparison needs unchanged? Facts only, written before the proposals. | none new (the cause of G-200, read in the code; facts for Cycle 5 of the council) |
+| [21-found-while-reviewing-the-runner-change-2026-12-06.md](21-found-while-reviewing-the-runner-change-2026-12-06.md) | Before the runner's reading of a test program's output is changed, the code around it was read against the proposals of the council's voices. What did that reading turn up that is not the delay itself? | G-209 to G-211 |
+| [22-found-in-the-runner-comparison-2026-12-06.md](22-found-in-the-runner-comparison-2026-12-06.md) | The two candidate ways of reading a test program's output were compared in the real runner. What did those runs turn up besides the result of the comparison? | G-212 to G-215 |
 
 The LLM council that weighs these facts is in `llm-council/` (method in
 `llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
@@ -240,6 +243,29 @@ summarised in `llm-council/STATUS.md`.
   repaired.
 - The interning test program prints 500 warnings about invalid frees in every
   run; which frees they are is not traced (G-206). Not repaired.
+
+**Read in the runner's code for the next cycle (file 20).**
+- The loop that waits for the test programs has no time limit of its own: it
+  computes one and never applies it. Only the limit inside the test program
+  ends a test, which is why a test program that kept running held a whole
+  run until it was ended by hand (G-200). Not repaired.
+- The runner is built into the same library file as the code generator, and
+  when that file changes the runner deletes every test program it built
+  before. A comparison of two runners on the same test programs has to deal
+  with that.
+
+**Found while reviewing the planned change to the runner (file 21).**
+- The checksum the compiler calls CRC-32C is not CRC-32C: 127 of the 256
+  entries of its table differ from the standard one. It is consistent, so the
+  caches work, but no standard tool gives the same values (G-209). Not
+  repaired.
+- The runner closes nothing of a test program that ended by itself. The group
+  that would end that program's own child processes stays open until the
+  whole run is over, and the runner's last read waits for such a child
+  (G-210). Not repaired.
+- The routine other parts of the compiler use to wait for a helper program
+  reads its output at most once every 50 ms, about 80 KB a second for a
+  helper that writes in small pieces; not measured (G-211). Not repaired.
 
 **Premise.**
 - Three of the five founding pillars (stable IDs, effects and capabilities,

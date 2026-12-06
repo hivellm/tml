@@ -1,0 +1,87 @@
+{
+ "request": {
+  "label": "cycle5-production-patch-scope",
+  "state": {
+   "question": "Choose next bounded implementation experiment, not final patch acceptance. Recommendation: coordinator-only W0 first; preserve W2 as separately scored comparator if inexpensive. No Process::wait, unified-loop, lifecycle, watchdog, enum or library changes. Shared production pacing helper and accessor must let regressions exercise actual rule. B proposes temporary old/W0/W2 switch and equal trace in one build; original binary remains instrumentation control. Remove experimental switch before final retention. Every experiment <=1 hour. Production predictions and exact protocol must precede execution.",
+   "evidence": {
+    "file": "llm-council/bench/2026-12-06-cycle5-quiet-window-screen-results.md"
+   },
+   "feasibility": {
+    "file": "llm-council/bench/2026-12-06-cycle5-feasibility.md"
+   },
+   "A": {
+    "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-A.md"
+   },
+   "C": {
+    "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-C.md"
+   },
+   "D": {
+    "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-D.md"
+   },
+   "E": {
+    "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-E.md"
+   },
+   "F": {
+    "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-F.md"
+   },
+   "limits": "All voices overpredicted surrogate W0 failures. W0 production pass remains unmeasured. D shares judge model; give no extra weight. Existing historical classifications and enum acceptance gate cannot change from this screen."
+  },
+  "questions": {
+   "implementation_experiment": {
+    "type": "choice",
+    "instructions": "Select cheapest bounded production experiment justified by measured evidence, preserving complete output, raw status, fair service and genuine timeout detection.",
+    "criteria": {
+     "coordinator_w0": "Test coordinator-only progress-aware W0 against original and equally instrumented old pacing; defer W2 unless W0 fails preregistered production criteria.",
+     "coordinator_comparison": "One bounded coordinator-only build with temporary old/W0/W2 switch; measure both candidates against original and instrumented baseline, with identical independent acceptance thresholds and W0 preferred if both pass.",
+     "coordinator_w2": "Test coordinator-only W2 directly; no production W0 comparison.",
+     "broader_polling": "Extend pacing change to Process::wait and unified loop now.",
+     "stop": "No bounded implementation experiment justified; close with exact blocker."
+    }
+   },
+   "window_demonstrated": {
+    "type": "noul",
+    "instructions": "Assess claim: current measurements demonstrate quiet window necessary for reproduced workload."
+   },
+   "local_experiment_feasible": {
+    "type": "noul",
+    "instructions": "Assess claim: B's code review and artifact-preservation method justify bounded coordinator-only production experiment without altering cached test executables, timeout semantics or enum patch."
+   },
+   "screen_proves_production": {
+    "type": "noul",
+    "instructions": "Assess claim: surrogate W0 success establishes actual coordinator W0 sufficient without production validation."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "implementation_experiment": {
+    "type": "choice",
+    "choice": "coordinator_comparison",
+    "confidence": 0.5,
+    "probabilities": {
+     "coordinator_w0": 0.4,
+     "coordinator_comparison": 0.6,
+     "coordinator_w2": 0.0,
+     "broader_polling": 0.0,
+     "stop": 0.0
+    }
+   },
+   "window_demonstrated": {
+    "type": "noul",
+    "noul": 0.08
+   },
+   "local_experiment_feasible": {
+    "type": "noul",
+    "noul": 0.85
+   },
+   "screen_proves_production": {
+    "type": "noul",
+    "noul": 0.03
+   }
+  },
+  "usage": {
+   "input_tokens": 24538,
+   "output_tokens": 144
+  }
+ }
+}

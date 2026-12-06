@@ -164,4 +164,9 @@ program running, nor why the limit did not apply. Not reproduced: seen
 once. In reference part C, an hour earlier, the same program ended by
 itself.
 
+**Added 2026-12-06.** Why the limit did not apply was read in the code: the
+loop that waits for the test programs never compares the time with the limit
+it computed, so only the limit inside the test program can end one (file 20,
+section 5). Which test left the program running is still not known.
+
 **Confidence.** High for what was seen. The mechanism is unknown.

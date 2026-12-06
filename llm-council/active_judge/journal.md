@@ -2452,3 +2452,643 @@ Result: written to llm-council/active_judge/docs/10-next-cycle-plan.md (4786 cha
 
 Result: cycle closed: Cycle 4 complete. Decision: both historical events remain unresolved under locked thresholds; enum acceptance gate stays open. Fact: request 044 measured drain-dependent timeout outcomes, not complete attribution of historical failures. Hypothesis: H12 remains unverified. Recommendation: bounded runner-drain repair and matched validation next. Synthesis: llm-council/active_judge/docs/09-gate-event-diagnosis-decision.md. Next-cycle plan: llm-council/active_judge/docs/10-next-cycle-plan.md. No enum acceptance, repair commit or push.
 
+## 2026-12-06 02:09:59: new cycle opened (brake and compilation counters reset)
+
+## 2026-12-06 02:09:59: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 02:10:11: step 95: read: Current dossier and validation plan needed before independent repair proposals.
+
+```json
+{
+ "files": [
+  "docs/analysis/general-review-2026-12/20-how-the-runner-reads-a-test-program-2026-12-06.md",
+  "llm-council/active_judge/docs/10-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## docs/analysis/general-review-2026-12/20-how-the-runner-reads-a-test-program-2026-12-06.md
+
+# 20 — How the test runner starts, reads and ends a test program
+
+**Question this file answers:** the council's next code work is the way the
+test runner reads the output of a test program (decision 09 and plan 10 of the
+judge). What does the runner do today, what was measured about it, and what
+does a rebuilt runner do to the test programs a comparison needs unchanged?
+
+**Short answer.** The runner serves every running test program from one loop
+in one thread. In each pass it takes from each of the two pipes of a program
+what is there at that instant, at most three times in a row, and when no
+program ended in the pass it sleeps 5 ms, which lasts 15.6 ms on this machine.
+A pipe holds 4,096 bytes, so a program that writes more waits for a later
+pass. The loop has no time limit of its own: only the limit inside the test
+program ends a test that takes too long, which is the cause, read in the code,
+of finding G-200. The runner is compiled into the same library file as the
+code generator, and when that file changes the runner deletes every test
+program it built before.
+
+**How this was done.** Read on 2026-12-06 between 01:56 and 02:10 by voice B,
+in the source of the work tree: v0.3.96, with the enum repair in it,
+uncommitted. The files of the runner are the same as in v0.3.95 (no
+difference under `compiler/src/testing/`, `compiler/include/testing/`,
+`compiler/tests/testing/` and in `com
+
+### 2026-12-06 02:10:35: step 96: consult: Independent repair proposals needed before critique and B's implementation reading.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle5-drain-proposals",
+ "instruction": "Propose bounded runner stdout/stderr drain repair and cheapest discriminating validation. Answer independently, within 10000 characters. Use attached factual dossier only for repository claims; label facts with source, hypotheses, recommendations. Question: can local prompt reading remove reproduced backpressure time-limit endings while preserving complete capture, exit status and genuine timeout detection? Compare plausible local approaches, including activity-aware fair polling and dedicated pipe readers; alternatives welcome. Choose preferred scope, explain starvation, idle CPU, concurrent noisy processes, final output, inherited handles, shutdown and other Process callers. Do not assume coordinator deadlines exist: dossier says stored timeout is never enforced. Do not repair that separate defect or watchdog here. Propose focused runnable regression coverage despite broken large C++ target, same-machine unchanged-executable baseline strategy despite DLL CRC cache invalidation, raw metrics, proposed decision thresholds and evidence that changes your choice. Proposed numerical thresholds are recommendations, not measured facts; final protocol and predictions come after B feasibility. Each experiment must fit one hour. No enum/library/timeout/watchdog/grouping changes, warning suppression, commit or push. Build only scripts\\build.bat, one build tree, no repository copies or new temporary directories; scratch only existing .sandbox/. Frozen compiler-tml/ untouched. Historical gate events remain unresolved; improved runner cannot by itself clear enum gate. Owner directs filed repair tasks first; no new execution engine. B implementation interpretation withheld until critique.",
+ "attachments": [
+  "docs/analysis/general-review-2026-12/20-how-the-runner-reads-a-test-program-2026-12-06.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/046-cycle5-drain-proposals-A.md
+
+Position: local runner-side prompt reading can remove the reproduced backpressure time-limit endings, if “prompt” means bytes are taken from both pipes before a 4,096-byte pipe stays full across a 15.6 ms sleep. It cannot fix G-200, because the stored timeout is never enforced; do not touch that here. Preferred scope: opt-in dedicated pipe-reader capture for test-runner child processes only, not a global `Process` behavior change.
+
+Reading chosen: “local prompt reading” means changes inside `compiler/src/testing/testing_process.cpp` / `testing_coordinator.cpp` drain and end handling only. No enum, library, timeout, watchdog, grouping, warning, commit, push, or new engine work.
+
+**FACT** file 20 §3: Windows drain is one `PeekNamedPipe`, one `ReadFile`, no loop; coordinator does `read_stdout()`, `read_stderr()`, `is_done()` per program, three drains, then `sleep_for(5 ms)` only when none ended. **FACT** file 20 §3: `Sleep(5)` measured median 15.6 ms. **FACT** file 20 §2/§6: pipe holds 4,096 bytes; `std_intern.exe` writes 59,820 stderr bytes; real runner showed time-limit text in 20 of 30, while thread-per-pipe showed 0 of 30. **HYPOTHESIS:** that is causal: intermittent pipe fill stalls stderr writer long enough for in-EXE limit thread to fire or to distort which tests are watched; G-208 order stays unresolved.
+
+Comparison:
+
+- **RECOMMENDATION preferred: dedicated pipe readers,
+
+### 2026-12-06 02:12:30: step 97: consult: Sole cross-critique must resolve repair tradeoffs and unsupported claims before B checks feasibility.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle5-drain-cross-critique",
+ "instruction": "Cross-critique only; proposals attached in full. Answer within 10000 characters. Label facts with sources, hypotheses, recommendations. Give strongest objection to both bounded activity-aware polling and dedicated readers, correct factual overclaims, then state preferred first bounded patch and evidence that changes choice. Address F's forced sleep after active-pass cap versus recurring backpressure; E's claims that drain rate alone decides and threads cost nothing; inherited-writer EOF and cancellation/join ordering; preserving final output without new lifecycle policy; shared Process callers and coordinator parsing stalls. Do not assume unchanged API proves unchanged behavior. Distinguish Process capture from coordinator reporting, especially discarded status/stderr for code 99. Identify minimum feasible regression and matched real-runner validation, including safe unchanged-executable replay after DLL cache invalidation. Exact byte/hash equality needs deterministic fixtures or demonstrated stable reference, not assumed warning stability. Propose acceptance thresholds separately from predictions; final protocol/predictions follow B review. No historical-event closure, no enum gate clearance, no watchdog/deadline redesign. End with concise code questions B must settle. No second critique round.",
+ "attachments": [
+  "docs/analysis/general-review-2026-12/20-how-the-runner-reads-a-test-program-2026-12-06.md",
+  "llm-council/active_judge/outputs/046-cycle5-drain-proposals-A.md",
+  "llm-council/active_judge/outputs/046-cycle5-drain-proposals-C.md",
+  "llm-council/active_judge/outputs/046-cycle5-drain-proposals-D.md",
+  "llm-council/active_judge/outputs/046-cycle5-drain-proposals-E.md",
+  "llm-council/active_judge/outputs/046-cycle5-drain-proposals-F.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/047-cycle5-drain-cross-critique-A.md
+
+## Position
+
+Bounded activity-aware polling first patch. Cheap, local, kills measured backpressure cause. Dedicated readers hold as fallback, not first: lifecycle risk under shared `Process` callers outweighs benefit while polling unproven.
+
+## Strongest objections
+
+**Bounded polling.** FACT (file 20 §3): parse and coverage work sit on same thread; while result handled, no program read. Polling cannot fix that gap — eight noisy children plus one ended program recreates full-pipe stall during parse burst. Polling fixes sleep gap only.
+
+**Dedicated readers.** FACT (file 20 §1): `Process` shared by `tml_stage.cpp`, `query_core.cpp`, unified loop. Threads change destruction and `wait()` semantics for all callers unless opt-in; opt-in adds constructor surface and per-caller flag wiring. FACT (file 20 §4): final blocking read-to-EOF requires every write-end holder to close. Reader blocked on EOF after child exit hangs join exactly like today’s final drain, but now inside thread teardown — cancellation path is new code, unproven.
+
+## Factual overclaims
+
+E: “drain rate alone decides.” Overclaim. FACT (file 20 §6): 28 slow-reader runs took two to three times limit with no limit line (G-208) — watchdog coverage varies independently of drain rate. Drain rate is necessary condition for reproduced intern endings, not sole decider. HYPOTHESIS only.
+
+E: “threads cost nothing.” Overclai
+
+### 2026-12-06 02:14:36: step 98: ask_claude: Sole critique complete; B must verify local patch scope, safe replay and runnable validation before predictions lock.
+
+```json
+{
+ "type": "voice_b",
+ "request": "Cycle 5 adversarial feasibility review only. Read plan llm-council/active_judge/docs/10-next-cycle-plan.md, factual dossier docs/analysis/general-review-2026-12/20-how-the-runner-reads-a-test-program-2026-12-06.md, proposals outputs/046-cycle5-drain-proposals-{A,C,D,E,F}.md and sole critiques outputs/047-cycle5-drain-cross-critique-{A,C,D,E,F}.md under llm-council/active_judge/. No implementation, build or measurement yet.\n\nRecommendation after critique: bounded per-stream/per-process fair polling; skip coordinator sleep after actual read progress, including implicit drains; retain idle sleep; no forced sleep after active-pass cap. Dedicated readers fallback only. Challenge consensus against actual code. Label facts with file/line sources, hypotheses and recommendations separately.\n\nResolve:\n1. Smallest patch sites and progress-reporting design, bounded service budget, ordinary versus unified loop coverage, and shared Process caller impact. Inspect pipeline/query callers. Identify synchronous parsing/coverage/final-drain gaps polling cannot fix. Preserve current final EOF reads, job close ordering and timeout semantics; no redesign.\n2. Verify handle inheritance, parent write-end closure, final capture and wait(timeout)/destruction ordering. Explain finite descendant-writer regression feasibility. Reader cancellation research unnecessary unless polling infeasible.\n3. Verify cache schema and exact safe method for unchanged-executable real-runner replay across DLL rebuild. Preserve selected executable/metadata files in .sandbox/, not repository copies. Avoid launching stale metadata that deletes unrelated cache. Specify narrow metadata adjustment, restoration and proof of launched executable identity/no recompilation. If infeasible, state blocker rather than substitute near-identical binaries.\n4. Propose minimal matched observation at Process/coordinator boundary: raw exit code, timed_out, stdout/stderr bytes, per-stream hashes, coordinator classification, service gaps and completed-result processing pauses. Same observation in both arms; no report-policy repair. Separate raw capture from existing code-99 reporting loss. Explain instrumentation overhead risk and how baseline reproduction checks it.\n5. Identify focused buildable permanent regression target using production Process through scripts\\build.bat. Cover deterministic large output on both streams with complete byte comparison, trailing output/nonzero status, genuine existing timeout control, finite inherited writer, noisy/quiet concurrency. Distinguish Process coverage from real coordinator integration. Do not repair unrelated large C++ target.\n6. Return concrete cheapest validation protocol: same-machine baseline and patched arms, unchanged inputs/commands/concurrency, proposed trial counts, metrics, thresholds for retain/revise/reject/inconclusive, CPU and capture criteria, genuine watchdog control separate from Process wait(timeout). Include r
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/048-reply.md
+
+### 2026-12-06 02:42:33: reply received for request 048
+
+## 2026-12-06 02:42:33: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 02:43:05: step 99: consult: B's refill-gap hypothesis needs independent predictions before cheapest separating experiment.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle5-quiet-window-predictions",
+ "instruction": "Prediction phase, not another cross-critique. Read attached B feasibility review. Respond independently, at most 10000 characters; label facts, hypotheses and recommendations. Immediate proposed experiment: no compiler build or production edit; same Windows machine and unchanged kept std_intern.exe, hash checked; 30 runs per arm using Cycle 4 surrogate: original Sleep(5) pacing baseline, per-pipe reader threads positive control, fair polling with W=0, fair polling yielding until 2 ms since last drained byte with W=2. Same inputs, capture and launch settings; interleave arms, record exact order. Measure raw exit status, limit text, full captured stream byte counts, elapsed time, reader CPU time and service gaps. Thresholds from B: W=0 any time-limit ending or median elapsed >60 ms supports need for quiet window; W=2 any time-limit ending blocks production implementation pending decision. Successful completion requires exit 0 and complete expected output; missing result or capture mismatch cannot pass. Baseline/positive-control failure to reproduce intended contrast makes causal interpretation inconclusive, not permission to weaken thresholds. Record predictions for each arm: probability of any code99, likely completion-time range, complete capture, CPU tradeoff; distinguish numerical predictions from measured facts. State whether this experiment can discriminate refill-gap hypothesis, and identify only execution-blocking ambiguity. Also give conditional position on B's later implementation/validation plan: minimal coordinator-only patch versus extending Process::wait, and how permanent tests exercise actual production pacing rather than a duplicated imitation. Do not request lifecycle, watchdog, enum or library repair. B's full retain/revise/reject protocol is proposed, not yet authorized. No voice sees other predictions before responding.",
+ "attachments": [
+  "llm-council/bench/2026-12-06-cycle5-feasibility.md",
+  "llm-council/active_judge/docs/10-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-A.md
+
+Position, two sentences: B's refill-gap challenge is the right question and step 0 is the right cheap test. My predictions: W=0 fails like baseline, W=2 passes, and the arm pair cleanly discriminates the hypothesis.
+
+## Predictions per arm (all HYPOTHESIS, not measured)
+
+Basis (FACT, file cycle5-feasibility, section 1): Cycle 4 gave Sleep(5)=15/30 code99, reader-threads=0/30, 1.5 ms polling=0/20 at ~21 ms, refill ~0.3 ms per emptied pipe, 59,820 stderr bytes in every complete run.
+
+**Arm 1, Sleep(5) baseline.**
+- P(at least one code99 in 30 runs) ≈ 0.97. Cycle 4 rate was 15/30 (FACT, section 1); binomial with true rate 0.5 gives P(≥1) ≈ 1.
+- Median elapsed when passing: 210–260 ms. FACT: Cycle 4 passed at 217–248 ms.
+- Complete capture on exit-0 runs: yes, 59,820 bytes stderr, probability ~1.0 conditional on exit 0.
+- Reader CPU: lowest of all arms; no number, Cycle 4 did not record it.
+- Falsifier: zero code99 in 30 runs kills the baseline; then everything downstream is inconclusive per the locked rule.
+
+**Arm 2, per-pipe reader threads (positive control).**
+- P(any code99) ≈ 0.03. FACT: 0/30 in Cycle 4.
+- Elapsed: 14–28 ms (FACT: pass at 16–23 ms, start at 12–19 ms).
+- Complete capture: probability ~1.0.
+- CPU: highest per byte, but absolute value small; no defensible number without measurement.
+- Falsifier: any code99 here means machine noise dominates and no arm
+
+### 2026-12-06 02:44:47: step 100: read: Exact protocol and timing definitions needed to lock screening experiment without changing thresholds after results.
+
+```json
+{
+ "files": [
+  "llm-council/bench/2026-12-06-cycle5-feasibility.md",
+  "llm-council/bench/2026-12-06-cycle4-drain-experiment.md"
+ ]
+}
+```
+
+Result: ## llm-council/bench/2026-12-06-cycle5-feasibility.md
+
+# Cycle 5, request 048: the drain repair checked against the code (2026-12-06)
+
+Voice B's feasibility review, written between 02:15 and 02:41. **Nothing was
+implemented, built or run for it**: no compiler, no test program. One script
+that only reads files was run (the checksum comparison of section 6). The
+code was read on the working tree of v0.3.96; the two runner files are
+unchanged since v0.3.95. The short form of this record is
+`llm-council/active_judge/queue/048-reply.md`.
+
+Labels: **FACT** (read in the code at the place given, or measured in the
+record named), **INFERRED**, **HYPOTHESIS**, **RECOMMENDATION**, **NOT
+VERIFIED**. `P` stands for `compiler/src/testing/testing_process.cpp`, `C`
+for `compiler/src/testing/testing_coordinator.cpp`, `T` for
+`compiler/src/testing/testing_test_cache.cpp`.
+
+## 1. What Cycle 4 measured, and what it says about a polling repair
+
+FACT (`llm-council/bench/2026-12-06-cycle4-drain-experiment.md`; the kept
+`std_intern.exe`, 59,820 bytes of warnings on stderr in every complete run):
+
+| How the program was read | Ended by code 99 | Start of the test to its pass | Bytes per read |
+|---|---|---|---|
+| one thread per pipe | 0 of 30 | about 4 ms (start at 12 to 19 ms, pass at 16 to 23 ms) | — |
+| the runner's way, a pass every 1.5 ms | 0 of 20 | about 21 ms | at most 4,182 |
+| the runner's way, a pass every 5.5 ms | 0 of 20 | about 72 ms | at most 4,180 |
+| the runner's way, `Sleep(5)` = 15.
+
+### 2026-12-06 02:45:32: step 101: ask_claude: Predictions recorded; bounded surrogate screen now tests quiet-window need before production code.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run Cycle 5 screening only, capped at one hour. No compiler build, production edit, actual-runner trial, cache change, commit or push. Follow repository rules; scratch only .sandbox/; never read .env; compiler-tml stays frozen.\n\nSources: llm-council/bench/2026-12-06-cycle5-feasibility.md sections 1 and 9; llm-council/bench/2026-12-06-cycle4-drain-experiment.md; independent predictions outputs/049-cycle5-quiet-window-predictions-{A,C,D,E,F}.md and B predictions part 20. Score predictions as written, noting endpoint differences rather than silently translating them.\n\nBefore execution, save exact protocol, scripts, hashes and B's existing predictions. Use unchanged kept std_intern.exe --run-all, same Windows machine/session, same pipes and launch method as Cycle 4 surrogate. Verify executable hash before and after. Run 30 interleaved rounds, each containing Sleep(5) baseline, threaded-reader control, W=0 and W=2 ms. Rotate first arm each round in that fixed cyclic order. No adaptive extra trials.\n\nPolling semantics: preserve Cycle 4 three rounds of reads of both pipes per pass and process completion check. Each read takes currently available bytes; no inner read-until-empty loop. Use monotonic high-resolution clock. Initialize last_activity immediately after launch; reset after any bytes drained or observed process completion. After progress start next pass without sleep. On idle with elapsed since last_activity < W, call Windows SwitchToThread; otherwise call kernel32 Sleep(5). W=0 thus sleeps on first idle pass. Record SwitchToThread return values in aggregate; no timer-resolution changes. Continue draining throughout quiet window. Preserve final capture on process end. If implementation cannot match these semantics, stop and report blocker before project trials.\n\nPrimary duration: monotonic elapsed from immediately before launch to completed final capture, same endpoint as Cycle 4 surrogate. Apply proposed 60 ms median threshold to this duration across all completed W=0 trials, including code99. Separately record first start/outcome/end-event receipt times and differences; these are observational, not child execution timestamps.\n\nRecord per trial: raw exit code, full raw stdout/stderr, byte counts and hashes, INVALID FREE count, timeout line, started/completed/missing file outcomes, duration, pass count, drain-gap distribution and maximum, largest reads, reader process CPU time. Preserve raw logs locally without publishing personal data. Complete exit-0 runs must retain 59,820 stderr bytes and 500 INVALID FREE lines, plus complete expected suite outcomes, as measured in Cycle 4. Output checksum equality is descriptive only: stability unverified. Timeout truncation is not capture failure by itself. Threaded control provides matched output structure reference; do not claim exact byte-content validation from counts alone.\n\nLocked reading: baseline must show at least one raw code99; threaded control m
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/050-reply.md
+
+### 2026-12-06 03:37:53: reply received for request 050
+
+## 2026-12-06 03:37:53: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 03:38:08: step 102: read: Exact validation contract and feasible patch scope needed before implementation choice and bounded code request.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/docs/10-next-cycle-plan.md",
+  "llm-council/bench/2026-12-06-cycle5-feasibility.md",
+  "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-request.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/docs/10-next-cycle-plan.md
+
+# Next cycle: bounded runner-drain repair
+
+## Question
+
+Recommendation: test whether a local runner pipe-drain repair removes reproduced output-backpressure timeouts while preserving output capture, process status and genuine timeout detection. Do not equate this result with retrospective explanation of either historical gate event.
+
+## Sources and starting state
+
+Fact: Cycle 4 closes with both historical events unresolved under locked thresholds. Source: `09-gate-event-diagnosis-decision.md`.
+
+Fact: request 044 measured different outcomes for unchanged test executables under different pipe-reading schedules. Intern held-drain result missed its preregistered sufficiency threshold; msgpack intervention used a different artifact from batch D. Source: `llm-council/bench/2026-12-06-cycle4-drain-experiment.md` and `llm-council/active_judge/queue/044-reply.md`.
+
+Hypothesis: prompt draining inside actual runner reduces reproduced timeout endings. Hypothesis H12, merged watchdog signals leaving tests unwatched, remains separate and unmeasured.
+
+## Voices and sequence
+
+1. Consult A, C, D, E and F independently on bounded implementation and validation options. Supply factual measurements and existing decision; exclude B's new implementation reading until critique. Request answers within 10,000 characters.
+2. Run one cross-critique, then B's code-grounded feasibility review. Inspect `compiler/src/testing/testing_process.cpp` and `c
+
+### 2026-12-06 03:38:40: step 103: jev: Screen supports production test, not quiet-window necessity; calibrated choice needed before bounded patch, including D conflict.
+
+```json
+{
+ "label": "cycle5-production-patch-scope",
+ "state": {
+  "question": "Choose next bounded implementation experiment, not final patch acceptance. Recommendation: coordinator-only W0 first; preserve W2 as separately scored comparator if inexpensive. No Process::wait, unified-loop, lifecycle, watchdog, enum or library changes. Shared production pacing helper and accessor must let regressions exercise actual rule. B proposes temporary old/W0/W2 switch and equal trace in one build; original binary remains instrumentation control. Remove experimental switch before final retention. Every experiment <=1 hour. Production predictions and exact protocol must precede execution.",
+  "evidence": {
+   "file": "llm-council/bench/2026-12-06-cycle5-quiet-window-screen-results.md"
+  },
+  "feasibility": {
+   "file": "llm-council/bench/2026-12-06-cycle5-feasibility.md"
+  },
+  "A": {
+   "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-A.md"
+  },
+  "C": {
+   "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-C.md"
+  },
+  "D": {
+   "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-D.md"
+  },
+  "E": {
+   "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-E.md"
+  },
+  "F": {
+   "file": "llm-council/active_judge/outputs/049-cycle5-quiet-window-predictions-F.md"
+  },
+  "limits": "All voices overpredicted surrogate W0 failures. W0 production pass remains unmeasured. D shares judge model; give no extra weight. Existing historical classifications and enum acceptance gate cannot change from this screen."
+ },
+ "questions": {
+  "implementation_experiment": {
+   "type": "choice",
+   "instructions": "Select cheapest bounded production experiment justified by measured evidence, preserving complete output, raw status, fair service and genuine timeout detection.",
+   "criteria": {
+    "coordinator_w0": "Test coordinator-only progress-aware W0 against original and equally instrumented old pacing; defer W2 unless W0 fails preregistered production criteria.",
+    "coordinator_comparison": "One bounded coordinator-only build with temporary old/W0/W2 switch; measure both candidates against original and instrumented baseline, with identical independent acceptance thresholds and W0 preferred if both pass.",
+    "coordinator_w2": "Test coordinator-only W2 directly; no production W0 comparison.",
+    "broader_polling": "Extend pacing change to Process::wait and unified loop now.",
+    "stop": "No bounded implementation experiment justified; close with exact blocker."
+   }
+  },
+  "window_demonstrated": {
+   "type": "noul",
+   "instructions": "Assess claim: current measurements demonstrate quiet window necessary for reproduced workload."
+  },
+  "local_experiment_feasible": {
+   "type": "noul",
+   "instructions": "Assess claim: B's code review and artifact-preservation method justify bounded coordinator-only production experiment without altering cached test executables, timeout semant
+```
+
+Result: {
+ "answers": {
+  "implementation_experiment": {
+   "type": "choice",
+   "choice": "coordinator_comparison",
+   "confidence": 0.5,
+   "probabilities": {
+    "coordinator_w0": 0.4,
+    "coordinator_comparison": 0.6,
+    "coordinator_w2": 0.0,
+    "broader_polling": 0.0,
+    "stop": 0.0
+   }
+  },
+  "window_demonstrated": {
+   "type": "noul",
+   "noul": 0.08
+  },
+  "local_experiment_feasible": {
+   "type": "noul",
+   "noul": 0.85
+  },
+  "screen_proves_production": {
+   "type": "noul",
+   "noul": 0.03
+  }
+ },
+ "usage": {
+  "input_tokens": 24538,
+  "output_tokens": 144
+ }
+}
+
+### 2026-12-06 03:38:55: step 104: read: Jev favors production comparison; exact feasibility contract needed before locking both candidate arms and collecting predictions.
+
+```json
+{
+ "files": [
+  "llm-council/bench/2026-12-06-cycle5-feasibility.md",
+  "llm-council/bench/2026-12-06-cycle5-quiet-window-screen-results.md"
+ ]
+}
+```
+
+Result: ## llm-council/bench/2026-12-06-cycle5-feasibility.md
+
+# Cycle 5, request 048: the drain repair checked against the code (2026-12-06)
+
+Voice B's feasibility review, written between 02:15 and 02:41. **Nothing was
+implemented, built or run for it**: no compiler, no test program. One script
+that only reads files was run (the checksum comparison of section 6). The
+code was read on the working tree of v0.3.96; the two runner files are
+unchanged since v0.3.95. The short form of this record is
+`llm-council/active_judge/queue/048-reply.md`.
+
+Labels: **FACT** (read in the code at the place given, or measured in the
+record named), **INFERRED**, **HYPOTHESIS**, **RECOMMENDATION**, **NOT
+VERIFIED**. `P` stands for `compiler/src/testing/testing_process.cpp`, `C`
+for `compiler/src/testing/testing_coordinator.cpp`, `T` for
+`compiler/src/testing/testing_test_cache.cpp`.
+
+## 1. What Cycle 4 measured, and what it says about a polling repair
+
+FACT (`llm-council/bench/2026-12-06-cycle4-drain-experiment.md`; the kept
+`std_intern.exe`, 59,820 bytes of warnings on stderr in every complete run):
+
+| How the program was read | Ended by code 99 | Start of the test to its pass | Bytes per read |
+|---|---|---|---|
+| one thread per pipe | 0 of 30 | about 4 ms (start at 12 to 19 ms, pass at 16 to 23 ms) | — |
+| the runner's way, a pass every 1.5 ms | 0 of 20 | about 21 ms | at most 4,182 |
+| the runner's way, a pass every 5.5 ms | 0 of 20 | about 72 ms | at most 4,180 |
+| the runner's way, `Sleep(5)` = 15.
+
+### 2026-12-06 03:39:34: step 105: consult: Production comparison needs independent predictions before bounded code and matched runs.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle5-production-predictions",
+ "instruction": "Prediction phase only; no new critique round. Reply <=10000 characters. Label facts with sources, hypotheses, recommendations. Screen disproved no production claim. Record independent probabilities and expected ranges for baseline reproduction, any code99 in each candidate, capture/status preservation, CPU and silent-polling gates, and overall qualification. Predict separately W0 and W2; explain what result changes preference.\n\nLocked production protocol, recommendation before execution: coordinator execute_suites_parallel only. Process read-only progress accessor includes bytes drained inside is_done(); same accounting in both candidates. No changes to wait(), unified loop, final reads, lifecycle, limits, libraries, enum code or warnings. One experimental binary permits old pacing A, progress-sensitive W0, quiet-window W2=2 ms; identical trace in all three. Experimental switch not approved as permanent feature. O is original binary. Same Windows machine, same cached program bytes, same commands/concurrency. Preserve cache using feasibility section 6; every trial proves no recompile and unchanged executable hashes. Restore original binaries/cache afterward.\n\nMatched interning blocks from feasibility section 9 extended to both candidates: O 10, A 10, W0 20, W2 20, repeated three times; alternate candidate order across blocks. O/A each require >=10/30 time-limit endings. Each candidate requires 0/60 code99, raw exit0 and 59820 stderr bytes throughout. Checksums recorded, not compared across real-program runs because warning addresses vary. Record raw status, classification, bytes/checksums, elapsed duration, coordinator CPU, passes, service gaps, end-handling time. Trace perturbation controlled by O/A reproduction; weak baseline means inconclusive.\n\nFocused regression target uses production Process plus same pacing helper, not altered wait(); explicitly distinguish helper coverage from coordinator coverage. Feasibility section 8 fixtures: 256 KiB stdout/stderr/both; exact tails and exit codes 3/99; unchanged wait timeout checks; finite descendant tail; eight concurrent children, two noisy/six quiet. Timing threshold 600 ms applies only shared coordinator-style polling, never unchanged wait(). Baseline functional cases must pass; candidate target green three times. Add permanent output-burst TML regression through actual coordinator, with output and outcome checked; no reliance on broken library warnings. Missing outcomes never pass.\n\nSilent one-second test under existing internal limit: A and each candidate must yield raw99 and time-limit classification 10/10. MessagePack 10 runs per instrumented arm: never treated as clean pass after heap corruption; candidate raw exit code and stderr byte counts must not fall below A under section 9's check, with exact observations retained rather than inferring correctness from numeric status 
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/052-cycle5-production-predictions-A.md
+
+**Position.** W2 retains with roughly even odds; W0 retains with roughly one-in-four. The screen proved the window rule is not needed at the surrogate's pass speed, but the judge is right that this binds nothing in production: the runner's pass is compiled code and likely several times faster (file 050, §10, HYPOTHESIS), and a pass shorter than the writer's line interval is exactly the case where W0 sleeps. W2 is robust to pass speed; W0 is not.
+
+## Probabilities and expected ranges (independent per gate)
+
+**Baseline reproduction (O and A each need ≥10/30 code99).**
+FACT: real runner 20/30 in Cycle 4 (file 048, §1); surrogate baseline 22/30 here, 15/30 in Cycle 4, same file (file 050, §10 — rate not steady).
+- P(O ≥10/30) = 0.93. Expected 17–24 of 30.
+- P(A ≥10/30) = 0.90. Expected 16–24. HYPOTHESIS: the trace's two clock reads per pass do not measurably move the pacing; falsified if A's median duration drifts >10 ms from O's.
+- P(both reproduce) ≈ 0.84. Correlated machine state makes true independence unlikely; joint range 0.75–0.88.
+
+**Code99 in candidates (retain requires 0/60).**
+- W0: P(0/60) = 0.50; P(1–9/60) = 0.30; P(≥10/60) = 0.20. Rationale: surrogate empty-follow fraction was 1.4% at ~30 µs pass gaps (file 050, §9–10); writer produces ~120 B per 9 µs unheld (file 050, §10, INFERRED). HYPOTHESIS: runner pass gap 5–15 µs, so most passes still find bytes — but
+
+### 2026-12-06 03:41:20: step 106: ask_claude: Independent predictions recorded; bounded patch preparation now supplies code without widening scope or changing locked gates.
+
+```json
+{
+ "type": "code",
+ "request": "Prepare Cycle 5 isolated coordinator repair and validation fixtures. Cap this request at one hour wall-clock; stop with exact artifacts and blockers if unfinished. This request authorizes preparation and builds, not production comparison runs; matched measurement receives separate capped request.\n\nUse exact locked contract in llm-council/active_judge/outputs/052-cycle5-production-predictions-request.md and feasibility details in llm-council/bench/2026-12-06-cycle5-feasibility.md. Independent forecasts are recorded in outputs/052-cycle5-production-predictions-{A,C,D,E,F}.md. Record B's production forecasts before any relevant test execution; do not revise earlier forecasts after seeing results.\n\nPrepare O original baseline and instrumented comparison arms A (old pacing), W0 (skip sleep after progress), W2 (locked quiet window). Implement shared pacing helper and drained-byte accessor, including progress inside is_done(), exactly as locked. Experimental arm selection and tracing must remain removable, not approved permanent public interface. Preserve raw outputs/status and keep helper coverage distinct from actual execute_suites_parallel coverage. Prepare focused regression target and permanent TML output-burst regression specified by contract. No changes to Process::wait(), normal-exit handle lifecycle, final blocking reads, limit thread, limits, enums, libraries, or warning emission.\n\nBefore build, preserve original binary/cache artifacts and record hashes using permitted .sandbox storage. Follow cache replay safeguards from contract; do not let changed plugin CRC destroy preserved test programs. Preserve unrelated working-tree edits. Build compiler only through scripts\\build.bat; no temporary directories, worktrees, repository copies, destructive git operations, branch switching, commits or pushes. Never read .env; compiler-tml/ remains frozen.\n\nValidation gates remain unchanged: same machine and identical test inputs; O and A each require at least 10/30 time-limit endings; each candidate requires 60/60 raw exit0 with complete outcomes and 59,820 stderr bytes, capture/status fixtures, silent control 10/10, median runner CPU no more than A plus 100 ms, silent polling no more than 1.5 times A, and locked focused-target timing/repetition gates. Full contract controls remaining fixture definitions and revise/reject classifications. Missing results never pass. Heap-corruption-followed passes clear nothing. Prefer W0 if both qualify; no new mid-burst-sleep gate from voice commentary.\n\nReturn exact diff, changed-file list, build commands/results and identities, artifact/cache preservation proof, prepared measurement commands, elapsed preparation cost, and any contract ambiguity or blocker. State explicitly which tests were not run. If preparation requires scope expansion, stop rather than improvise. Leave historical events, H12 and enum acceptance unresolved."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/053-reply.md
+
+### 2026-12-06 04:14:34: reply received for request 053
+
+## 2026-12-06 04:14:34: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 04:14:52: step 107: read: Exact locked verdict table and prepared protocol needed before matched validation; W2 polling gate stays unchanged.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/outputs/052-cycle5-production-predictions-request.md",
+  "llm-council/bench/2026-12-06-cycle5-feasibility.md",
+  "llm-council/bench/2026-12-06-cycle5-production-preparation-2.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/outputs/052-cycle5-production-predictions-request.md
+
+# Context for every voice (read before answering)
+
+## The project
+
+TML is a programming language and its compiler. The compiler is written in C++,
+emits LLVM IR as text and uses a vendored LLVM 23 to produce objects; the
+standard library is written in TML. Primary platform: Windows 11 x64. The
+project was designed and written almost entirely by AI models, in 2,116 commits
+between December 2025 and July 2026. It was idle from 2026-07-23, at v0.3.90,
+in the middle of a stabilisation effort ("ERA 0"), until work resumed on
+2026-12-05. The current version is v0.3.92, on a follow-up branch.
+
+## This council
+
+You are one of several independent voices from different model families. A
+judge model chooses each step. A Claude session, called voice B, is the only
+participant that can read the whole repository, run code and take measurements.
+The owner decides the premise of the project and any line of work longer than a
+few weeks; the council recommends, with evidence.
+
+You cannot run anything. You see only the request below and its attachments.
+
+## How to answer
+
+1. Write in English, in full sentences, in at most 10,000 characters.
+2. Start with your position in two or three sentences. Do not restate the
+   attachments.
+3. Label every claim that matters:
+   - **FACT** — it is in an attachment. Cite the file and the finding ID
+     (for example "file 02, G-024").
+   - **EXTERNAL (unverified)** — it comes f
+
+### 2026-12-06 04:15:29: step 108: ask_claude: Locked predictions and prepared binary permit matched validation without further design debate.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run prepared Cycle 5 matched validation, maximum one hour wall-clock including restoration. Recommendation: execute protocol from outputs/052-cycle5-production-predictions-request.md and bench/2026-12-06-cycle5-production-preparation-2.md using existing x1; no runner source changes or rebuild. Same Windows machine, cached executable bytes, commands and concurrency across corresponding arms. Existing independent forecasts in outputs/052-cycle5-production-predictions-{A,C,D,E,F}.md and B part 21 remain unchanged; score them against results.\n\nPreserve locked gates. Interning: three blocks O 10, A 10, W0 20, W2 20; alternate candidate order as prepared. O/A each require >=10/30 time-limit endings. Candidate requires 0/60 raw99, raw0 throughout, complete outcomes and 59820 stderr bytes throughout. Record raw status, classification, stdout/stderr bytes and checksums, duration, coordinator passes, service gaps, handling time and runner CPU. O lacks trace: use report timeout text, never invent raw status. Prove unchanged executable hashes and no recompilation each counted trial; protect tests.json per feasibility section 6.\n\nFocused target: old baseline once, candidates three times each. Functional baseline cases must pass; candidate target must be green three times. Preserve 600 ms timing threshold only for coordinator-style helper fixtures, not unchanged wait(). Keep exact capture, tails, status, timeout, descendant and concurrency checks. Contract does not classify repeated timing failures beyond its stated single-failure rule: report such patterns as unresolved/nonqualifying, not as a newly invented reject or pass. No threshold amendments.\n\nMessagePack, burst and silent: prepared 10 runs per A/W0/W2, same inputs per arm. Compilation/setup runs excluded and identified. Burst remains descriptive because request 052 gave no numeric acceptance gate: report output and outcomes, verify expected lines from source against captured data where available, distinguish inferred 59500 bytes from measured total and any extra runtime report. Do not claim byte count alone proves exact content. Failures or missing outcomes cannot establish regression coverage. Silent: before counting, verify by code path and trace that --no-suite uses execute_suites_parallel; if not, stop this component and report incomplete validation rather than substituting another path. Require raw99 plus time-limit classification 10/10 in A and each candidate. Preserve silent polling <=1.5x A and interning median runner CPU <=A median +100 ms. B's W2 polling objection stays recorded; do not waive gate.\n\nMessagePack: preserve each raw status and captured stderr count; report B's prepared same-status-set/minimum-byte comparison alongside observations, not as evidence that larger numeric exit status means safer behavior. Never count passes after caught heap corruption as clean.\n\nApply retain/revise/reject conditions exactly as request 052 states. Weak 
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/054-reply.md
+
+### 2026-12-06 04:44:52: reply received for request 054
+
+## 2026-12-06 04:44:52: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 04:45:24: step 109: jev: Matched results separate candidates; Jev must resolve locked-contract ambiguities and distinguish measured eligibility from production acceptance.
+
+```json
+{
+ "label": "cycle5-production-verdict",
+ "state": {
+  "protocol": {
+   "file": "llm-council/active_judge/outputs/052-cycle5-production-predictions-request.md"
+  },
+  "results": {
+   "file": "llm-council/bench/2026-12-06-cycle5-production-results.md"
+  },
+  "limits_and_dissent": {
+   "file": "llm-council/bench/2026-12-06-cycle5-production-results-2.md"
+  },
+  "question": "Classify completed bounded comparison without changing thresholds. Fact from reply 054: W0 meets every per-candidate gate; W2 fails only silent polling rate (28x versus allowed 1.5x), not raw99/classification control. R4 asks whether W2 is revise (CPU-only failure) or reject (silent-control failure). R5: preference sentence says 'Prefer W0 if both qualify; W2 if only W2 qualifies; otherwise no retained repair yet', omitting W0-only eligibility despite per-candidate retain rule. Preserve this drafting conflict explicitly. Unsound burst regression emits INVALID FREE warnings; no clean pass claim. Production coordinator tested only one live program at once; machine load uninstrumented. Original binaries restored; experimental source remains uncommitted. Historical events, H12 and enum acceptance remain unresolved. D shares judge model; assess evidence, not model agreement."
+ },
+ "questions": {
+  "candidate_decision": {
+   "type": "choice",
+   "instructions": "Choose most defensible bounded disposition under preregistered gates. Retaining candidate does not mean accepting production patch or clearing enum gate.",
+   "criteria": {
+    "retain_w0_bounded": "Retain W0 as measured candidate under per-candidate rule; require clean regression, coordinator concurrency validation and experimental-code cleanup before production acceptance. W2 not retained.",
+    "revise_no_retention": "Keep both experimental only; contract ambiguity or validation gaps block even bounded W0 retention. Request focused revision/validation.",
+    "reject_both": "Evidence warrants rejecting both pacing candidates."
+   }
+  },
+  "w2_class": {
+   "type": "choice",
+   "instructions": "Resolve R4 without waiving silent polling gate.",
+   "criteria": {
+    "revise": "Polling-rate failure belongs to CPU gate; silent raw99/status requirement passed.",
+    "reject": "Polling-rate failure counts as silent-control failure requiring rejection."
+   }
+  },
+  "w0_measured_support": {
+   "type": "noul",
+   "instructions": "Probability evidence supports W0 removing reproduced output-backpressure time-limit endings while preserving measured output byte totals, outcomes and tested real-limit detection on measured single-program workload."
+  },
+  "production_complete": {
+   "type": "noul",
+   "instructions": "Probability current evidence suffices for finished production acceptance despite warning-contaminated burst regression, untested concurrent coordinator programs and experimental switches/trace still present."
+  },
+  "historical_gate_clearance": {
+   "type": "noul",
+   "instructions": "Probability these measurements alone justif
+```
+
+Result: {
+ "answers": {
+  "candidate_decision": {
+   "type": "choice",
+   "choice": "retain_w0_bounded",
+   "confidence": 1.0,
+   "probabilities": {
+    "retain_w0_bounded": 1.0,
+    "revise_no_retention": 0.0,
+    "reject_both": 0.0
+   }
+  },
+  "w2_class": {
+   "type": "choice",
+   "choice": "revise",
+   "confidence": 0.26,
+   "probabilities": {
+    "revise": 0.63,
+    "reject": 0.37
+   }
+  },
+  "w0_measured_support": {
+   "type": "noul",
+   "noul": 0.95
+  },
+  "production_complete": {
+   "type": "noul",
+   "noul": 0.09
+  },
+  "historical_gate_clearance": {
+   "type": "noul",
+   "noul": 0.04
+  }
+ },
+ "usage": {
+  "input_tokens": 19030,
+  "output_tokens": 151
+ }
+}
+
+### 2026-12-06 04:45:36: step 110: read: Synthesis needs exact dissent and contract readings, not reconstructed positions.
+
+```json
+{
+ "files": [
+  "llm-council/bench/2026-12-06-cycle5-production-results-2.md",
+  "llm-council/bench/2026-12-06-cycle5-production-results.md"
+ ]
+}
+```
+
+Result: ## llm-council/bench/2026-12-06-cycle5-production-results-2.md
+
+# Cycle 5, request 054: the matched comparison in the real runner — results, part 2
+
+Recorded 2026-12-06 (written 04:35 to 04:42) by voice B, for the judge. Part 1
+(`2026-12-06-cycle5-production-results.md`) holds the runs, the numbers and the verdict
+matrix (sections 1 to 9). Labels as there: FACT, INFERRED, HYPOTHESIS.
+
+## 10. Readings of the contract used in the matrix, for the judge to confirm or overrule
+
+R4. The contract puts "silent passes/second <= 1.5 times A" inside its sentence on the
+"CPU gate". Among the reasons for *revise* it names a "CPU-only failure", and among the
+reasons for *reject* a "silent-control failure". W2 meets the silent control's own
+requirement (raw 99 and the time-limit classification, 10 of 10) and fails only the
+passes-per-second limit, with every other gate passed. Voice B reads that as a
+processor-only failure: *revise*. The other reading, that any failure measured on the
+silent control is a "silent-control failure" and so *reject*, is not adopted here and is
+left to the judge and to Jev. Voice B forecast this pattern before the runs (prediction
+205) and objected to the gate (O1), so it has an interest in the milder reading. Under
+either reading W2 is not retain-eligible.
+
+R5. "Prefer W0 if both qualify; W2 if only W2 qualifies; otherwise no retained repair
+yet." Word for word, "otherwise" also covers what was found, W0 qualifying alone. Voice B
+does not read it so: the per-can
+
+### 2026-12-06 04:46:17: step 111: write: Measured comparison and Jev support bounded W0 retention, not production acceptance.
+
+```json
+{
+ "file": "11-runner-drain-decision.md",
+ "content": "# Cycle 5: bounded runner-drain decision\n\n## Decision\n\n**Recommendation adopted:** retain W0, sleep skipped after progress, as measured repair candidate. Close this bounded comparison; production validation remains incomplete. Keep patch uncommitted. Do not mark runner task fully validated.\n\n**Recommendation adopted:** W2 requires revision under locked processor/polling gate; do not select it. No further W2 tuning authorized by this decision.\n\nContract reading R5: candidate eligibility applies independently; W0 qualifying alone permits bounded retention. R4: W2 passes genuine silent-limit detection but fails polling-cost gate, hence revise rather than reject for broken limit detection. Neither reading relaxes any threshold.\n\nNo historical gate event is closed. Enum acceptance and `phase0y` item 1.8 stay open. No commit or push authorized.\n\n## Evidence\n\n**Fact — sources:** `llm-council/bench/2026-12-06-cycle5-production-results.md` and `-2.md`, request 054. Matched comparison used unchanged experimental build x1, same machine and kept programs; 270 counted runner runs. Identity and no-recompilation checks held. B restored binaries of record and original `tests.json`.\n\n**Fact:** baseline O reported time-limit endings in 21/30 runs; traced old-rule A in 15/30. Both clear locked baseline threshold. W0 and W2 each produced raw exit 0, complete outcomes and 59,820 captured stderr bytes in 60/60 interning runs. No claim that warning-bearing program is memory-safe.\n\n**Fact:** W0 median processor cost was A +16 ms; W2 A +31 ms, against +100 ms gate. Silent polling was 1.09 times A for W0, 28 times A for W2, against 1.5 gate. W0 passes every measured candidate gate; W2 fails polling gate.\n\n**Fact:** helper fixtures passed three times per candidate. Silent control retained raw exit 99 and time-limit classification in 10/10 runs per arm. MessagePack retained failure reporting; caught heap corruption persisted, so reported passes clear nothing.\n\n**Fact:** proposed burst regression emits 500 runtime INVALID FREE warnings. It is not sound permanent regression coverage. Runner measurements establish captured byte counts, not exact content. Helper exact-content checks do not establish coordinator coverage.\n\n**Fact — recorded Jev judgment, step 109:** bounded W0 retention probability 1.0; measured W0 support 0.95; production completion 0.09; historical gate clearance 0.04. W2 classification: revise 0.63, reject 0.37. These are judgments, not measured failure rates.\n\n**Fact — forecast scoring, results part 2 section 14:** ten-event mean squared errors: F 0.062, C 0.097, E 0.098, D 0.101, A 0.120, B 0.171. All voices rated W2 eligibility at least as likely as W0; measured ordering reversed. Agreement did not establish mechanism.\n\n## Dissent\n\n**Fact — recorded B objection:** silent-polling gate counts W2 yields during short post-output windows; B questioned its value as processor-cos
+```
+
+Result: written to llm-council/active_judge/docs/11-runner-drain-decision.md (5643 characters)
+
+### 2026-12-06 04:46:50: step 112: write: Synthesis complete; required next-cycle plan must precede finish.
+
+```json
+{
+ "file": "12-next-cycle-plan.md",
+ "content": "# Next cycle: bounded W0 production validation\n\n## Question\n\nRecommendation: determine whether retained W0 runner candidate can become an isolated production patch with sound regression coverage, exact output capture and correct process outcomes when multiple programs run concurrently.\n\n## Starting evidence\n\nFact: Cycle 5 matched results support W0 on measured single-program workloads; W2 fails locked silent-polling gate. Sources: `llm-council/bench/2026-12-06-cycle5-production-results.md` and `-2.md`; decision `11-runner-drain-decision.md`.\n\nFact: output-burst regression emits INVALID FREE warnings. Actual coordinator concurrency and exact runner-captured content remain unvalidated. Source: same result records.\n\nHypothesis: W0 preserves capture and process status under concurrent output without starving quiet programs. Not established by single-program measurements.\n\n## Voices and sequence\n\n1. Consult A, C, D, E and F independently on smallest validation and cleanup scope. Supply factual results and owner constraints, not B's new implementation proposal.\n2. Hold one cross-critique, then obtain B's feasibility review against current code.\n3. Lock experiment protocol and independent predictions before requesting execution. Use Jev for discrete choices, including choices depending on D's proposals.\n4. Request bounded code work and matched measurements from B. Prioritize clean regression and actual coordinator concurrency over broader benchmarking.\n5. Score predictions, obtain Jev's final classification, write retain, revise or reject synthesis.\n\n## Expected product\n\nRecommendation: sound output-burst regression; matched raw evidence for concurrent coordinator operation; isolated W0 patch without experimental arm selection or tracing if validation supports cleanup; explicit acceptance boundary and unresolved risks.\n\n## Validation contract to lock before execution\n\nRecommendation: compare old pacing and W0 on same machine, same fixture binaries and inputs. Preserve binary identities and raw outputs. Verify overlapping child lifetimes rather than infer concurrency from command options.\n\nRecommendation: use deterministic, warning-free producers with independently known stdout and stderr content. Cover noisy and quiet children together, trailing output at process exit, nonzero exit status and genuine limit detection. Compare captured bytes and process outcomes against fixture oracle, not merely runner summaries. Missing outcomes, corruption warnings, lost or duplicated bytes, and incorrect statuses block acceptance.\n\nRecommendation: record elapsed time, parent CPU, polling activity and per-child completion. Carry forward applicable locked Cycle 5 gates; explicitly preregister any additional concurrency or load thresholds and repetitions before runs. No retrospective relaxation. If bounded load testing is infeasible, state exclusion rather than claim coverage.\n\nRecommendat
+```
+
+Result: written to llm-council/active_judge/docs/12-next-cycle-plan.md (4226 characters)
+
+### 2026-12-06 04:46:59: step 113: finish: Bounded comparison complete; synthesis and required next-cycle plan already written.
+
+```json
+{
+ "conclusion": "Decision recorded in llm-council/active_judge/docs/11-runner-drain-decision.md: retain W0 provisionally for bounded follow-up, not production acceptance; W2 requires revision under locked polling gate. Fact from request 054: reproduced interning limit endings absent in measured W0 runs. Unsound burst regression and unmeasured concurrency prevent broader clearance. Historical events and enum gate stay open. Next work follows llm-council/active_judge/docs/12-next-cycle-plan.md. No commit or push."
+}
+```
+
+Result: cycle closed: Decision recorded in llm-council/active_judge/docs/11-runner-drain-decision.md: retain W0 provisionally for bounded follow-up, not production acceptance; W2 requires revision under locked polling gate. Fact from request 054: reproduced interning limit endings absent in measured W0 runs. Unsound burst regression and unmeasured concurrency prevent broader clearance. Historical events and enum gate stay open. Next work follows llm-council/active_judge/docs/12-next-cycle-plan.md. No commit or push.
+

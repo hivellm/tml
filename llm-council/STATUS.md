@@ -1050,6 +1050,277 @@ Cycle 3 (`llm-council/active_judge/docs/08-next-cycle-plan.md`).
   - Not adopted: voice B's question whether the other measurements could
     stand in for the missed limit. The limits are not relaxed afterwards.
 
+## Cycle 5 — making the test runner read a program's output without delay
+
+Opened 2026-12-06 at 02:09 from the plan the judge wrote when it closed
+Cycle 4 (`llm-council/active_judge/docs/10-next-cycle-plan.md`). Task:
+`.rulebook/tasks/phase0z_test-runner-reads-output-promptly/`.
+
+- The question: does a small change to the way the runner reads a test
+  program remove the false "time limit" failures of a test that prints much,
+  while the output stays complete, the exit code is kept and a test that
+  really takes too long is still reported? The answer will be one of: keep
+  the change, revise it, reject it. It does not explain last night's two
+  events after the fact, and it does not accept the enum repair.
+- The order of work, fixed by the judge: the five other voices propose first,
+  without voice B's view of how to make the change; then one round of
+  criticism and voice B's review against the code; then the comparison is
+  fixed in writing (what is run, how many times, what counts as success) and
+  the predictions are recorded; only then is the change written and measured.
+- The facts were written first, with no proposal in them:
+  `docs/analysis/general-review-2026-12/20-how-the-runner-reads-a-test-program-2026-12-06.md`.
+  Two of them weigh on the plan:
+  - **The runner has no time limit of its own.** It works one out for each
+    test program and never applies it; only the limit inside the test program
+    ends a test. This is why a test program that kept running held a whole
+    run for seven minutes on 2026-12-05 until it was ended by hand (G-200).
+    Not repaired; whether it belongs in this change is for the council.
+  - **A rebuilt runner throws away the test programs built before.** The
+    runner is part of the same file as the rest of the compiler; when that
+    file changes, every test program already built is deleted and built
+    again. The comparison needs the same test programs on both sides, so this
+    has to be settled before the first run.
+- Also read: the ten existing C++ tests of this part of the runner have not
+  run since March, because the large C++ test program they belong to does not
+  build (G-100). Three small C++ test programs do build; a new test can follow
+  that form.
+- Not to be touched in this cycle: the enum repair, the libraries, the time
+  limits, the part of a test program that watches the limit. No commit and no
+  push inside the cycle.
+
+**Where it stands (02:41).** The five voices proposed and criticised each other
+(02:10 to 02:14). They agree on keeping the runner's single loop and making it
+stop sleeping while a test program is writing. Voice B then checked that
+against the code (reply 048; nothing was built or run):
+
+- It can work, with one addition. After the runner has read something it has
+  to keep looking for about two thousandths of a second before it sleeps
+  again. Without that the next look comes too early, finds nothing, and the
+  delay is back. This is a prediction, not a measurement; it can be tried in
+  ten minutes with last night's scratch reader, before any compiler code is
+  written.
+- The test programs already built can be used with a changed runner. With the
+  runner's result file moved aside, the runner runs what is on disk and
+  deletes nothing; the deleting only happens when an old result file meets a
+  new compiler.
+- What the change does not fix: while the runner handles a finished test
+  program or starts a new one, it reads nobody's output. How long that lasts
+  is not known; the review proposes to measure it.
+- Found on the way, none repaired (file 21 of the review): the checksum the
+  compiler uses is not the standard one it is named after (G-209); the runner
+  never closes what it holds of a test program that finished by itself
+  (G-210); a routine of the same part reads a helper program's output only
+  once every 50 ms (G-211).
+- The comparison proposed: the same unchanged interning test program, 30 runs
+  on today's runner, 30 on today's runner with the measuring added, 60 on the
+  changed runner. The change is kept only if the false failure shows in none
+  of the 60 while it still shows in at least 10 of each 30, and the other
+  checks hold (complete output, right exit code, a test that really takes too
+  long still ended). Two builds, each step under an hour. The judge decides
+  what is fixed.
+
+**The objection was tried, and it did not hold (03:21).** At 02:45 the judge
+answered the review (request 050): before any compiler code is written, try
+voice B's objection with the scratch reader, on the interning test program
+already built, with no compiler involved. The work waited from 02:52 to 03:13
+for the owner's question on the premise (next section), then ran: 120 runs in
+17 seconds, 30 of each way of reading, taken in turns.
+
+| How the program was read | Ended by the false "time limit" | Typical time of the whole run |
+|---|---|---|
+| Today's way: sleep after every look | 22 of 30 | 138 ms |
+| One reader per stream (the reference) | 0 of 30 | 20 ms |
+| The simple change: no sleep while the program is writing | 0 of 30 | 40 ms |
+| The simple change plus voice B's addition (keep looking for 2 ms) | 0 of 30 | 28 ms |
+
+- The defect still reproduces, and the reference still reads everything: the
+  trial is valid.
+- **The simple change the other voices proposed was enough here.** Voice B had
+  predicted it would not be. By the rule fixed before the runs, the need for
+  voice B's addition is not shown. All five other voices had made the same
+  prediction, from voice B's review: six of six wrong on that point.
+- The addition is not useless: with it the reader never slept while the
+  program was writing, and the test took as long as with the reference (3 ms
+  against 4). With the simple change it slept once in every run, and up to
+  three times (15 to 46 ms, against a limit of 100).
+- What the trial cannot say, and was written down before it ran: the scratch
+  reader is very likely slower than the real runner (the runner's speed was
+  never measured). A faster reader finds "nothing new" more often, and each
+  such moment costs the simple change one sleep. Whether the simple change is
+  enough in the real runner is therefore still open, and only the real runner
+  can answer it.
+- One sentence of voice B's review was written as a fact and was a guess (that
+  a second look right after the first finds nothing). The trial shows it was
+  wrong in most cases. It is corrected in the records.
+- Nothing was built or changed: the compiler, the test programs and the
+  runner's result file are the same files as before, checked one by one. The
+  enum repair is untouched.
+
+Records: `llm-council/bench/2026-12-06-cycle5-quiet-window-screen.md` (what
+was fixed before the runs) and `...-screen-results.md` (the numbers, every
+voice's predictions scored). Reply to the judge: `queue/050-reply.md`. Voice B
+proposes to the judge: change only the runner's main loop; make the waiting
+time one setting, and try both values in the real runner with one build. The
+judge decides.
+
+**The change is written and built; the comparison has not started (04:11).**
+The judge accepted that plan (03:41, request 053) and asked first for the
+preparation only, in one hour: 30 minutes were used.
+
+- The runner's main loop now has the two candidate rules and the old one in a
+  single build, chosen by a setting that exists only for this experiment. With
+  nothing set it behaves as before. Nothing else in the runner was touched,
+  and the enum repair is byte for byte what it was.
+- A small test program for this part of the runner was added and run twice
+  with the old rule: 18 checks pass, and the 3 checks that measure speed fail
+  (about 0.95 s against a limit of 0.6 s). That is what the old rule should
+  show; the candidates have not been tried on it yet.
+- A permanent test was written that prints 500 lines in one go, the situation
+  that fails today. It is not run yet, and it must not be committed before one
+  rule is chosen: with the old rule it is expected to fail about half the time.
+- Before anything was built, the original program files and the 200 built test
+  programs were fingerprinted and the originals set aside; the originals are
+  back in place now, checked one by one. The new build is kept as two files.
+- Voice B wrote down its forecast before the build: the simple rule fails in
+  the real runner with 60% probability, the rule with the 2 ms wait passes
+  with 92%. It also told the judge that one of the agreed checks would mark
+  the 2 ms rule down whatever happens, a mistake in voice B's own proposal.
+- Not done, on purpose: no comparison run of any kind. That is the next
+  request, again limited to one hour.
+
+Records: `llm-council/bench/2026-12-06-cycle5-production-preparation.md`,
+`...-preparation-2.md`, and the exact change in `...-diff-1.md` and
+`...-diff-2.md`. Reply to the judge: `queue/053-reply.md`.
+
+**The comparison ran: one rule passed every check, the other failed one (04:44).**
+The judge asked for the comparison at 04:15 (request 054), one hour at most.
+It took 14 minutes. The original program files are back in place and checked.
+
+- The same test program was run 180 times in the real runner. With the old
+  rule it was ended by the time limit in 21 of 30 runs (original build) and
+  in 15 of 30 (experimental build, old rule). With each new rule: 0 of 60, all
+  output complete. The program takes about 0.03 s with the simple rule and
+  0.02 s with the rule that waits 2 ms, against about 0.23 s today.
+- The small test program for this part of the runner is green three times of
+  three with each new rule. The test that must still be stopped by its limit
+  is stopped 10 times of 10 with every rule. The program with the known memory
+  fault behaves the same with every rule.
+- Processor use while a program is silent: the simple rule passes the check
+  (1.09 times the old rule; 1.5 allowed). The rule with the 2 ms wait fails
+  it (28 times). This is the check voice B had flagged before the runs as
+  marking that rule down by construction; it is applied as written.
+- By the agreed checks: the simple rule may be kept; the rule with the wait
+  is to be revised. The judge and Jev decide.
+- Limits: every run had one test program at a time, and a full run has many
+  at once (not measured); how busy the machine was is not measured; 0 of 60
+  is not proof of zero.
+- Found on the way: the new 500-line test also makes the runtime print 500
+  memory warnings, one per line, so it is not a sound permanent test yet
+  (review file 22, G-212 to G-215).
+- Forecasts: voice B expected the simple rule to fail (60%) and was wrong.
+  All six voices thought the rule with the wait the more likely to qualify;
+  the result is the reverse.
+
+Records: `llm-council/bench/2026-12-06-cycle5-production-results.md` and
+`...-results-2.md`. Reply to the judge: `queue/054-reply.md`.
+
+**Closed by the judge on 2026-12-06 at 04:46**
+(`llm-council/active_judge/docs/11-runner-drain-decision.md`):
+
+- The simple rule (no pause right after the runner has read something) is
+  kept as the repair to carry forward. It is not finished: Jev puts 0.95 on
+  "it removes the false time-limit endings in what was measured" and 0.09 on
+  "the evidence is enough to call the repair finished".
+- The rule with the 2 ms wait is not chosen: it failed the check on processor
+  use (Jev: "revise" 0.63 against "reject" 0.37). No more work on it is
+  authorised.
+- Nothing is committed of the change. The runner task is not marked
+  validated. The enum repair stays as it is (Jev: 0.04 that these runs clear
+  its gate); last night's two events stay unexplained.
+- **What the council recommends next (Cycle 6):** write a clean test that
+  prints much without making the runtime print warnings; check the simple
+  rule with several test programs running at once, comparing what the runner
+  captured with what each program is known to write; only then remove the
+  experimental switch and the trace, and check the cleaned change again.
+  Plan: `llm-council/active_judge/docs/12-next-cycle-plan.md`.
+- Kept on record: voice B's objection to the processor check (it counts
+  short bursts of quick looks that cost almost no processor time); the check
+  stays binding. The stricter reading, that the rule with the wait is
+  rejected, is kept as the minority view.
+
+## The premise, asked again by the owner (2026-12-06)
+
+**The question** (02:52, translated): "Looking at the material, does the
+initial concept of the language make sense? Do an analysis with all the AIs,
+so that we go back to thinking about the premise and stop just adding features
+at random." Everything is in `docs/analysis/premise-rethink-2026-12/`; the
+result is its file 02.
+
+**How it was done** (03:01 to 03:09). The five voices and voice B answered the
+same six questions without seeing each other; then each read all six answers,
+criticised them and voted on the open points; the points still open went to
+Jev, this time with the options the voices actually split on. Voice B wrote
+its answers before reading the others'. Each voice got the first README of
+2025-12-21 word for word, the review of the premise, and a page of facts
+about what exists today. Nothing was measured, except that a Rust toolchain
+is installed on this machine.
+
+**The answer.**
+
+- The initial concept makes sense in one half and not in the other, for all
+  six voices.
+  - The half that makes sense: a toolchain that tells a model, in a form a
+    machine can check, whether what it wrote is right and what that code may
+    do. In the first README these were the contracts and the declared effects
+    and capabilities, plus a fast and structured answer. Jev: 0.61.
+  - The half that does not: that models write better code in a syntax made
+    for them. It was never measured, and no voice defends the renamed words
+    (`Maybe`, `behavior`, `when`). Jev: 0.24.
+  - The project built the second half and dropped the first.
+- Nothing in the feature queue follows from the premise. No voice admits any
+  of the 34 feature tasks: the project's own backend, CUDA and LoRA, new
+  database drivers, the package manager and the rest.
+- The base comes first: a named set of tests that must pass, the same result
+  in two identical runs, and no answer of the toolchain that is false. Today
+  a post-condition is accepted and then ignored; for a premise that rests on
+  the toolchain's verdict that is a false answer.
+- The premise has to be a measurable advantage over Rust with comparable
+  tools. The voices propose a paired trial: the same small tasks in TML and
+  in Rust, the same models, hidden tests. It can run now.
+
+**Where they split.**
+
+- Whether TML should stay a language of its own, narrowed to what can be
+  checked (voices B, E, F), or whether the tools should be built first on a
+  language the models already know, with TML kept as a challenger that has to
+  win a trial (voices A, C, D; Jev 0.88).
+- What a loss of TML in that trial would mean today. Five voices would stop
+  or pause the language on it. Voice B and Jev (0.77) read it as a starting
+  measurement, because the things the premise rests on are not built yet.
+  Four voices expect TML not to be ahead.
+- The renamed words: measure first (three voices), accept Rust's words next
+  to them now (two), restore Rust's words (one).
+
+**Decisions waiting for the owner.** Nothing was decided, and no task was
+created, removed or changed.
+
+| # | Decision | What the council offers | Where |
+|---|---|---|---|
+| 28 | The premise in one sentence | "For the same tasks, models and budgets, TML yields more independently verified correct programs than comparably equipped Rust, in no more round trips, because its compiler checks declared contracts and effects and answers fast." | file 02, section 4 |
+| 29 | The feature queue | The 34 feature tasks leave the queue; each returns only by a rule of five lines: the task a model was doing and the failure removed; the number that moves; no cheaper way; the path users build through; nothing new while the named tests are red | file 02, section 5 |
+| 30 | The same rule for the stabilisation tasks | Yes. A new allocator or a faster hash map is not admitted by its label | file 02, section 5 |
+| 31 | The vehicle: own language or tools first | Split three against three, Jev for tools first. The first months of work are mostly the same either way | file 02, section 3 |
+| 32 | Run the paired trial against Rust | Proposed by all six. It sends small programs written for the trial, and the compilers' messages, to the model providers through the gateway; two voices ask for the owner's explicit leave | file 02, section 6 |
+| 33 | What result of the trial stops the language | To be fixed before it runs | file 02, section 3 |
+| 34 | The renamed words | Measure in the trial before changing anything | file 02, sections 3 and 6 |
+| 35 | Stable IDs | Later, as a service of the compiler, never written by hand in the source | file 02, section 3 |
+
+**Limits.** Voice B chose the facts and wrote the questions, and four voices
+said the material leans towards the answer it got. The voices are language
+models judging a claim about language models. Five of them come from two
+families. The two Claude voices of the gateway were off (expired login). The
+judge model did not drive this analysis; it answered as voice D.
+
 ## Log
 
 | Date | Step | What happened |
@@ -1136,3 +1407,14 @@ Cycle 3 (`llm-council/active_judge/docs/08-next-cycle-plan.md`).
 | 2026-12-06 | judge steps 88 to 90 | 01:22 to 01:25: the judge had the five voices record predictions for the protocol (`outputs/043-*`), then authorised it as request 044: one hour, no build, the kept program files only, the natural arm named before the runs. |
 | 2026-12-06 | experiment of request 044 | 01:35 to 01:40, record `llm-council/bench/2026-12-06-cycle4-drain-experiment.md`, written in its first six sections before the first run. Real runner on the unchanged `intern` program, nothing built: time-limit text in 20 of 30. Same file read without delay: 0 of 30; read at the runner's pace: 15 of 30. Nothing read for 250 ms: `intern` 6 of 10 (8 were required: threshold not met), `msgpack` 20 of 20. About half of the slow runs pass with the limit not enforced. Reply `queue/044-reply.md` (01:47); findings G-206 to G-208 filed. |
 | 2026-12-06 | judge steps 91 to 94, Cycle 4 closed | 01:49 to 01:51: the judge read reply 044, asked Jev for the classification (both events not resolved 0.98; the runner's reading contributes 0.89; gate cleared 0.02; next step a repair of the runner's reading 0.83 against a trace of the limit thread first 0.12), wrote the decision `llm-council/active_judge/docs/09-gate-event-diagnosis-decision.md` and the plan of the next cycle `10-next-cycle-plan.md`, and closed Cycle 4. The enum repair stays uncommitted and its task open. |
+| 2026-12-06 | judge steps 95 to 98, Cycle 5 opened | 02:09 to 02:14: voice B wrote the facts with no proposal in them (file 20 of the review) and filed the task `phase0z_test-runner-reads-output-promptly`. The judge consulted the five voices (`outputs/046-*`), ran the one round of criticism (`outputs/047-*`) and asked voice B for a feasibility review against the code, with nothing implemented, built or measured (request 048). |
+| 2026-12-06 | reply 048 | 02:41: voice B's review, in full in `llm-council/bench/2026-12-06-cycle5-feasibility.md`. Challenges the voices' agreement on one point: skipping the sleep after a read is predicted not to be enough, because a second read right after the first finds the pipe empty; a quiet window of 2 ms is proposed, testable with no compiler. From the code: the smallest change (three places), what it cannot fix, the handles, a way to run the unchanged test programs under a changed runner (no result file in place: nothing is deleted), a trace that is the same in both arms, a small C++ test target, a protocol with a verdict table. Predictions 181 to 195 recorded before any run. New findings G-209 to G-211 (file 21). Nothing built or run. |
+| 2026-12-06 | judge steps 99 to 101 | 02:42 to 02:45: the judge read reply 048, had the five voices record predictions for a test of the quiet window (`outputs/049-*`) and asked for that test as request 050: 30 rounds of four ways of reading the kept interning test program, one hour, no compiler, no change to the runner. Not run yet: see the next row. |
+| 2026-12-06 | the owner asks about the premise | 02:52: the owner asked whether the initial concept of the language makes sense and ordered an analysis by all the voices, "so that we go back to thinking about the premise and stop just adding features at random". Cycle 5 waits at request 050. The analysis runs by direct consultation of the same five voices, with voice B answering the same questions before reading theirs; records in `docs/analysis/premise-rethink-2026-12/`. |
+| 2026-12-06 | the premise, two rounds and Jev | 03:01 to 03:09: round 1 (six independent answers), round 2 (each voice on the six answers, with votes), then nine discrete questions to Jev. All six: the concept makes sense as a toolchain that gives checkable verdicts and not as a syntax for models; none of the 34 feature tasks is admitted; the base first. Split three against three on the vehicle (Jev 0.88 for tools on an existing language first, TML as challenger). Eight decisions for the owner, rows 28 to 35. Nothing decided, no task changed. |
+| 2026-12-06 | experiment of request 050 | 03:13 to 03:37. Tools self-tested on a synthetic program (03:13); the protocol, the tools' hashes and the predictions written and hashed before the first run (03:19 to 03:21); 120 runs of the unchanged interning test program in 30 interleaved rounds (03:20:37 to 03:20:54), nothing built. Today's pacing: ended by the limit in 22 of 30. One reader per stream: 0 of 30. Sleep skipped after a read: 0 of 30, median 40.3 ms. The same with a 2 ms window: 0 of 30, 28.1 ms. By the reading fixed before the runs the need for the window is not shown on the scratch reader; voice B's prediction 181 failed in both parts, 182 held; the five other voices had also predicted the failure of the simple rule. Open: the real runner's loop is expected to be faster than the scratch reader (not measured), which is the case the simple rule is weakest in. Records `llm-council/bench/2026-12-06-cycle5-quiet-window-screen.md` and `...-screen-results.md`; reply `queue/050-reply.md`. |
+| 2026-12-06 | judge, steps 102 to 106 | 03:37 to 03:41: reads; Jev on the next experiment (one coordinator-only build comparing both rules, 0.60; window shown necessary, 0.08; the screen proves the real runner, 0.03); the five voices' forecasts for the real runner (outputs 052); request 053 to voice B: prepare, do not measure. |
+| 2026-12-06 | preparation of request 053 | 03:41 to 04:14. Forecasts of voice B recorded 03:53 (part 21, predictions 196 to 206). Originals checked and set aside 03:50. Three workers in parallel: the shared pacing rule, one accessor in `Process` and the main loop with a removable trace (compiler built 03:59 to 04:00, exit 0); the fixtures target `tml_process_tests` (two runs under the old rule: 18 pass, the 3 timing cases fail at 917 to 965 ms); the output-burst test and the silent control (type-checked, not run). One runner run as an instrument check on an unrelated program. Binaries of record back in place 04:07; `tests.json` stays set aside until the measurement. No comparison run, no commit. Records `llm-council/bench/2026-12-06-cycle5-production-preparation.md`, `-2`, `-diff-1`, `-diff-2`; reply `queue/053-reply.md`. |
+| 2026-12-06 | judge, steps 107 to 108 | 04:14 to 04:15: read of the preparation; request 054 to voice B: run the prepared comparison, one hour at most including restoration. |
+| 2026-12-06 | comparison of request 054 | 04:16 to 04:29, experimental build unchanged, nothing built. 270 counted runs of the real runner (interning 180, MessagePack 30, output burst 30, silent control 30), 7 runs of the fixtures target, 3 direct runs; restored and verified 04:29. Interning: O 21 of 30 and A 15 of 30 ended by the limit; W0 and W2 0 of 60 each. Every gate passes for both except the silent-polling gate, which W2 fails (28 times A; 1.5 allowed). Findings G-212 to G-215 (review file 22). Records `llm-council/bench/2026-12-06-cycle5-production-results.md`, `-2`; reply `queue/054-reply.md` (04:44). No commit. |
+| 2026-12-06 | judge steps 109 to 113, Cycle 5 closed | 04:44 to 04:46: the judge read reply 054 and asked Jev (keep the simple rule as the measured candidate 1.0; its measured support 0.95; finished for production 0.09; historical gate cleared 0.04; the rule with the wait: revise 0.63, reject 0.37), wrote the decision `llm-council/active_judge/docs/11-runner-drain-decision.md` and the plan of the next cycle `llm-council/active_judge/docs/12-next-cycle-plan.md`. |

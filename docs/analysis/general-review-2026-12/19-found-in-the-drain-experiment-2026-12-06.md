@@ -120,4 +120,5 @@ says nothing about the limit.
 
 **Not measured.** The order in which the signals are set and taken; it needs
 a build that logs it. Other test programs. Whether the runner has a limit of
-its own that would end a silent, unwatched program.
+its own that would end a silent, unwatched program (answered from the code
+later the same day: it has none; file 20, section 5).

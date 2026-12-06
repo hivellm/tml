@@ -1,0 +1,87 @@
+{
+ "request": {
+  "label": "cycle5-production-verdict",
+  "state": {
+   "protocol": {
+    "file": "llm-council/active_judge/outputs/052-cycle5-production-predictions-request.md"
+   },
+   "results": {
+    "file": "llm-council/bench/2026-12-06-cycle5-production-results.md"
+   },
+   "limits_and_dissent": {
+    "file": "llm-council/bench/2026-12-06-cycle5-production-results-2.md"
+   },
+   "question": "Classify completed bounded comparison without changing thresholds. Fact from reply 054: W0 meets every per-candidate gate; W2 fails only silent polling rate (28x versus allowed 1.5x), not raw99/classification control. R4 asks whether W2 is revise (CPU-only failure) or reject (silent-control failure). R5: preference sentence says 'Prefer W0 if both qualify; W2 if only W2 qualifies; otherwise no retained repair yet', omitting W0-only eligibility despite per-candidate retain rule. Preserve this drafting conflict explicitly. Unsound burst regression emits INVALID FREE warnings; no clean pass claim. Production coordinator tested only one live program at once; machine load uninstrumented. Original binaries restored; experimental source remains uncommitted. Historical events, H12 and enum acceptance remain unresolved. D shares judge model; assess evidence, not model agreement."
+  },
+  "questions": {
+   "candidate_decision": {
+    "type": "choice",
+    "instructions": "Choose most defensible bounded disposition under preregistered gates. Retaining candidate does not mean accepting production patch or clearing enum gate.",
+    "criteria": {
+     "retain_w0_bounded": "Retain W0 as measured candidate under per-candidate rule; require clean regression, coordinator concurrency validation and experimental-code cleanup before production acceptance. W2 not retained.",
+     "revise_no_retention": "Keep both experimental only; contract ambiguity or validation gaps block even bounded W0 retention. Request focused revision/validation.",
+     "reject_both": "Evidence warrants rejecting both pacing candidates."
+    }
+   },
+   "w2_class": {
+    "type": "choice",
+    "instructions": "Resolve R4 without waiving silent polling gate.",
+    "criteria": {
+     "revise": "Polling-rate failure belongs to CPU gate; silent raw99/status requirement passed.",
+     "reject": "Polling-rate failure counts as silent-control failure requiring rejection."
+    }
+   },
+   "w0_measured_support": {
+    "type": "noul",
+    "instructions": "Probability evidence supports W0 removing reproduced output-backpressure time-limit endings while preserving measured output byte totals, outcomes and tested real-limit detection on measured single-program workload."
+   },
+   "production_complete": {
+    "type": "noul",
+    "instructions": "Probability current evidence suffices for finished production acceptance despite warning-contaminated burst regression, untested concurrent coordinator programs and experimental switches/trace still present."
+   },
+   "historical_gate_clearance": {
+    "type": "noul",
+    "instructions": "Probability these measurements alone justify closing historical two-event diagnosis and enum acceptance gate under unchanged prior thresholds."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "candidate_decision": {
+    "type": "choice",
+    "choice": "retain_w0_bounded",
+    "confidence": 1.0,
+    "probabilities": {
+     "retain_w0_bounded": 1.0,
+     "revise_no_retention": 0.0,
+     "reject_both": 0.0
+    }
+   },
+   "w2_class": {
+    "type": "choice",
+    "choice": "revise",
+    "confidence": 0.26,
+    "probabilities": {
+     "revise": 0.63,
+     "reject": 0.37
+    }
+   },
+   "w0_measured_support": {
+    "type": "noul",
+    "noul": 0.95
+   },
+   "production_complete": {
+    "type": "noul",
+    "noul": 0.09
+   },
+   "historical_gate_clearance": {
+    "type": "noul",
+    "noul": 0.04
+   }
+  },
+  "usage": {
+   "input_tokens": 19030,
+   "output_tokens": 151
+  }
+ }
+}

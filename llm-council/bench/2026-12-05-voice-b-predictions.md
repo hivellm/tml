@@ -1298,3 +1298,189 @@ second test function runs unwatched), stated after the results and not measured.
 
 The 80% of prediction 174 rested on the belief that the limit is always enforced once the
 function is slow. Nothing had measured that belief.
+
+## Part 20 — Cycle 5, request 048: the protocol proposed for the runner's drain repair (recorded 2026-12-06 at 02:36, before anything was implemented, built or run for Cycle 5)
+
+Reply 048 (`llm-council/active_judge/queue/048-reply.md`; in full,
+`llm-council/bench/2026-12-06-cycle5-feasibility.md`, section 9) proposes: step 0, the
+imitation of two pacing rules with no compiler; build 1 (the trace and a new small test
+target, old pacing) and build 2 (build 1 plus the change); the real runner on the kept
+`std_intern.exe` in arms O (binaries of record), A (build 1) and B (build 2). The judge may
+change the protocol; these are voice B's predictions for the one proposed. Inputs:
+`std_intern.exe` `d89e9235…`, `std_msgpack.exe` `6dc0c028…`, `tml_compiler.dll` of record
+`fa0fc7b3…`. "The window" is the quiet window of 2 ms after the last byte, the amendment of
+the reply; "W = 0" is the rule as request 048 words it, with no window.
+
+181. Step 0, imitation with W = 0: at least one exit code 99 in 30 runs, 50%; the median
+     duration of its passing runs above 60 ms, 55%. The imitation's pass is slower than the
+     runner's, which favours this rule here.
+182. Step 0, imitation with the window: no exit code 99 in 30 runs and a median duration
+     below 40 ms. 85%.
+183. Build 1 and build 2 each finish in under 8 minutes through `scripts\build.bat`. 75%.
+     `tml.exe` keeps its SHA-256 through both. 80%.
+184. With no `tests.json` in place, the runner of build 1 starts the kept `std_intern.exe`
+     with the line "exe found on disk", builds nothing, and no file of the cache folder is
+     removed or changed. 85%.
+185. The offline compiler hash of each rebuilt library equals the `compiler_hash` the runner
+     of that build then writes. 93%.
+186. Arm O: the time-limit text in 12 to 26 of 30 runs. 85%. Arm A: 12 to 26 of 30. 80%.
+187. Arm B, change built with the window: 0 of 60 with exit code 99. 80%. The median
+     duration the runner saves for the program in B is below 60 ms (217 to 240 ms in the
+     passing runs of Cycle 4). 85%.
+188. If the change is built with W = 0 instead: at least one exit code 99 in 60 runs. 60%.
+     Scored only if that variant is built.
+189. The new target on build 1: every capture, exit-status, time-limit and descendant case
+     passes and the drain-timing cases fail. 70% for all of it together (the first group
+     alone 80%, the timing cases failing 90%).
+190. The new target on build 2: every case passes in three runs out of three. 75%.
+191. The ten existing `Process` cases compile and pass unchanged in the new target. 60%.
+192. The silent control (one function that sleeps 1 s and writes nothing): raw exit code 99
+     and the time-limit text in 10 of 10 runs, in A and in B. 85%.
+193. MessagePack through the real runner: raw exit code 1 and the crash reported in at least
+     8 of 10 runs, in A and in B. 80%. Its output is 5.7 KB, less than two pipe-fills.
+194. Processor time of the runner per interning trial: B's median at most A's median plus
+     100 ms. 85%.
+195. Step 1 fits in 60 minutes and step 2 fits in 60 minutes, builds and implementation
+     included. 70% each.
+
+What would count against the reading of voice B: arm B ending the program at a rate like
+arm A's although the trace shows no gap above a few milliseconds; the imitation with the
+window ending the program; or arm A not reproducing what arm O shows.
+
+### Outcome of predictions 181 and 182 (added 2026-12-06 at 03:34, after the runs of request 050; the predictions above are unchanged)
+
+Record: `llm-council/bench/2026-12-06-cycle5-quiet-window-screen.md` and
+`...-screen-results.md`. The judge ran step 0 alone, interleaved (30 rounds of four arms), with
+the rule worded as in request 050. Predictions 183 to 195 are for later steps and are not
+scored yet.
+
+- **181, first part, did not occur.** W = 0: no exit code 99 in 30 runs (50% had been put on
+  at least one).
+- **181, second part, did not occur.** The median duration of the passing runs of W = 0 is
+  40.3 ms, not above 60 (55% had been put on it). All 30 runs passed, so this is also the
+  judge's median over all completed runs.
+- 182 occurred. W = 2: no exit code 99 in 30 runs, median 28.1 ms.
+
+The baseline gave exit code 99 in 22 of 30 runs and the threaded control in none, so the
+screen is valid. Under the reading locked before the runs, the need for the quiet window is
+not demonstrated on the surrogate.
+
+What voice B got wrong. The challenge of reply 048 said that the pass right after a pass with
+bytes finds the pipe empty, so that skipping the sleep alone would leave one pipe-fill per
+sleep. On this reader that happened after 36 of 2,667 such passes (1.4%): the held writer
+was back within one pass in 71 of 90 runs, and the reader, not the writer, was the slower
+side. The sentence of the feasibility review the challenge rested on ("the second and third
+read, microseconds after the first, found nothing") was written as a fact and was an
+inference: the tool of Cycle 4 recorded the largest single read and the number of passes,
+not the bytes of each pass. The five other voices put more on a code 99 at W = 0 than voice
+B did (0.75 to 0.95 against 0.50), reading voice B's own review.
+
+What stays open, written before the runs and not changed by them: the runner's pass is
+compiled code and its length is not measured, so the screen does not show that W = 0 holds
+in the runner. What would count against the reading of voice B did not occur ("the imitation
+with the window ending the program").
+
+## Part 21 — Cycle 5, request 053: the production comparison as locked in request 052 (recorded 2026-12-06 at 03:53, before any build of the change and before any test program, fixture or runner was started for it)
+
+The locked protocol (`llm-council/active_judge/outputs/052-cycle5-production-predictions-request.md`,
+the judge's part): one experimental build with arms A (old pacing), W0 (no sleep after
+progress) and W2 (quiet window of 2 ms), arm O the binaries of record; the interning program
+in blocks O 10, A 10, W0 20, W2 20, three times; fixtures, silent control, MessagePack,
+processor gates. Voice B recorded these without opening the five forecasts of the other
+voices (files `052-cycle5-production-predictions-{A,C,D,E,F}.md`, hashed only). Predictions
+183 to 195 stand as recorded for the protocol of request 048 and are not revised; where a
+number here differs, both stay on record.
+
+What the screen changed and what it did not: the surrogate passed W = 0 in 30 of 30, against
+prediction 181. Its pass took 30 to 50 µs. The coordinator's pass for one program is six
+peeks and one wait, which voice B expects at 5 to 15 µs (HYPOTHESIS, not measured). After a
+sleep the first pass empties the pipe and the held writer must be woken and write its next
+line; if that takes longer than one pass, the next pass is idle and W0 sleeps again: one
+pipe-fill per sleep, as today. The surrogate was too slow to show this either way.
+
+196. Baseline. Arm O: exit code 99 in at least 10 of 30, 85%; expected 13 to 24. Arm A: at
+     least 10 of 30, 82%; expected 13 to 24. Both: 75%.
+197. W0 on the real coordinator: at least one exit code 99 in 60 runs, 60%. Split: 0 of 60,
+     40%; 1 to 9, 12%; 10 or more, 48%. In the W0 runs the summary line shows 8 or more
+     sleeps per run in at least half of them, 55%. Proved wrong by: 0 of 60 with at most 3
+     sleeps per run inside the burst.
+198. W2: 0 of 60 with exit code 99, 92%. The median duration the runner records for the
+     program below 60 ms, 88%. The longest gap between two visits below 20 ms in at least 55
+     of 60 runs, 85%.
+199. Capture and status. W2: raw exit code 0 and 59,820 stderr bytes in all 60, 88%. W0: in
+     all 60, 38%. Every run of any arm that ends with code 0 shows 59,820 stderr bytes, 93%.
+     Every run that ends with code 99 shows fewer, 90%.
+200. Fixtures. Old rule: the functional cases all pass in the delivered state, 70%; the three
+     timing cases all fail, 90%. W2: the whole target green three times of three, 72%. W0:
+     green three times of three, 35% (voice B expects about 1 s for 256 KiB, as under the
+     old rule, whenever the first idle pass sleeps). The ten existing `Process` cases compile
+     and pass, 60%.
+201. Silent control: raw exit code 99 and the time-limit classification in 10 of 10, 82% for
+     each of A, W0 and W2; all three, 75%.
+202. Processor gate (median per interning run at most A's plus 100 ms): W0 within, 95%; W2
+     within, 88%; expected W2 minus A between 5 and 40 ms.
+203. Silent-polling gate (passes per second in the silent control at most 1.5 times A's): W0
+     within, 75%. W2 within, 7%. W2 is expected to exceed it by construction: the 2 ms
+     window after the launch and after each of the program's few lines holds some hundreds of
+     yield passes, against about 64 passes per second for A, and the control lasts a fraction
+     of a second; expected ratio above 5. Voice B proposed this gate (feasibility record,
+     section 9) without seeing this. It is reported to the judge before the measurement and
+     is no reason to change a gate after a result.
+204. MessagePack: raw exit code 1 and the crash reported in at least 8 of 10 runs, 78% for
+     each of A, W0 and W2. Each candidate's raw exit code and stderr bytes not below A's as
+     the contract words it, 80%.
+205. Overall, with the contract read as written. W0 retain-eligible, 15%. W2 retain-eligible,
+     6%; W2 "revise" for a processor-only failure (the silent-polling gate alone), 45%. If
+     that gate were read on processor time, or on a silent stretch, W2 retain-eligible about
+     45%. Inconclusive for a weak baseline or an identity failure, 27%.
+206. Preparation. The experimental build finishes in under 8 minutes, 75%; `tml.exe` keeps
+     its SHA-256, 80%; request 053 ends inside its hour with the build done and the target
+     built, 60%. With no `tests.json` in place the experimental runner starts the kept
+     interning program with "exe found on disk" and builds nothing, 85%.
+
+Preference and what changes it. The contract prefers W0 if both qualify, and voice B agrees
+with that order. Voice B's own expectation is that W2 is the one that holds. Towards W2: any
+exit code 99 under W0, or a timing case failing under W0, with the trace showing sleeps
+inside the burst. Towards W0: 0 of 60 under W0, at most a few sleeps per run, and the timing
+cases green; the window then buys nothing and costs processor time. Against both: a W2 run
+ending with code 99 while its longest gap stays under a few milliseconds, which would put the
+cause outside the pacing.
+
+### Outcome of part 21 (recorded 2026-12-06 at 04:43, after the runs of request 054)
+
+The predictions above are unchanged; the file's SHA-256 before this section was
+`6bc08acf519d2bfa...`. Source: `llm-council/bench/2026-12-06-cycle5-production-results.md`
+and `-2`.
+
+196. HELD. O 21 of 30 and A 15 of 30, both inside 13 to 24; both baselines valid.
+197. WRONG. W0: 0 of 60 with exit code 99 (the branch given 40%). Sleeps per run: 2 in 49
+     runs, 3 in 9, 4 in 2; none with 8 or more. The stated disproof is met: in the
+     compiled loop the pass after an emptied pipe is not usually idle (74 to 156 passes
+     per run).
+198. HELD, all three: 0 of 60; median 20.7 ms; longest gap under 20 ms in 58 of 60.
+199. W2 HELD (60 of 60). W0: all 60 complete, which voice B gave 38%. Code 0 always with
+     59,820 bytes: HELD in the 135 traced code-0 runs (arm O has no trace). Code 99 always
+     with fewer: HELD (the 15 of arm A, 29,585 to 35,057).
+200. Old rule HELD again (18 pass; the 3 timing cases fail at 898 to 921 ms). W2 green
+     three times: HELD. W0 was green three times, which voice B gave 35%; its expectation
+     of about 1 s for 256 KiB under W0 was wrong: 30 to 60 ms.
+201. HELD: 10 of 10 in A, in W0 and in W2.
+202. HELD: W0 +16 ms, W2 +31 ms against A.
+203. HELD: W0 at 1.09 times A; W2 at 28.0 times, above 5 as expected and for the reason
+     given.
+204. HELD: raw exit code 1 in 10 of 10 per arm and the crash named in every report (the
+     trace classes the program as failed, not crashed); neither candidate below A (5,702
+     bytes at the least in every arm).
+205. W0 is retain-eligible by the gates as measured, which voice B gave 15%: WRONG lean.
+     W2 is not, by the silent-polling gate alone: HELD (6% on eligible; 45% on this
+     pattern). Inconclusive, 27%: not on the grounds named (baseline and identities
+     valid); the rest is the judge's.
+206. As scored at request 053: all four held.
+
+Calibration. Every line about W0 leaned the wrong way. Voice B kept its mechanism for W0
+at 60% after the screen had already failed to show it (prediction 181), on the argument
+that the screen's reader was too slow to show it, and with no measurement of the runner's
+pass. A mechanism that has failed one test deserves less than even odds until it is
+measured. On ten events all six voices gave a number for, voice B had the largest error
+(0.171 mean squared; the best, voice F, 0.062); it was alone in pricing the
+silent-polling gate. Next prediction number: 207.
