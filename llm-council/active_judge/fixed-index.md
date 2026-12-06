@@ -64,7 +64,10 @@ Code entry points (large files; a read shows only the first 24,000 characters, s
 - compiler/src/codegen/llvm/core/llvm_types.cpp and compiler/src/codegen/llvm/decl/llvm_struct_decl.cpp — the rules that rebuild an enum's type from the registry
 - compiler/src/codegen/mir_codegen.cpp — the enum rule of the MIR generator
 - compiler/src/codegen/llvm/core/drop.cpp — the drop code of an enum, with its own table of field types
-- compiler/src/testing/testing_discovery.cpp and compiler/src/testing/testing_coordinator.cpp — how the test runner finds the test files, groups them and cuts each group into programs
+- compiler/src/testing/testing_discovery.cpp and compiler/src/testing/testing_coordinator.cpp — how the test runner finds the test files, groups them and cuts each group into programs; the second also holds the loop that starts the test programs, reads them and names an exit code 99 a time-out
+- compiler/src/testing/testing_process.cpp — how the runner starts a test program (pipes, job object, suspended start) and reads its output
+- compiler/src/testing/testing_dispatcher_gen.cpp — the entry of a test program: the events it prints for each file
+- compiler/src/codegen/llvm/core/generate_entry.cpp — the entry of a test file: the limit set before each test function
 
 Cycle 1 (closed 2026-12-05; the owner's answers are in 00-compiled.md):
 - llm-council/active_judge/docs/02-test-loop-decision.md — the decision on the test loop
@@ -118,6 +121,20 @@ Cycle 3 (opened 2026-12-05, closed 2026-12-06 at 00:28 as incomplete validation)
 - llm-council/bench/2026-12-06-cycle3-regression-tests.md — the complete record of that request: identities, the test files with hashes and the check-by-check comparison with the probes, commands and raw outputs, the extents in the generated code, the group file by file against both sides of the gate, the standalone probes repeated, predictions, deviations, what it does not show
 - llm-council/active_judge/outputs/039-jev-cycle3-final-classification.json — Jev's final classification: incomplete validation; local repair 0.92, gate clearance 0.33, a regression caused by the repair 0.07
 - llm-council/active_judge/docs/07-enum-repair-decision.md — the decision that closed the cycle: incomplete validation, the patch and the regressions kept uncommitted, the task not marked validated, the dissents, what would change the decision
+
+Cycle 4 (opened 2026-12-06 at 00:47, closed at 01:51 with both events unresolved under the locked thresholds):
+- llm-council/active_judge/docs/08-next-cycle-plan.md — the plan: the question, the voices and the sequence, what to record before execution, the constraints and the completion criterion
+- docs/analysis/general-review-2026-12/18-the-two-open-gate-events-2026-12-06.md — the factual dossier for the voices, about 14,000 characters: every run of the two programs under the runner and started directly, how the two ways of starting differ, the watchdog code, how the runner starts and reads a program, the two test programs, what was never measured, what exists for a diagnosis. It holds no explanation on purpose
+- Not for the other voices before they have proposed, because each carries a hypothesis of voice B about the two events: the "Not known" paragraph of G-201 in docs/analysis/general-review-2026-12/16-found-in-the-gate-repeats-2026-12-05.md, section 8 of llm-council/bench/2026-12-05-cycle3-candidate-repeats.md, and llm-council/active_judge/queue/036-reply.md. The measurements of those three are all in the dossier
+- llm-council/bench/2026-12-05-cycle3-gate-reference-D.md and llm-council/bench/2026-12-05-cycle3-gate-repaired-CD.md — batch D on both compilers, where the two events were first seen
+- The code of the runner, of the test program's entry and of the watchdog: the lines of "Code entry points" above that name them
+- llm-council/active_judge/queue/042-reply.md — voice B's feasibility review: what the code says about raw output, the cache and the watchdog, its reading, the protocol and the thresholds
+- llm-council/active_judge/outputs/043-cycle4-drain-predictions-{A,C,D,E,F}.md and part 19 of llm-council/bench/2026-12-05-voice-b-predictions.md — the predictions recorded before the runs; part 19 ends with its outcome
+- llm-council/bench/2026-12-06-cycle4-drain-experiment.md — the complete record of request 044: sections 1 to 6 written before the first run (hashes, commands, tool semantics, deadlines, thresholds), then the Windows checks, the 220 runs of the surrogate reader, the 30 trials of the actual runner on the kept file, the thresholds, the predictions scored, the reading with its labels, the classification, the dissent, the deviations, one next code request
+- llm-council/active_judge/queue/044-reply.md — the short form of that record for the judge, with three questions
+- docs/analysis/general-review-2026-12/19-found-in-the-drain-experiment-2026-12-06.md — findings G-206 to G-208 of that request, with evidence labels: the 500 invalid-free warnings of the interning test program, the runner's reading of a program's output, the time limit that is not always watched (a hypothesis)
+- llm-council/active_judge/docs/09-gate-event-diagnosis-decision.md — the decision that closed the cycle: both historical events unresolved, neither shown to be repair-sensitive, the gate and the patch unchanged, the dissents, the next code request (the runner's reading of a program's output)
+- llm-council/active_judge/docs/10-next-cycle-plan.md — the plan of the next cycle: a bounded repair of the runner's reading, with the validation contract to lock before execution
 
 Method:
 - llm-council/README.md — how this structure works, with the lessons of Cycle 1

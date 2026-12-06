@@ -1,0 +1,86 @@
+{
+ "request": {
+  "label": "cycle4-final-classification",
+  "state": {
+   "report": {
+    "file": "llm-council/active_judge/queue/044-reply.md"
+   },
+   "locked_protocol": {
+    "file": "llm-council/active_judge/outputs/043-cycle4-drain-predictions-request.md"
+   },
+   "constraints": "Proposal, critique, B review and experiment complete. Locked intern sufficiency requires >=8/10 held-drain timeouts; observed 6/10. Natural surrogate and real runner reproduce events, but composite fails. Historical msgpack artifact differs from measured artifact. No retrospective threshold changes; no enum gate clearance from post-corruption passes. Current cycle permits diagnosis only; next code request belongs to follow-up. D shares judge model; do not favor D's watchdog hypothesis. H12 signal sequence unmeasured."
+  },
+  "questions": {
+   "classification": {
+    "type": "choice",
+    "instructions": "Choose classification justified by evidence and locked protocol, not plausibility alone.",
+    "criteria": {
+     "both_unresolved": "Both historical events unresolved; runner-compatible intern reproduction and msgpack artificial-hold sufficiency recorded separately; gate stays open.",
+     "intern_explained": "Intern explained as runner behaviour despite failed locked composite; historical msgpack unresolved.",
+     "repair_sensitive": "Evidence establishes enum-repair sensitivity for either event."
+    }
+   },
+   "next_action": {
+    "type": "choice",
+    "instructions": "Choose cheapest concrete follow-up direction. No code changes authorized inside current diagnosis cycle. Distinguish improving runner from proving historical attribution.",
+    "criteria": {
+     "drain_first": "Next cycle: bounded runner-only continuous pipe-drain repair and matched validation; preserve watchdog and limits; H12 remains separate open defect.",
+     "watchdog_trace_first": "Next cycle: instrument watchdog signal sequence before changing drain behaviour; no production watchdog repair yet.",
+     "stop_impasse": "Close diagnosis with unresolved evidence and no executable follow-up authorized."
+    }
+   },
+   "runner_contribution": {
+    "type": "noul",
+    "instructions": "Probability that runner pipe-drain behaviour materially contributes to intern timeout events on kept binary, independent of whether locked attribution threshold passed."
+   },
+   "h12_proven": {
+    "type": "noul",
+    "instructions": "Probability that recorded evidence establishes merged watchdog start signals as cause of passing over-limit runs, rather than merely supporting hypothesis."
+   },
+   "gate_clearance": {
+    "type": "noul",
+    "instructions": "Probability that current evidence satisfies locked enum-repair acceptance gate."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "classification": {
+    "type": "choice",
+    "choice": "both_unresolved",
+    "confidence": 0.97,
+    "probabilities": {
+     "both_unresolved": 0.98,
+     "intern_explained": 0.02,
+     "repair_sensitive": 0.0
+    }
+   },
+   "next_action": {
+    "type": "choice",
+    "choice": "drain_first",
+    "confidence": 0.74,
+    "probabilities": {
+     "drain_first": 0.83,
+     "watchdog_trace_first": 0.12,
+     "stop_impasse": 0.05
+    }
+   },
+   "runner_contribution": {
+    "type": "noul",
+    "noul": 0.89
+   },
+   "h12_proven": {
+    "type": "noul",
+    "noul": 0.05
+   },
+   "gate_clearance": {
+    "type": "noul",
+    "noul": 0.02
+   }
+  },
+  "usage": {
+   "input_tokens": 5337,
+   "output_tokens": 155
+  }
+ }
+}

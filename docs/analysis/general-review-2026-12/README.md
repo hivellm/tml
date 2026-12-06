@@ -36,6 +36,8 @@ re-verified) and INFERRED (a conclusion).
 | [15-found-in-the-gate-reference-runs-2026-12-05.md](15-found-in-the-gate-reference-runs-2026-12-05.md) | The suite was run in parts on the unrepaired compiler, to be compared with the same runs after the enum repair. What did those runs turn up that is not about the enum defect? | G-198 to G-200 |
 | [16-found-in-the-gate-repeats-2026-12-05.md](16-found-in-the-gate-repeats-2026-12-05.md) | After the enum repair five files that passed before did not pass, and their folders were repeated. What do those files show that is not about the enum defect? | G-201 to G-203 |
 | [17-found-in-the-imported-layout-probes-2026-12-05.md](17-found-in-the-imported-layout-probes-2026-12-05.md) | The enum repair was checked on enums imported from another file and on a struct declared before its enum. What did those probes turn up that the repair does not cover? | G-204, G-205 |
+| [18-the-two-open-gate-events-2026-12-06.md](18-the-two-open-gate-events-2026-12-06.md) | The enum repair was not accepted because two outcomes of the test gate have no explanation: a test ended by the time limit under the runner only, and a test program ended during its first file. What is known about the two, and what was never measured? Facts only, written before the diagnosis. | none (facts for Cycle 4 of the council) |
+| [19-found-in-the-drain-experiment-2026-12-06.md](19-found-in-the-drain-experiment-2026-12-06.md) | The two outcomes of file 18 were put to a bounded experiment: the kept test programs read the way the runner reads them, and the real runner started again on one of them with nothing built. What did it turn up about the runner and about the time limit of a test? | G-206 to G-208 |
 
 The LLM council that weighs these facts is in `llm-council/` (method in
 `llm-council/README.md`; its documents in `llm-council/active_judge/docs/`).
@@ -224,6 +226,20 @@ summarised in `llm-council/STATUS.md`.
   pipeline, which refused three probe files with an internal error. Every
   probe of the enum repair has an import, so that pipeline's enum layout is
   not measured (G-205). Not repaired.
+
+**Found while reading the kept test programs the way the runner does (file 19).**
+- The runner reads the output of a test program about 4 KB at a time, once
+  every 15.6 ms. A test that writes more than that waits for the runner and
+  can go past its limit of a tenth of a second: one test of the interning
+  library, which takes a few milliseconds, gets the time-limit message in 20
+  of 30 runs of the real runner and never when its output is read without
+  delay (G-207). Not repaired.
+- In the other runs the same test takes twice its limit and still passes: the
+  limit is not being watched. The likely cause, a start signal that is lost
+  when the test before it is very short, is not measured (G-208). Not
+  repaired.
+- The interning test program prints 500 warnings about invalid frees in every
+  run; which frees they are is not traced (G-206). Not repaired.
 
 **Premise.**
 - Three of the five founding pillars (stable IDs, effects and capabilities,

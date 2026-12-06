@@ -1,5 +1,5 @@
 {
- "memory": "Cycle 3 closed as incomplete validation, not rejected repair. Synthesis: llm-council/active_judge/docs/07-enum-repair-decision.md. Local A1/A2 repair supported by matched probes, imported AST cases and permanent regressions; locked per-file gate remains uncleared. Gate repeats expose enum-free msgpack double free and timeout reporting defect; intern runner-only failure and batch D termination remain unresolved. A4/MIR and unsupported A5 remain gaps; permanent regressions not tested unrepaired. E dissent preserved. Next-cycle bounded gate-blocker diagnosis planned in llm-council/active_judge/docs/08-next-cycle-plan.md. No commit, publication, runner repair or architecture change authorized.",
+ "memory": "Cycle 4 closed as bounded diagnosis, both historical gate events unresolved under locked thresholds. Synthesis: docs/09-gate-event-diagnosis-decision.md. Request 044 measured drain-dependent timeout outcomes, but intern held-drain arm missed preregistered threshold and msgpack used different artifact from batch D. H12 remains hypothesis. Enum gate stays open; patch and five regression files remain uncommitted; no validation claim or push. Next-cycle plan recorded in docs/10-next-cycle-plan.md: bounded runner-drain code change, matched unchanged test executables, independent predictions and locked thresholds before execution. Synthesis and next-cycle plan complete; finish now.",
  "history": [
   "step 1: read: Read owner request and primary evidence before independent proposals.",
   "step 2: consult: Independent proposals needed before critique and experiment selection.",
@@ -84,16 +84,26 @@
   "step 81: jev: Measured local success and unresolved locked gate require calibrated final classification, not another scope expansion.",
   "step 82: write: Final calibration supports incomplete validation; record measured local success without clearing unresolved gate.",
   "step 83: write: Cycle synthesis complete; required next-cycle plan must precede finish.",
-  "step 84: finish: Measured outcome, synthesis and next-cycle plan complete; unresolved gate blocks acceptance, not cycle closure."
+  "step 84: finish: Measured outcome, synthesis and next-cycle plan complete; unresolved gate blocks acceptance, not cycle closure.",
+  "step 85: consult: Independent proposals needed before B's interpretation enters diagnosis.",
+  "step 86: consult: Independent proposals complete; sole cross-critique must correct causal overclaims and select cheapest separating measurement before B review.",
+  "step 87: ask_claude: Sole cross-critique complete; B must verify code, artifact preservation and cheapest feasible discriminator before predictions.",
+  "step 88: consult: B found large stderr traffic; independent predictions needed before bounded pipe-drain measurements.",
+  "step 89: read: Exact protocol needed to fix arm ambiguity before execution without changing thresholds after results.",
+  "step 90: ask_claude: Independent predictions recorded; fixed paired experiment now supplies separating data.",
+  "step 91: jev: Bounded results need calibrated classification and next-action choice without relaxing locked thresholds.",
+  "step 92: write: Measured evidence and Jev support closure as unresolved, with drain repair next and locked gate unchanged.",
+  "step 93: write: Cycle synthesis complete; required next-cycle plan must precede finish.",
+  "step 94: finish: Bounded measurement complete; classifications, concrete next code request and next-cycle plan recorded."
  ],
- "counter": 39,
+ "counter": 45,
  "waiting": null,
- "total_steps": 84,
- "steps_without_experiment": 5,
- "steps_since_compilation": 30,
- "last_result": "Action finish:\n\ncycle closed: Decision: incomplete validation, not rejected repair. Fact: measured probes support local enum reservation repair; unresolved per-file gate prevents verified acceptance. Evidence, dissent and limits recorded in llm-council/active_judge/docs/07-enum-repair-decision.md. Recommendation: bounded gate-blocker diagnosis next, following llm-council/active_judge/docs/08-next-cycle-plan.md. No broader layout-correctness claim or architecture change.",
- "run_steps": 5,
- "run_calls": 6,
+ "total_steps": 94,
+ "steps_without_experiment": 4,
+ "steps_since_compilation": 10,
+ "last_result": "Action finish:\n\ncycle closed: Cycle 4 complete. Decision: both historical events remain unresolved under locked thresholds; enum acceptance gate stays open. Fact: request 044 measured drain-dependent timeout outcomes, not complete attribution of historical failures. Hypothesis: H12 remains unverified. Recommendation: bounded runner-drain repair and matched validation next. Synthesis: llm-council/active_judge/docs/09-gate-event-diagnosis-decision.md. Next-cycle plan: llm-council/active_judge/docs/10-next-cycle-plan.md. No enum acceptance, repair commit or push.",
+ "run_steps": 4,
+ "run_calls": 5,
  "max_steps": 40,
  "max_calls": 80
 }

@@ -1234,3 +1234,67 @@ Record: `llm-council/bench/2026-12-06-cycle3-regression-tests.md`. Eight held, o
 All nine predictions were on the passing side: this part does not show whether voice B can
 predict a failure of these tests. The one that would, their behaviour on the unrepaired
 compiler, was not run.
+
+## Part 19 — Cycle 4, request 042: the protocol proposed for the two gate events (recorded 2026-12-06 at 01:21, before any program was started or anything was measured for Cycle 4)
+
+Reply 042 (`llm-council/active_judge/queue/042-reply.md`, section 6) proposes six steps: a
+check of three Windows behaviours; the two kept test programs read by one thread per pipe
+(the control) and read the runner's way at set cadences; and the real runner started again
+on the kept `std_intern.exe` with no build. The judge may change the protocol; these are
+voice B's predictions for the one proposed. Inputs: `std_intern.exe` `d89e9235…`,
+`std_msgpack.exe` `6dc0c028…`, `tml.exe` `59f396b9…`.
+
+170. An auto-reset event set twice satisfies one wait: two waits return 0, then 258. 97%.
+171. A pipe created with size 0 lets 4,096 bytes be written before a write blocks. 80%.
+172. `FlushFileBuffers` on the write end of such a pipe returns only after the reader has
+     taken the bytes. 75%.
+173. Controls, 30 runs of each program with one thread per pipe: no exit code 99. 93%.
+174. `intern`, nothing read for 250 ms: exit code 99 with the program's own "exceeded
+     100ms" line in at least 8 of 10 runs. 80%.
+175. `intern`, one pass every 16 ms: exit code 99 in at least 10 of 20 runs. 65%.
+176. `intern`, one pass every 1 ms: no exit code 99 in 20 runs. 75%.
+177. `msgpack`, nothing read for 250 ms: exit code 99 with `float_bin_ext` lacking its
+     outcome in at least 15 of 20 runs. 60%.
+178. `msgpack`, nothing read for 50 ms: no exit code 99 in 20 runs. 85%.
+179. The real runner on the kept `std_intern.exe`, 30 runs with no build: the time-limit
+     text in at least 3 runs, 60%; in none, 20%.
+180. In the runs of 179 that pass, the duration the runner saves for the program lies
+     between 150 and 300 ms in more than half. 60%. This one is not in the reply; it is
+     added here, before any run.
+
+What would count against the reading of voice B: an exit code 99 in a control; no exit code
+99 in any arm with a slow reader; or the slow reader ending the program while the real
+runner never writes the time-limit text on the same file.
+
+### Outcome of part 19 (added 2026-12-06 at 01:49, after the runs of request 044)
+
+Record: `llm-council/bench/2026-12-06-cycle4-drain-experiment.md`. The judge ran the protocol
+with one more arm (`sleep:5` for 30 runs, named the primary natural arm before the runs) and
+without step 5. Ten held, one failed.
+
+- 170 held. The two waits returned 0 and 258.
+- 171 held. 4,096 one-byte writes complete and the next does not return; a write of 118
+  bytes that does not fit whole does not return either (34 complete, 4,012 bytes).
+- 172 held. 0.0, 100.3 and 300.2 ms for a reader that came after 0, 100 and 300 ms.
+- 173 held. `intern` 30 of 30 exit code 0; `msgpack` 30 of 30 exit code 1 (the known caught
+  heap corruption).
+- **174 failed.** 6 of 10, where at least 8 were predicted at 80%. The four other runs passed
+  with nothing read for 250 ms and wrote no limit line. This prediction carried a locked
+  threshold, which is therefore not met.
+- 175 held. 11 of 20.
+- 176 held. 0 of 20.
+- 177 held. 20 of 20, `float_bin_ext` started and without outcome in each.
+- 178 held. 0 of 20.
+- 179 held. The time-limit text in 20 of 30 trials, on the reused, unchanged file.
+- 180 held. The ten passing trials: 216.8 to 239.7 ms.
+
+What was to count against voice B's reading did not occur: no exit code 99 in a control;
+exit code 99 in three arms with a slow reader; the real runner writes the text on the same
+file. What voice B did not foresee, and no voice did: about half of the runs with a slow
+reader pass with no limit line at all, the held ones included. The reading of reply 042 said
+the ending "races the end of the test"; the runs do not show that. The replacement is a new
+hypothesis, H12 of the record (the two "start" signals of the limit thread merge and the
+second test function runs unwatched), stated after the results and not measured.
+
+The 80% of prediction 174 rested on the belief that the limit is always enforced once the
+function is slow. Nothing had measured that belief.

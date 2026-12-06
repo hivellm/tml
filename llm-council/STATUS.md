@@ -954,6 +954,102 @@ touched.
 - Still to do: the cycle that explains the two things (Cycle 4); then, if
   they are explained, the acceptance, the version documents and the commit.
 
+## Cycle 4 — what ended the two test programs
+
+Opened 2026-12-06 at 00:47 from the plan the judge wrote when it closed
+Cycle 3 (`llm-council/active_judge/docs/08-next-cycle-plan.md`).
+
+- The question: can the two things that keep the enum repair from being
+  accepted be put down to the test runner or to the test programs
+  themselves? Nothing is repaired in this cycle; it ends with each of the two
+  explained, or declared not explainable in the time allowed, and with one
+  concrete request for a later change.
+- The facts were written first, with no explanation in them, so that the
+  other voices would propose theirs before reading voice B's:
+  `docs/analysis/general-review-2026-12/18-the-two-open-gate-events-2026-12-06.md`.
+- The five voices proposed (00:47 to 00:52, files
+  `llm-council/active_judge/outputs/040-*`). Most suspect the way the runner
+  starts and reads a test program; two name the output pipe for `msgpack`.
+- A fact was missing from that file when the voices read it, and voice B
+  added it three minutes later: the `intern` test program writes about 500
+  warning lines, 59,000 bytes, on its error output in every run. Three
+  voices had set the output pipe aside for `intern` because the test "prints
+  nothing". The omission is voice B's and is reported to the judge.
+- The voices criticised each other's proposals once (00:52). The judge then
+  asked voice B for a feasibility review, with no run allowed. The review is
+  `llm-council/active_judge/queue/042-reply.md` (01:23). What it says:
+  - Read in the code: when a test program ends with the time-limit code, the
+    runner throws away what the program wrote and its exit code. No existing
+    option shows what happened in those runs.
+  - Read in the code: without the option that forces a rebuild, the runner
+    starts again the very program file that was ended in the last repeat,
+    with no compile. So the real runner can be tried on the same file.
+  - Voice B's reading, not measured: the runner reads a program's output
+    slowly. The `intern` program writes 59,000 bytes of warnings inside one
+    test, waits each time the pipe is full, and goes past its limit of a
+    tenth of a second. For `msgpack`, the crash report waits until the
+    runner reads it, and in a large batch the runner is busy with the other
+    programs.
+  - Proposed: about ten minutes of runs. The outcomes that would confirm or
+    refute the reading are written down first, and voice B's predictions
+    are recorded (part 19 of
+    `llm-council/bench/2026-12-05-voice-b-predictions.md`). Nothing has been
+    run.
+- The judge had the voices record their predictions (01:25) and then
+  authorised the runs, with one hour, no build and no change to any code
+  (request 044). They ran from 01:35 to 01:40. Record:
+  `llm-council/bench/2026-12-06-cycle4-drain-experiment.md`. What they show:
+  - **The `intern` failure can now be produced at will.** The real runner,
+    on the very file that was ended last night, with nothing compiled:
+    "time limit" in 20 of 30 runs, a pass in the other 10.
+  - **It follows the way the runner reads the program's output.** The same
+    file, read without delay: never ended, 30 of 30. Read at the runner's
+    pace (one small portion every 15.6 ms; the "5 ms" pause of the runner
+    really lasts that long on this machine): ended in 15 of 30. The run times
+    of the two kinds of run are the same as under the real runner.
+  - **A second defect showed up, not expected by anyone.** In about half of
+    the runs the test takes more than twice its limit and nothing ends it:
+    the limit is not enforced. Voice B's explanation, not measured: the part
+    of the program that watches the limit can miss the start of the second
+    test of a file when the first test is very short.
+  - **`msgpack`:** if the runner stays away from the program for a quarter
+    of a second, the program is ended in 20 of 20 runs with the first file
+    left without a result, as in batch D; for a twentieth of a second, never.
+    This is a different program file from the one of batch D, so it shows
+    what is enough to cause it, not what happened that night.
+  - Of the four limits agreed with the judge beforehand, two were met and two
+    were not: one arm gave 6 of 10 where 8 were required, because of the
+    second defect. By the rule fixed beforehand the `intern` event therefore
+    stays "not resolved" on paper, and voice B does not ask to change the
+    rule afterwards. Voice B's prediction for that arm was wrong (80% given),
+    and so were all five voices'.
+  - None of this says anything for or against the enum repair itself.
+  - Voice B's proposal for the next change, not started: make the runner
+    read each program's output all the time. Three findings filed: the 500
+    invalid frees the `intern` program reports in every run (G-206), the
+    runner's slow reading (G-207), the limit that is not always enforced
+    (G-208, a hypothesis). They are written up in
+    `docs/analysis/general-review-2026-12/19-found-in-the-drain-experiment-2026-12-06.md`.
+- **Closed by the judge on 2026-12-06 at 01:51**
+  (`llm-council/active_judge/docs/09-gate-event-diagnosis-decision.md`):
+  - Both events stay "not resolved" on paper: one of the limits fixed
+    beforehand was missed, and the `msgpack` program of that night no longer
+    exists. Neither is shown to depend on the enum repair.
+  - Jev's figures, judgments and not measurements: 0.98 for "both not
+    resolved"; 0.89 that the runner's slow reading contributes to the `intern`
+    failures; 0.05 that voice B's explanation of the limit that is not watched
+    is proven; 0.02 that the test gate of the enum repair is cleared.
+  - The enum repair stays as it is: not accepted, not committed, its task not
+    marked done.
+  - **What the council recommends next is a change to the test runner, not to
+    enums:** make it read a test program's output without delay, keep the
+    program's exit code and output when it reports a time limit, and add a
+    test for that. Not to be touched: the time limit, the part of the program
+    that watches it, the libraries, the enum repair. Plan:
+    `llm-council/active_judge/docs/10-next-cycle-plan.md`.
+  - Not adopted: voice B's question whether the other measurements could
+    stand in for the missed limit. The limits are not relaxed afterwards.
+
 ## Log
 
 | Date | Step | What happened |
@@ -1035,3 +1131,8 @@ touched.
 | 2026-12-05 | judge steps 78 and 79 | 23:54: the judge read the result of the imported forms in 46 seconds, set the check of the MIR pipeline aside for now and asked for the permanent regression tests (request 038): the probes as test files, each alone, their group once, the probes again, one hour, no compiler change, acceptance boxes kept open. |
 | 2026-12-06 | the permanent regression tests | 00:05 to 00:20. Five test files under `compiler/tests/compiler/regression/`, 19 test functions, 270 assertions equal to the probes' checks (30 checks on an imported struct left standalone). Each passes alone and in the group; the objects show the AST generator in both modes. The group once with them: 236 files, 232 pass, the 226 earlier passes kept, the same four files not passing, one file from the time-limit text to a pass (not attributed). The five standalone probes: 45 of 45, identical to the validation. Binaries and patch unchanged. Not measured: the new tests on the unrepaired compiler. Predictions: eight held, one half. Record `llm-council/bench/2026-12-06-cycle3-regression-tests.md`, reply 038 at 00:26. Nothing committed. |
 | 2026-12-06 | judge steps 80 to 84, Cycle 3 closed | 00:26 to 00:28: the judge read reply 038, asked Jev for the final classification (incomplete validation; local repair 0.92, gate clearance 0.33, a regression caused by the repair 0.07), wrote the decision `llm-council/active_judge/docs/07-enum-repair-decision.md` and the plan of the next cycle `08-next-cycle-plan.md`, and closed Cycle 3. The patch and the regression tests stay uncommitted; the task is not marked validated. |
+| 2026-12-06 | judge steps 85 to 87, Cycle 4 opened | 00:47 to 00:52: voice B wrote the facts of the two events (file 18 of the review) and started the judge on the plan of Cycle 4. The judge consulted the five voices (`outputs/040-*`), ran one round of criticism (`outputs/041-*`) and asked voice B for a feasibility review with no run allowed (request 042). |
+| 2026-12-06 | reply 042 | 01:23: voice B's review. Corrects two faults of its own file 18 (the 59,000 bytes the `intern` program writes were missing; the exit code was given as fact though it is inferred). From the code: the runner keeps neither output nor exit code of a program ended by the time limit; it can start a kept program again with no build. Gives voice B's reading, a ten-minute protocol with thresholds, and predictions 170 to 180. Three scratch tools written, none run. |
+| 2026-12-06 | judge steps 88 to 90 | 01:22 to 01:25: the judge had the five voices record predictions for the protocol (`outputs/043-*`), then authorised it as request 044: one hour, no build, the kept program files only, the natural arm named before the runs. |
+| 2026-12-06 | experiment of request 044 | 01:35 to 01:40, record `llm-council/bench/2026-12-06-cycle4-drain-experiment.md`, written in its first six sections before the first run. Real runner on the unchanged `intern` program, nothing built: time-limit text in 20 of 30. Same file read without delay: 0 of 30; read at the runner's pace: 15 of 30. Nothing read for 250 ms: `intern` 6 of 10 (8 were required: threshold not met), `msgpack` 20 of 20. About half of the slow runs pass with the limit not enforced. Reply `queue/044-reply.md` (01:47); findings G-206 to G-208 filed. |
+| 2026-12-06 | judge steps 91 to 94, Cycle 4 closed | 01:49 to 01:51: the judge read reply 044, asked Jev for the classification (both events not resolved 0.98; the runner's reading contributes 0.89; gate cleared 0.02; next step a repair of the runner's reading 0.83 against a trace of the limit thread first 0.12), wrote the decision `llm-council/active_judge/docs/09-gate-event-diagnosis-decision.md` and the plan of the next cycle `10-next-cycle-plan.md`, and closed Cycle 4. The enum repair stays uncommitted and its task open. |

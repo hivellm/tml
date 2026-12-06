@@ -2172,3 +2172,283 @@ Result: written to llm-council/active_judge/docs/08-next-cycle-plan.md (3432 cha
 
 Result: cycle closed: Decision: incomplete validation, not rejected repair. Fact: measured probes support local enum reservation repair; unresolved per-file gate prevents verified acceptance. Evidence, dissent and limits recorded in llm-council/active_judge/docs/07-enum-repair-decision.md. Recommendation: bounded gate-blocker diagnosis next, following llm-council/active_judge/docs/08-next-cycle-plan.md. No broader layout-correctness claim or architecture change.
 
+## 2026-12-06 00:46:53: new cycle opened (brake and compilation counters reset)
+
+## 2026-12-06 00:46:53: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 00:47:15: step 85: consult: Independent proposals needed before B's interpretation enters diagnosis.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle4-gate-event-proposals",
+ "instruction": "Propose bounded diagnosis for two open gate events: intern/basic failure under runner and std_msgpack termination in batch D. Use attached factual dossier only; B's interpretation withheld. Classify statements as fact with source, hypothesis, or recommendation. Give leading competing mechanisms, strongest evidence against your preferred mechanism, cheapest paired experiment separating them, and evidence that would change your mind. Consider runner behaviour, test-program faults, repair sensitivity, and unresolved outcome without assuming any cause. Specify same-machine/same-input baseline, measurements, proposed repeats and decision thresholds, qualitative prediction before results, and instrumentation needed to attribute termination rather than merely correlate it. Each experiment must fit one hour. Prefer existing built programs and runner-versus-direct comparisons. Capture raw output, exit status, elapsed time, effective limit and per-file accounting. Instrumentation permitted only as separately reported diagnostic work; no runner fix, limit change, library repair or enum change. No repair commit or push. Locked gate remains unchanged; missing results and passes after caught heap corruption are not passes. No endless suite repeats. Product: runnable reproducer or instrumentation, exact commands and compiler hashes, paired raw outcomes, classification of each event, concrete next code request. External technology claims remain hypotheses until B verifies actual toolchain. Reply within 10000 characters.",
+ "attachments": [
+  "docs/analysis/general-review-2026-12/18-the-two-open-gate-events-2026-12-06.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/040-cycle4-gate-event-proposals-A.md
+
+## Position
+
+Both events share one signature: the in-process watchdog (exit code 99) fired while the same binaries pass hundreds of direct runs. My preferred mechanism for both is environmental, not a code defect in the test programs: the runner's start path (suspended create, job object, single-threaded non-blocking pipe drain, fresh executable, concurrent compiler activity) stretches in-process time past the 100 ms watchdog limit in rare runs. The strongest evidence against this is that `intern/basic` emits almost no output, so the pipe-blocking variant cannot explain it, and repeat 3 failed while running alone.
+
+## Classification of the two events
+
+- `intern/basic`: **FACT** (file 18, §1.1) exit-99 text appeared in 2 of 4 runner runs of the repaired compiler and 0 of 710 direct runs. Classification: **unresolved — environmental sensitivity, mechanism unattributed**. Not a pass.
+- `std_msgpack` file 0: **FACT** (file 18, §1.2, §2) the file fails with caught heap corruption (0xC0000374) in every configuration; under quarantine it is a double free (file 18 §2, citing file 16, G-203). Classification: **library defect (double free) plus a separate, rare watchdog kill during crash handling**. The watchdog kill is the open part; the double free is already attributed.
+
+## Leading competing mechanisms
+
+**M1 — stderr/stdout pipe stall (msgpack event).** FACT (file 18 §3.3): the
+
+### 2026-12-06 00:49:52: step 86: consult: Independent proposals complete; sole cross-critique must correct causal overclaims and select cheapest separating measurement before B review.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle4-gate-event-cross-critique",
+ "instruction": "Cross-critique proposals attached. Answer at most 10000 characters. Label facts with sources, hypotheses, recommendations. Identify strongest objection to each experiment family: preserved-binary direct versus runner/surrogate; cached actual runner; artificial delayed pipe draining; watchdog/raw-output instrumentation. Correct factual contradictions, especially historical inferred exit status, original versus retained msgpack identity, isolated msgpack recurrence, and claims excluding watchdog race or repair sensitivity. Distinguish process lifetime from armed interval, artificial sufficiency from historical attribution, and non-reproduction from refutation. Examine E's event-protocol claim against dossier code, without assuming external Windows behavior. Recommend cheapest bounded protocol and what evidence would warrant explained versus unresolved classification; preserve dissent. No execution yet; B feasibility review follows. Constraints override proposal scripts: scratch files only .sandbox/; no repository copies, branch switching, destructive git operations, .env access, personal data, or full environment dumps. Record only necessary sanitized configuration. Compiler builds only scripts\\build.bat; compiler-tml frozen. No runner fix, timeout change, library repair, enum change, repair commit or push. Existing binaries preferred; instrumentation separate. Gate unchanged. Final experiment predictions will be requested independently after B checks feasibility; do not treat this critique as independent prediction phase.",
+ "attachments": [
+  "docs/analysis/general-review-2026-12/18-the-two-open-gate-events-2026-12-06.md",
+  "llm-council/active_judge/outputs/040-cycle4-gate-event-proposals-A.md",
+  "llm-council/active_judge/outputs/040-cycle4-gate-event-proposals-C.md",
+  "llm-council/active_judge/outputs/040-cycle4-gate-event-proposals-D.md",
+  "llm-council/active_judge/outputs/040-cycle4-gate-event-proposals-E.md",
+  "llm-council/active_judge/outputs/040-cycle4-gate-event-proposals-F.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/041-cycle4-gate-event-cross-critique-A.md
+
+**Position.** The four proposals converge on the right spine — retained-binary pairing before any rebuild, raw capture before runner synthesis, no gate change — but several overclaim: A and E promote an inferred exit status to fact, A and F claim byte-identity for a msgpack binary that is a rebuild, and E excludes a watchdog race the dossier code does not fully exclude. I side with C/D on evidence boundaries and recommend a staged, zero-code-first protocol.
+
+## 1. Factual corrections
+
+- **Historical exit status is inferred, not measured.** A labels "exit-99 text appeared … 0 of 710" as FACT (file 18, §1.1/§2); E's position calls both events "true watchdog fires." FACT (file 18, §5): raw child exit status and stderr were never retained; the runner emits that text only for code 99 (file 18, §3.3, CODE), so the inference is strong but remains inference. RECOMMENDATION: cite as "inferred exit 99," per C and D. A measured future event must record the raw status; a non-99 status would break watchdog attribution for that event.
+- **Original vs retained msgpack identity.** FACT (file 18, §§1.2, 2, 6): with `--no-cache` every runner run relinks; the preserved `std_msgpack.exe` (`6dc0c028...`) was written by the *added* `TML_STDLIB_FASTPATH=1` run, not by repaired batch D. D is the only voice that flags this; A ("Same binary file"), E ("the existing std_msgpack.exe"), and F t
+
+### 2026-12-06 00:52:55: step 87: ask_claude: Sole cross-critique complete; B must verify code, artifact preservation and cheapest feasible discriminator before predictions.
+
+```json
+{
+ "type": "voice_b",
+ "request": "Cycle 4 adversarial feasibility review only. No test executions, builds, product edits or experimental measurements yet. Read dossier docs/analysis/general-review-2026-12/18-the-two-open-gate-events-2026-12-06.md, plan llm-council/active_judge/docs/08-next-cycle-plan.md, and all 040-cycle4-gate-event-proposals-{A,C,D,E,F}.md and 041-cycle4-gate-event-cross-critique-{A,C,D,E,F}.md under llm-council/active_judge/outputs/. Bring your own interpretation now; distinguish fact with code lines, hypothesis and recommendation.\n\nVerify from actual code:\n1. Can existing --verbose/--log retain raw child stdout/stderr and raw status before timeout synthesis, retries or accounting? Can actual runner launch retained executable without rebuilding, substituting artifacts or using cached results instead of executing? Trace cache selection and exact launch path. Prefer unchanged intern artifact through actual runner if feasible. Explain preservation requirements; retained msgpack is not original failed-D binary. Check TML_STDLIB_FASTPATH build effects.\n2. Inspect watchdog lifecycle and surrounding synchronization. C/D propose conditional schedule: watchdog consumes invocation A start and pauses; main finishes A, starts and finishes B; completion signals coalesce while B start remains pending; watchdog consumes done, then B start, then times out despite both functions completed. E disputes this. Check acknowledgments, event creation/reset, cancellation, process lifetime and teardown that permit or prohibit schedule. Local API documentation can support semantics; otherwise keep Windows semantics hypothetical and propose smallest standalone controlled protocol test. Do not run it yet.\n3. Read caught-crash/cancel/report ordering in compiler/runtime/core/essential.c, including range cited around 1383–1449. Identify whether output writes can occur inside armed interval and whether watchdog reporting itself can block. Search relevant runtime/generated-entry code for other exit-99 paths; bound search claims explicitly.\n4. Identify existing retained raw logs and scratch tools suitable for later byte accounting, paired launching and timestamp capture. Do not assume default pipe capacity or infer per-function timing from process/file duration.\n\nReturn cheapest concrete experiment proposal fitting one hour total on owner's machine: exact inputs and commands or harness design, same-machine same-input baseline, fixed repeats/stops, metrics, causal classification thresholds, estimated cost and feasibility risks. Prefer existing actual-runner capture; surrogate only with explicit fidelity limits. Consider controlled event-protocol reproducer if code review makes it cheaper and more discriminating than rare-event sampling. A positive artificial schedule demonstrates mechanism sufficiency, not historical attribution; non-reproduction leaves events unresolved. No extra critique round planned. State your prediction separately for proposed pro
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/042-reply.md
+
+### 2026-12-06 01:22:47: reply received for request 042
+
+## 2026-12-06 01:22:47: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 01:23:26: step 88: consult: B found large stderr traffic; independent predictions needed before bounded pipe-drain measurements.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle4-drain-predictions",
+ "instruction": "Prediction phase only; no second critique round. Answer independently, at most 10000 characters. Label facts, hypotheses, recommendations. B's new source/artifact facts from queue/042-reply.md: 30 kept direct intern runs each emit 59,317 stderr bytes, 504 lines, including 500 INVALID FREE warnings. Warnings occur inside timed test function. Crash handler writes and FlushFileBuffers(stderr) before watchdog cancellation. Watchdog itself prints and flushes before TerminateProcess(99), possibly blocking on writer lock. Runner discards raw stderr/status for timeout classification. Failed cached intern executable can be rerun unchanged through actual runner by restoring saved result metadata between trials; cache pass otherwise skips execution. Kept msgpack executable differs from historical batch D artifact. Auto-reset event coalescence is permitted by code, but timeout after final flushed file outcome cannot explain missing outcome in this one-file intern program. External Windows semantics remain hypotheses until tested locally.\nFixed proposed experiment, same Windows PC and identical kept executable per paired comparison, no builds or product edits, within one hour. Hash compiler, executables and scratch scripts; preserve artifacts and result metadata under .sandbox/. OS probe tests event coalescence, default pipe capacity, flush blocking and actual Sleep(5). Fast-drain baseline: one reader thread per pipe, 30 runs per executable. Intern treatments: sleep:5 30 runs; exact:1, exact:5, exact:16 each 20; hold:5:250 (no read for 250 ms) 10. Msgpack treatments: exact:5, hold:5:50, hold:5:250 each 20. Actual cached intern runner 30 runs, restoring saved metadata between runs; require exe reusable and unchanged executable hash; stop on Building or unexpected artifact change. No --no-cache fallback. Surrogate lacks job object and suspended launch; distinguish it explicitly. Record raw stdout/stderr, exits, times, actual drain intervals, effective limits, started/completed file accounting and tool deadlines. Interleave paired controls/treatments where feasible; fixed counts, no extensions.\nThresholds from B protocol: intern mechanism sufficient if fast-drain baseline has 0/30 exit 99 and hold:5:250 has at least 8/10 exit 99 with program's own exceeded 100ms line. Runner-compatible event reproduced only if additionally natural drain arm has at least 3 exit 99 with basic outcome absent, cached actual runner has at least 3/30 timeout messages on unchanged reusable artifact, and durations overlap matching-period arm. Actual-runner messages still not retained raw exit status. At least one cached runner failure establishes fresh link unnecessary. Msgpack mechanism sufficient if hold:5:250 has at least 15/20 exit 99 with float_bin_ext open, while hold:5:50 and exact:5 each have 0/20; never historical attribution. Any baseline exit 99, absent induced failur
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/043-cycle4-drain-predictions-A.md
+
+# Voice C — prediction round
+
+Position: the pipe-blocking hypothesis is credible and the protocol is mostly sound. I predict intern hold:5:250 passes its threshold, msgpack hold:5:250 passes, and the cached-runner recurrence is the arm most likely to miss. One validity defect needs correction before results: the "natural drain arm" must be named in advance.
+
+## FACTS relied on (file 042-reply.md)
+
+- Each kept intern run emits 59,317 stderr bytes in 504 lines, 500 INVALID FREE warnings, inside the timed test function.
+- Crash handler writes and calls `FlushFileBuffers(stderr)` before watchdog cancellation; watchdog prints and flushes before `TerminateProcess(99)`; runner discards raw stderr/exit status on timeout.
+- Kept msgpack executable differs from historical batch D artifact, so historical attribution is excluded regardless of outcome.
+- Timeout after the final flushed outcome cannot explain a missing outcome in the one-file intern program.
+
+## EXTERNAL (unverified) assumptions behind my predictions
+
+- Default anonymous-pipe capacity on Windows is one page, 4096 bytes, when `CreatePipe` gets `nSize=0`. Voice B must confirm on the owner machine; if the probe shows capacity ≥ 59,317 bytes, no hold arm can block and the whole blocking hypothesis fails in this form.
+- `FlushFileBuffers` on a pipe write handle blocks until the reader consumes the data; an auto-reset event co
+
+### 2026-12-06 01:24:54: step 89: read: Exact protocol needed to fix arm ambiguity before execution without changing thresholds after results.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/queue/042-reply.md",
+  "llm-council/active_judge/outputs/043-cycle4-drain-predictions-request.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/queue/042-reply.md
+
+# Reply 042 — voice B: feasibility review
+
+Nothing was executed, built or measured: source read at `312b440d`, counts in kept outputs, the runner's saved result file. Labels: CODE, MEASURED (kept artifacts), DOC (Microsoft's API reference, read online), HYPOTHESIS, RECOMMENDATION.
+
+## 0. Corrections to my own dossier (file 18)
+
+- MEASURED, omitted until 00:50, after both rounds: each of 30 kept direct runs of `std_intern.exe` writes **504 lines, 59,317 bytes on stderr** (500 `WARN [memory] INVALID FREE` lines within 2 to 5 ms); stdout 341 bytes. A, D and F set the pipe aside for `intern` because file 18 said only "no print call". The omission is mine.
+- Its short answer gave exit code 99 as fact; it is inferred, as C says. Corrected.
+- msgpack, same source: file 0 alone 197 to 575 bytes; whole program up to 5,892.
+- CODE `lib/std/tests/intern/basic.test.tml:53-75`: `test_intern_stress` has two loops of 500 building text temporaries. File 12, line 892 (before the repair) records one such warning per freed text temporary: the warnings predate the repair; not measured for this program on v0.3.95.
+
+## 1. Raw output, cache, launch path
+
+- CODE: `--verbose`/`--log` only add a JSON sink for the compiler's own records (`cli/commands/cmd_test.cpp:151-171`). On exit 99 the runner composes the text from its own option, default 10000 (`testing_coordinator.cpp:499-501`), drops the program's stderr (used only at `:483-486` and `:620-621`) and
+
+### 2026-12-06 01:25:25: step 90: ask_claude: Independent predictions recorded; fixed paired experiment now supplies separating data.
+
+```json
+{
+ "type": "experiment",
+ "request": "Run bounded Cycle 4 experiment, within one hour. Sources: queue/042-reply.md and outputs/043-cycle4-drain-predictions-request.md under llm-council/active_judge/. Predictions already recorded in outputs/043-cycle4-drain-predictions-{A,C,D,E,F}.md and bench/2026-12-05-voice-b-predictions.md part 19. Labels: FACT for source/measured evidence, HYPOTHESIS for causal interpretation, RECOMMENDATION for next work.\n\nBefore execution, record exact commands, tool semantics, full compiler/executable/script hashes, baseline inputs, metrics and thresholds below. Clarification: exact:N denotes drain cadence in milliseconds, not byte count. A's byte-count predictions are inapplicable; preserve gateway identity A despite its self-label. Primary natural arm is sleep:5, selected now, not whichever arm later succeeds. Other exact arms characterize cadence only.\n\nUse same Windows PC, unchanged kept std_intern.exe d89e9235… and std_msgpack.exe 6dc0c028…, compiler 59f396b9…. Preserve artifacts and original cache metadata in .sandbox/. No builds, --no-cache fallback, product edits, repairs, changed test limits, commits or pushes. No .env access or compiler-tml work. Scratch files only .sandbox/; no repository copies or destructive git operations.\n\nExecute c4_os_semantics.py for event coalescence, size-0 pipe capacity, flush blocking and actual Sleep(5). Run c4_slow_drain.py controls: threads, 30 runs per executable. Intern arms: sleep:5 30; exact:1, exact:5, exact:16 each 20; hold:5:250 10. Msgpack arms: exact:5, hold:5:50, hold:5:250 each 20. Hold means no reads for specified initial milliseconds. Interleave controls/treatments where feasible without changing counts. Surrogate lacks job object and suspended launch; report that limitation.\n\nRun c4_runner_series.py lib/std/tests/intern/ std_intern 30, using gate command minus --no-cache. Restore preserved failed-result metadata before each trial so passing cache does not skip next execution. Require exe reusable and unchanged executable hash before/after. Stop on Building, unexpected hash change or artifact loss; report remaining trials unrun. Restore original metadata afterward. Do not execute B protocol step 5.\n\nCapture raw stdout/stderr where tools permit, process exits, elapsed time, actual drain intervals, effective test limit, started/completed/missing outcomes by file, deadlines and exact commands. Actual runner does not retain child raw status/stderr on timeout: explicitly mark unavailable, never infer measured exit 99 from runner text. Record tool deadlines before runs; deadline termination never counts as pass. Do not extend repetitions.\n\nLocked thresholds from 042/043, with primary natural arm clarified before running: intern mechanism sufficient requires threads baseline 0/30 exit 99 and hold:5:250 at least 8/10 exit 99 with program's own exceeded 100ms line. Runner-compatible event reproduced additionally requires sleep:5 at least 3/30 exit 99 with basic outc
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/044-reply.md
+
+### 2026-12-06 01:49:58: reply received for request 044
+
+## 2026-12-06 01:49:58: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 01:50:25: step 91: jev: Bounded results need calibrated classification and next-action choice without relaxing locked thresholds.
+
+```json
+{
+ "label": "cycle4-final-classification",
+ "state": {
+  "report": {
+   "file": "llm-council/active_judge/queue/044-reply.md"
+  },
+  "locked_protocol": {
+   "file": "llm-council/active_judge/outputs/043-cycle4-drain-predictions-request.md"
+  },
+  "constraints": "Proposal, critique, B review and experiment complete. Locked intern sufficiency requires >=8/10 held-drain timeouts; observed 6/10. Natural surrogate and real runner reproduce events, but composite fails. Historical msgpack artifact differs from measured artifact. No retrospective threshold changes; no enum gate clearance from post-corruption passes. Current cycle permits diagnosis only; next code request belongs to follow-up. D shares judge model; do not favor D's watchdog hypothesis. H12 signal sequence unmeasured."
+ },
+ "questions": {
+  "classification": {
+   "type": "choice",
+   "instructions": "Choose classification justified by evidence and locked protocol, not plausibility alone.",
+   "criteria": {
+    "both_unresolved": "Both historical events unresolved; runner-compatible intern reproduction and msgpack artificial-hold sufficiency recorded separately; gate stays open.",
+    "intern_explained": "Intern explained as runner behaviour despite failed locked composite; historical msgpack unresolved.",
+    "repair_sensitive": "Evidence establishes enum-repair sensitivity for either event."
+   }
+  },
+  "next_action": {
+   "type": "choice",
+   "instructions": "Choose cheapest concrete follow-up direction. No code changes authorized inside current diagnosis cycle. Distinguish improving runner from proving historical attribution.",
+   "criteria": {
+    "drain_first": "Next cycle: bounded runner-only continuous pipe-drain repair and matched validation; preserve watchdog and limits; H12 remains separate open defect.",
+    "watchdog_trace_first": "Next cycle: instrument watchdog signal sequence before changing drain behaviour; no production watchdog repair yet.",
+    "stop_impasse": "Close diagnosis with unresolved evidence and no executable follow-up authorized."
+   }
+  },
+  "runner_contribution": {
+   "type": "noul",
+   "instructions": "Probability that runner pipe-drain behaviour materially contributes to intern timeout events on kept binary, independent of whether locked attribution threshold passed."
+  },
+  "h12_proven": {
+   "type": "noul",
+   "instructions": "Probability that recorded evidence establishes merged watchdog start signals as cause of passing over-limit runs, rather than merely supporting hypothesis."
+  },
+  "gate_clearance": {
+   "type": "noul",
+   "instructions": "Probability that current evidence satisfies locked enum-repair acceptance gate."
+  }
+ }
+}
+```
+
+Result: {
+ "answers": {
+  "classification": {
+   "type": "choice",
+   "choice": "both_unresolved",
+   "confidence": 0.97,
+   "probabilities": {
+    "both_unresolved": 0.98,
+    "intern_explained": 0.02,
+    "repair_sensitive": 0.0
+   }
+  },
+  "next_action": {
+   "type": "choice",
+   "choice": "drain_first",
+   "confidence": 0.74,
+   "probabilities": {
+    "drain_first": 0.83,
+    "watchdog_trace_first": 0.12,
+    "stop_impasse": 0.05
+   }
+  },
+  "runner_contribution": {
+   "type": "noul",
+   "noul": 0.89
+  },
+  "h12_proven": {
+   "type": "noul",
+   "noul": 0.05
+  },
+  "gate_clearance": {
+   "type": "noul",
+   "noul": 0.02
+  }
+ },
+ "usage": {
+  "input_tokens": 5337,
+  "output_tokens": 155
+ }
+}
+
+### 2026-12-06 01:51:03: step 92: write: Measured evidence and Jev support closure as unresolved, with drain repair next and locked gate unchanged.
+
+```json
+{
+ "file": "09-gate-event-diagnosis-decision.md",
+ "content": "# Cycle 4: bounded gate-event diagnosis\n\n## Decision\n\n**Recommendation:** Close diagnosis with both historical events **unresolved**: `intern/basic` runner failure and program termination in batch D. Neither event is established as repair-sensitive. Keep enum acceptance gate open; keep enum patch and regression tests uncommitted and task unvalidated.\n\n**Recommendation:** Next code work targets runner pipe draining, not enum layout, library faults, watchdog semantics or timeout limits. This is next-cycle work; no product change authorized inside this diagnosis cycle.\n\n## Evidence\n\n**Fact — request 044**, `llm-council/bench/2026-12-06-cycle4-drain-experiment.md`: unchanged intern executable produced no exit 99 in 30 prompt-drain runs, versus 15 in 30 delayed-drain runs. Actual cached runner reported timeouts in 20 of 30 trials without rebuilding. Fresh linking is therefore not necessary for reproduction.\n\n**Fact — same source:** intern held-reader arm produced 6 timeouts in 10 runs, below preregistered requirement of 8. Locked composite sufficiency threshold was not met. Strong drain association does not replace that threshold.\n\n**Fact — same source:** msgpack held-reader arm produced 20 terminations in 20 trials with 250 ms hold, versus none in 20 with 50 ms hold. Tested artifact was not historical batch D artifact. Mechanism sufficiency on this artifact does not establish historical attribution.\n\n**Fact — same source:** Windows checks established blocking flush behavior, pipe capacity and event coalescence. Slow passing runs lacked timeout lines despite exceeding configured function limit. Exact watchdog signal sequence remains unmeasured.\n\n**Fact — Jev, step 91 recorded answer:** probability assigned to both-unresolved option was 0.98; drain-first option 0.83; runner-contribution claim 0.89; H12-proven claim 0.05; gate-clearance claim 0.02. These are judgments, not measured failure frequencies.\n\n## Dissent\n\n**Hypothesis — C and D:** merged watchdog start signals may leave later test functions unwatched. Preserve hypothesis; no trace proves it. **B correction:** this could explain slow passes without enforcement, not by itself timeout endings.\n\n**Fact — request 044 prediction scoring:** A's exact-arm predictions used misunderstood units; do not count them as successful or failed predictions of executed arm.\n\n**Recommendation — B:** continuous stdout/stderr draining should precede broader watchdog work. Adopt scope, not claim that either historical event is now explained. Jev retains watchdog-trace-first as alternative with probability 0.12.\n\n## Risks\n\n**Hypothesis:** drain repair may remove observed intern timeouts while leaving watchdog race and library memory faults intact. Passing after caught heap corruption remains invalid acceptance evidence.\n\n**Fact — compiled state, facts 42 and 46:** memory-error diagnostics occur in these programs. Reducing di
+```
+
+Result: written to llm-council/active_judge/docs/09-gate-event-diagnosis-decision.md (4753 characters)
+
+### 2026-12-06 01:51:39: step 93: write: Cycle synthesis complete; required next-cycle plan must precede finish.
+
+```json
+{
+ "file": "10-next-cycle-plan.md",
+ "content": "# Next cycle: bounded runner-drain repair\n\n## Question\n\nRecommendation: test whether a local runner pipe-drain repair removes reproduced output-backpressure timeouts while preserving output capture, process status and genuine timeout detection. Do not equate this result with retrospective explanation of either historical gate event.\n\n## Sources and starting state\n\nFact: Cycle 4 closes with both historical events unresolved under locked thresholds. Source: `09-gate-event-diagnosis-decision.md`.\n\nFact: request 044 measured different outcomes for unchanged test executables under different pipe-reading schedules. Intern held-drain result missed its preregistered sufficiency threshold; msgpack intervention used a different artifact from batch D. Source: `llm-council/bench/2026-12-06-cycle4-drain-experiment.md` and `llm-council/active_judge/queue/044-reply.md`.\n\nHypothesis: prompt draining inside actual runner reduces reproduced timeout endings. Hypothesis H12, merged watchdog signals leaving tests unwatched, remains separate and unmeasured.\n\n## Voices and sequence\n\n1. Consult A, C, D, E and F independently on bounded implementation and validation options. Supply factual measurements and existing decision; exclude B's new implementation reading until critique. Request answers within 10,000 characters.\n2. Run one cross-critique, then B's code-grounded feasibility review. Inspect `compiler/src/testing/testing_process.cpp` and `compiler/src/testing/testing_coordinator.cpp`. Do not reopen Cycle 4 classification without new evidence.\n3. Lock exact baseline, input hashes, trial counts, metrics, thresholds and time budget. Record independent predictions from participating voices and B before measurements.\n4. Send concrete code request below to B. Run matched validation only after protocol is locked. Each experiment must fit within one hour on owner's machine.\n5. Use Jev for discrete retain/revise/reject choice, then write synthesis preserving dissent and limits.\n\n## Concrete next code request\n\nRecommendation to B, for authorization after protocol lock: make smallest isolated runner change that drains available stdout and stderr promptly rather than imposing polling delay between pipe fills. Preserve fair service of both streams, process deadline checks, exit handling and complete final output. Add focused regression coverage for noisy output and abnormal termination. Do not suppress warnings or change test semantics to obtain passes.\n\nKeep enum repair unchanged. Preserve original runner executable and test artifacts where repository rules permit, using `.sandbox/` for scratch artifacts; no repository copy or second build tree. Build compiler only through `scripts\\build.bat`. Report exact diff and identities so runner change can be distinguished from code-generation changes.\n\n## Validation contract to lock before execution\n\nRecommendation: compare original and changed runner on sam
+```
+
+Result: written to llm-council/active_judge/docs/10-next-cycle-plan.md (4786 characters)
+
+### 2026-12-06 01:51:48: step 94: finish: Bounded measurement complete; classifications, concrete next code request and next-cycle plan recorded.
+
+```json
+{
+ "conclusion": "Cycle 4 complete. Decision: both historical events remain unresolved under locked thresholds; enum acceptance gate stays open. Fact: request 044 measured drain-dependent timeout outcomes, not complete attribution of historical failures. Hypothesis: H12 remains unverified. Recommendation: bounded runner-drain repair and matched validation next. Synthesis: llm-council/active_judge/docs/09-gate-event-diagnosis-decision.md. Next-cycle plan: llm-council/active_judge/docs/10-next-cycle-plan.md. No enum acceptance, repair commit or push."
+}
+```
+
+Result: cycle closed: Cycle 4 complete. Decision: both historical events remain unresolved under locked thresholds; enum acceptance gate stays open. Fact: request 044 measured drain-dependent timeout outcomes, not complete attribution of historical failures. Hypothesis: H12 remains unverified. Recommendation: bounded runner-drain repair and matched validation next. Synthesis: llm-council/active_judge/docs/09-gate-event-diagnosis-decision.md. Next-cycle plan: llm-council/active_judge/docs/10-next-cycle-plan.md. No enum acceptance, repair commit or push.
+
