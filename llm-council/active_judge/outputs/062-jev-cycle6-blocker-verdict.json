@@ -1,0 +1,69 @@
+{
+ "request": {
+  "label": "cycle6-blocker-verdict",
+  "state": {
+   "results": {
+    "file": "llm-council/bench/2026-12-06-cycle6-b1-results.md"
+   },
+   "contract": {
+    "file": "llm-council/active_judge/docs/12-next-cycle-plan.md"
+   },
+   "prior_decision": {
+    "file": "llm-council/active_judge/docs/11-runner-drain-decision.md"
+   },
+   "positions": "FACT: proposals, sole cross-critique, B feasibility review and independent predictions completed before B1. A, C and F recommended B1 then separately bounded B2 preparation/smoke; D explicitly allowed separate B2 after shared blocker for producer evidence. B now recommends no B2/C/D under current authorization. B2 qualifies warning-free TML producer only; cannot fix false-pass classification or establish coordinator capture/concurrency. D shares judge's model family; assign no special weight. No voice's B2 prediction scored because B2 not run.",
+   "boundary": "RECOMMENDATION: preserve locked acceptance contract. Shared baseline defects do not establish W0 regression. No classification repair, enum/library change, warning suppression, timeout/watchdog/handle repair, commit or push authorized here. Closure can record exact missing decision: separately authorize and validate classification repair before resuming W0 production acceptance. Such bounded reversible repair need not be reserved for owner, but requires its own scope decision."
+  },
+  "questions": {
+   "next_action": {
+    "type": "choice",
+    "instructions": "Choose next action on measured evidence and locked contract. Compare value of producer-only data against closing cycle at demonstrated acceptance blocker. Neither option accepts W0 or weakens gates.",
+    "criteria": {
+     "close_incomplete": "Close Cycle 6 as incomplete validation; retain W0 candidate uncommitted; record shared classification blockers and remaining capture/concurrency/cleanup gaps; plan separate bounded classification-repair decision next.",
+     "continue_b2_only": "Prepare and run separately bounded B2 warning-free producer smoke under preregistered gates, solely as retention evidence; keep acceptance blocked and authorize no C/D or classification repair."
+    }
+   },
+   "acceptance_blocked": {
+    "type": "noul",
+    "instructions": "Evidence establishes production acceptance blocked under locked contract by measured false passes shared across reference and candidate."
+   },
+   "w0_regression_demonstrated": {
+    "type": "noul",
+    "instructions": "B1 establishes outcome-classification regression caused by W0 rather than defect shared with baseline."
+   },
+   "retention_supported": {
+    "type": "noul",
+    "instructions": "Prior measured pacing benefits plus B1 absence of candidate-only mismatch support retaining W0 as unvalidated candidate, not production-ready patch."
+   }
+  }
+ },
+ "answer": {
+  "answers": {
+   "next_action": {
+    "type": "choice",
+    "choice": "close_incomplete",
+    "confidence": 0.64,
+    "probabilities": {
+     "close_incomplete": 0.82,
+     "continue_b2_only": 0.18
+    }
+   },
+   "acceptance_blocked": {
+    "type": "noul",
+    "noul": 0.97
+   },
+   "w0_regression_demonstrated": {
+    "type": "noul",
+    "noul": 0.02
+   },
+   "retention_supported": {
+    "type": "noul",
+    "noul": 0.91
+   }
+  },
+  "usage": {
+   "input_tokens": 6522,
+   "output_tokens": 106
+  }
+ }
+}

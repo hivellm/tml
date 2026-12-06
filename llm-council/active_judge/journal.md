@@ -3092,3 +3092,407 @@ Result: written to llm-council/active_judge/docs/12-next-cycle-plan.md (4226 cha
 
 Result: cycle closed: Decision recorded in llm-council/active_judge/docs/11-runner-drain-decision.md: retain W0 provisionally for bounded follow-up, not production acceptance; W2 requires revision under locked polling gate. Fact from request 054: reproduced interning limit endings absent in measured W0 runs. Unsound burst regression and unmeasured concurrency prevent broader clearance. Historical events and enum gate stay open. Next work follows llm-council/active_judge/docs/12-next-cycle-plan.md. No commit or push.
 
+## 2026-12-06 05:08:10: new cycle opened (brake and compilation counters reset)
+
+## 2026-12-06 05:08:10: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 05:08:20: step 114: read: Exact cycle plan and factual dossier needed before independent proposals.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/docs/12-next-cycle-plan.md",
+  "llm-council/active_judge/docs/11-runner-drain-decision.md",
+  "docs/analysis/general-review-2026-12/23-what-a-test-can-write-and-how-programs-run-together-2026-12-06.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/docs/12-next-cycle-plan.md
+
+# Next cycle: bounded W0 production validation
+
+## Question
+
+Recommendation: determine whether retained W0 runner candidate can become an isolated production patch with sound regression coverage, exact output capture and correct process outcomes when multiple programs run concurrently.
+
+## Starting evidence
+
+Fact: Cycle 5 matched results support W0 on measured single-program workloads; W2 fails locked silent-polling gate. Sources: `llm-council/bench/2026-12-06-cycle5-production-results.md` and `-2.md`; decision `11-runner-drain-decision.md`.
+
+Fact: output-burst regression emits INVALID FREE warnings. Actual coordinator concurrency and exact runner-captured content remain unvalidated. Source: same result records.
+
+Hypothesis: W0 preserves capture and process status under concurrent output without starving quiet programs. Not established by single-program measurements.
+
+## Voices and sequence
+
+1. Consult A, C, D, E and F independently on smallest validation and cleanup scope. Supply factual results and owner constraints, not B's new implementation proposal.
+2. Hold one cross-critique, then obtain B's feasibility review against current code.
+3. Lock experiment protocol and independent predictions before requesting execution. Use Jev for discrete choices, including choices depending on D's proposals.
+4. Request bounded code work and matched measurements from B. Prioritize clean regression and actual coordinator concurrency o
+
+### 2026-12-06 05:08:42: step 115: consult: Factual dossier read; independent proposals must precede cross-critique and B's implementation review.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle6-w0-validation-proposals",
+ "instruction": "Independent proposal, at most 10000 characters. Question: can retained W0 become isolated production patch with sound warning-free regression, exact output capture and correct outcomes under concurrent coordinator execution? Use attached factual dossier, not assumptions about external tooling. Known choices: validate pacing-only W0 then clean experimental machinery if gates pass; revise bounded scope if evidence requires it; retain candidate without production acceptance if adjacent defects block contract. Recommend smallest separating experiment and code scope. Specify same-machine old-rule baseline, identical fixture binaries/inputs, independent byte and outcome oracle, proof of overlapping child lifetimes, noisy/quiet mix, trailing bytes, nonzero exit both before and after complete result events, and genuine limit detection. Address G-217 explicitly: unchanged baseline defect must not silently count as correct outcome or justify unrelated repair. Propose warning-free fixture without disabling tracker or suppressing warnings; distinguish permanent regression from synthetic coordinator fixture. Specify metrics, proposed repetitions and thresholds as recommendations, not measured facts; preserve existing locked gates. Explain cleanup verification without leaving production arm switch or trace. Give strongest risk, facts with sources, evidence changing your position, and testable hypotheses for later forecast lock. No execution yet. Constraints: each experiment within one hour; no enum or library repairs, warning suppression, limit changes, watchdog redesign, handle repair, commits or pushes. Scratch only .sandbox/; build only scripts\\build.bat; compiler-tml/ frozen. Historical gate events and enum acceptance remain open. Current cycle follows plan 12: proposal, sole cross-critique, B feasibility, locked predictions, bounded execution, Jev and synthesis.",
+ "attachments": [
+  "docs/analysis/general-review-2026-12/23-what-a-test-can-write-and-how-programs-run-together-2026-12-06.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/056-cycle6-w0-validation-proposals-A.md
+
+Position: retained W0 should not be accepted as production patch yet. It can be validated as pacing-only change against same-machine old-rule baseline, then cleaned into isolated patch only if locked gates stay unchanged and concurrency, byte capture, outcome, and limit gates pass. G-217 remains open baseline defect and must be recorded as defect, never as correct W0 outcome.
+
+## Reading chosen
+
+“Retained W0” means progress-aware pacing with quiet window 0 in `testing_poll_pacer.hpp`, selected today only by `TML_EXPERIMENT_POLL_ARM`; production default remains old rule. FACT: file 23, §6 says no build exists whose default is W0 and no build exists without switch and trace. “Concurrent coordinator execution” means real runner loop in `testing_coordinator.cpp`, not only C++ `Process` fixture. FACT: file 23, §3 says C++ fixtures run eight children but do not go through runner loop.
+
+## Smallest separating experiment
+
+Run one same-machine A/B protocol, no execution yet.
+
+Arm OLD: binaries of record, v0.3.96 without runner change. FACT: file 23, §6.  
+Arm W0: experimental build with `TML_EXPERIMENT_POLL_ARM=W0`.  
+Keep `tests.json` set aside during fixture runs and restore after. FACT: file 23, §7 says runner starts program found on disk without building when no result file is present; file 23, §7 also says mismatched result file makes runner delete listed programs.
+
+Ident
+
+### 2026-12-06 05:11:16: step 116: consult: Proposals expose contract and timeout errors; sole cross-critique must resolve them before B checks feasibility.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle6-w0-validation-cross-critique",
+ "instruction": "Sole cross-critique. Read all attached proposals. Reply <=10000 characters; label facts with sources, hypotheses, recommendations. Give strongest objection to each proposed route, correct factual errors, preserve dissent, and recommend cheapest executable validation sequence. No runs yet. Resolve: (1) exact raw-stream oracle versus normalized logging or deterministic payload-only checks; distinguish synthetic coordinator fixtures from permanent normal TML regression; (2) genuine overlap proof: exit-detection time is not actual exit time, so assess confirmed-live observations; (3) G-217: unchanged baseline defect cannot count as correct outcome; decide whether current completion contract permits pacing-only production acceptance or requires retained candidate and explicit missing decision, without silently weakening gates; (4) same experimental binary OLD/W0 versus original baseline binary, instrumentation parity and cleanup comparison; (5) cheapest blocker probe versus full concurrent matrix first. IMPORTANT FACT from compiled state, fact 47/G-200: coordinator applies no deadline, opts.timeout unused; only limit inside test program terminates test. Several proposals request nonexistent coordinator limit action or child with no self-timeout path. Correct this explicitly. Existing generated watchdog may provide genuine timeout evidence; arbitrary exit 99 alone cannot. No watchdog redesign or limit change. Warning-free means no warnings with tracker enabled; log::warn plus normalized warnings cannot satisfy it. Do not infer literal output allocation behavior. Recommend bounded code scope and measurements B must verify, plus concrete stop conditions. Existing locked gates remain unchanged; new thresholds are recommendations pending feasibility and forecast lock. No enum/library/runtime repair, handle repair, commit, push, or compiler-tml work. All scratch in .sandbox/; compiler builds only scripts\\build.bat. Avoid broad suite work unless bounded cost established.",
+ "attachments": [
+  "llm-council/active_judge/docs/12-next-cycle-plan.md",
+  "llm-council/active_judge/outputs/056-cycle6-w0-validation-proposals-A.md",
+  "llm-council/active_judge/outputs/056-cycle6-w0-validation-proposals-C.md",
+  "llm-council/active_judge/outputs/056-cycle6-w0-validation-proposals-D.md",
+  "llm-council/active_judge/outputs/056-cycle6-w0-validation-proposals-E.md",
+  "llm-council/active_judge/outputs/056-cycle6-w0-validation-proposals-F.md",
+  "docs/analysis/general-review-2026-12/23-what-a-test-can-write-and-how-programs-run-together-2026-12-06.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/057-cycle6-w0-validation-cross-critique-A.md
+
+**Position.** The proposals converge on a sound core — paired same-machine OLD/W0, independent byte and outcome oracles, real-runner concurrency, G-217 as open defect — but five corrections are needed before lock: the coordinator applies no deadline (judge fact 47/G-200), so every "coordinator limit" fixture is mis-specified; end-detection timestamps cannot prove overlap; `log::warn`-based noise cannot satisfy warning-free; the baseline question has a cheap resolution none of the voices fully state; and blocker probes must precede any matrix.
+
+## (1) Oracle: raw stream versus normalized, synthetic versus permanent
+
+**RECOMMENDATION —** Adopt the split that A, C, D and F converge on and E blurs. Full raw-stream byte equality is achievable only where the stream is fully deterministic: synthetic fixtures with fixed literal payloads and fixed parser-valid event fields. The permanent TML regression can never claim whole-stdout equality, because result events carry durations (FACT: file 23, §2, measured hash variation with duration inferred as one cause). It must be payload-only: exact equality of known non-event bytes, parsed events compared with durations masked. Whole-stream byte-equality claims for the permanent path would be false by existing measurement.
+
+**Correction to E.** E's fixture (a) uses `log::warn("fixed literal")` as the noise source and normalizes tim
+
+### 2026-12-06 05:14:22: step 117: ask_claude: Sole critique complete; B must verify cheapest blocker probes against actual code before predictions and execution.
+
+```json
+{
+ "type": "voice_b",
+ "request": "Cycle 6 adversarial feasibility review only. No edits, builds, or test runs authorized. Read plan llm-council/active_judge/docs/12-next-cycle-plan.md, decision 11-runner-drain-decision.md, factual dossier docs/analysis/general-review-2026-12/23-what-a-test-can-write-and-how-programs-run-together-2026-12-06.md, and proposals 056 plus cross-critiques 057 for A,C,D,E,F in llm-council/active_judge/outputs/. Return concise source-backed review, distinguishing fact, hypothesis, recommendation.\n\nCouncil convergence: retain W0 candidate; unchanged incorrect exit outcomes cannot satisfy current contract. Primary causal comparison uses same experimental binary OLD/W0, identical instrumentation and fixture binaries. Original binary is optional compatibility reference, not matched instrumented baseline. Synthetic fixed-event children need independent full raw stdout/stderr oracle through real coordinator. Permanent ordinary TML regression separately needs deterministic literal payload and zero warnings with tracker enabled. No normalization substitutes for either property.\n\nVerify cheapest executable path first: parser-valid successful control versus otherwise identical complete-pass-events/nonzero-exit child, through both classification paths where feasible. Explain how selected fixture executables reach actual coordinator without runtime/library edits or unsafe cache replacement. Existing C++ fixture executable may be extended as child producer only if real coordinator launches it; direct Process tests alone do not count. Give exact event grammar, expected correct outcome, current code-predicted outcome, retry behavior, capture route, commands, fixture selection, identities, and restoration procedure. Verify OLD arm semantics against original pacing logic. Propose smallest bounded repetition count and stop rules; do not run yet.\n\nAlso inspect literal println path without assuming allocation freedom; propose tracker-enabled warning-free smoke and independent payload oracle. Verify generated watchdog route unchanged: coordinator has no deadline (G-200); arbitrary exit 99 is classification-only evidence. Identify existing observable evidence that can establish genuine watchdog termination without limit/watchdog edits.\n\nFor later concurrency, identify arm-independent raw-buffer export and conservative confirmed-live query semantics, including timestamp boundaries. Exit-detection time is not actual exit; old startup timings plus assumed fixture duration do not prove overlap. Explain whether noisy/quiet overlap plus observed draining can be proved within current scope. Explain cleaned-build observation route after all experimental switch/trace hooks are removed; explicitly flag any raw-capture coverage gap.\n\nRetrieve exact still-locked gates from prior protocols, with sources; propose no relaxed replacements. Estimate preparation/build and execution cost separately, each future experiment bounded by one hour. Recommen
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/058-reply.md
+
+### 2026-12-06 05:51:39: reply received for request 058
+
+## 2026-12-06 05:51:39: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 05:51:56: step 118: read: Exact blocker protocol needed before independent predictions and bounded execution request.
+
+```json
+{
+ "files": [
+  "llm-council/bench/2026-12-06-cycle6-protocol-proposal.md",
+  "llm-council/bench/2026-12-06-cycle6-feasibility.md",
+  "llm-council/active_judge/docs/12-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## llm-council/bench/2026-12-06-cycle6-protocol-proposal.md
+
+# Cycle 6: proposed runnable protocol for the validation of W0 (voice B, reply 058)
+
+Recorded 2026-12-06. A proposal only: nothing here has been written, built or run. The
+source for every statement about the code is `2026-12-06-cycle6-feasibility.md` (cited as
+"feasibility §N"). Voice B's predictions for this protocol are part 22 of
+`2026-12-05-voice-b-predictions.md`, recorded before any of it runs. Code work goes to
+agents; builds only through `scripts\build.bat`; scratch only as single files in the
+existing `.sandbox/` folder; no new folder anywhere, no repository copy, no commit, no push.
+
+## 0. Arms, binaries and what stays fixed
+
+- O: the binaries of record (v0.3.96): `tml.exe` `59f396b9…`, `plugins/tml_compiler.dll`
+  `fa0fc7b3…`, `tml_test.dll` `6ff6cf1b…` (all under `build/debug/bin/`). Compatibility
+  reference only: no trace, classification only.
+- old and W0: one experimental build, the same files for both; `TML_EXPERIMENT_POLL_ARM=old`
+  or `w0`, `TML_EXPERIMENT_POLL_TRACE=.sandbox/c6_<stage>_trace_<arm>_<n>.txt` in both.
+  Stage B1 uses `x1` (kept as `.sandbox/c5_bin_x1__plugins__tml_compiler.dll` `d1f3d0d2…` and
+  `.sandbox/c5_bin_x1__tml_test.dll` `a103c478…`). Stage C uses `x2` (section 3).
+- The old arm makes the committed decision (feasibility §5); it differs from HEAD by one
+  `pending_output_bytes()` call per running program per pass, by counters, and by the trace,
+  which both arms carry.
+- `b
+
+### 2026-12-06 05:52:21: step 119: consult: Blocker protocol now exact; independent predictions needed before preparation and runs.
+
+```json
+{
+ "voices": [
+  "A",
+  "C",
+  "D",
+  "E",
+  "F"
+ ],
+ "label": "cycle6-blocker-predictions",
+ "instruction": "Record independent predictions before execution. Reply <=10000 characters. Proposal and sole cross-critique already complete; do not reopen them. Attached B feasibility and protocol supply sources. Focus B1 and B2 only; C/D not authorized. Recommend blocker-first preparation separately from execution to keep each request within one hour. B1 baseline: original O three runs; matched x1 old/W0 three each, same machine, six identical child binaries and inputs, order and identities per protocol. Metrics: per-role reported outcome, event duration, retry count, raw status where traced, byte counts/FNV as diagnostics only. Locked reading: any false pass or missing outcome blocks production acceptance; same defect in O/old/W0 is not evidence W0 caused regression. Parsed-success control must report duration 1000; invalid identities, unexpected compilation, or failed parser control make affected comparison inconclusive. No exact-byte or confirmed-live concurrency claim from B1. B2 baseline is source/dispatcher-derived byte oracle on same machine with tracker enabled; three direct runs require exit0, zero stderr, exact stdout sequence except specified duration fields. Any stderr stops design without suppression or repair. Predict probabilities separately for: B1 valid route/parser controls; g217_exit3 falsely passing in all arms; retry_exit3 falsely passing in all arms; silent_exit0 falsely passing in all arms; unresolved_exit3 correctly classified with exact error; any W0-only outcome mismatch; B2 all smoke gates passing. State expected per-role outcomes and evidence that would falsify predictions. Distinguish facts with sources, hypotheses, recommendations. Flag only fatal protocol defects; no new critique round. Give position on proceeding with this bounded blocker-first experiment versus stopping on code evidence alone, preserving acceptance contract and current repair scope.",
+ "attachments": [
+  "llm-council/bench/2026-12-06-cycle6-feasibility.md",
+  "llm-council/bench/2026-12-06-cycle6-protocol-proposal.md",
+  "llm-council/active_judge/docs/12-next-cycle-plan.md"
+ ]
+}
+```
+
+Result: ## Voice A (kimi/kimi-k3), saved in llm-council/active_judge/outputs/059-cycle6-blocker-predictions-A.md
+
+## Position
+
+Proceed with the blocker-first B1+B2 experiment; do not stop on code evidence alone. The static reading of G-217 and G-220 in the feasibility document is strong, but the locked acceptance contract (file `11-runner-drain-decision.md`, line 49; plan 12, lines 31-33) gates on measured behavior through the real coordinator, and only an executed O arm converts a code reading into a production-blocking measurement. I also endorse the judge's split of preparation and execution into separate one-hour requests; the prep (fixture edit, placeholders, copies, oracle, driver) is the riskiest part for silent protocol damage and deserves its own inspection window before any run counts.
+
+## Expected per-role outcomes and probabilities
+
+Reading I chose: "falsely passing in all arms" means O, old, and W0 all report the role as passed.
+
+**B1 route/parser controls valid — probability 0.80.** FACT (feasibility §1, lines 566-575, 676-681; §2, lines 1363-1372): a pass with event duration 1000 proves event parsing, and a cached exe with `tests.json` parked is started unbuilt. Expected: `g217_ok` passes with duration 1000 in every arm; six `skip recompile` log lines per run; no build line. HYPOTHESIS: the residual 0.20 is route mechanics, not classification — suite-name-to-cache-key derivation for the new `runner_output_burst/c6_` names, the `_c6_` role dispatch in `main` before `Ini
+
+### 2026-12-06 05:54:21: step 120: ask_claude: Independent predictions recorded; bounded B1 fixture preparation supplies executable evidence path without widening repair scope.
+
+```json
+{
+ "type": "code",
+ "request": "Prepare B1 only under llm-council/bench/2026-12-06-cycle6-protocol-proposal.md §§0–1 and cycle6-feasibility.md. Hard cap: one hour including restoration. Do not run B1 measurement matrix, B2 smoke, C or D. No production coordinator, classification, pacing or trace changes.\n\nPrepare six prescribed synthetic fixture roles: g217_ok, g217_exit3, retry_ok, retry_exit3, silent_exit0, unresolved_exit3. Preserve exact protocol bytes, event grammar, exit statuses and indexed-retry behavior. Prepare placeholders, cache-route setup, independent oracle, driver, binary identity manifest and restoration procedure. Scratch artifacts only in .sandbox/; no repository copies. Build fixture target only through scripts\\build.bat. Ordinary fixture target tests allowed; record commands and results separately from B1 measurements. Preserve original O and x1 binaries and existing tests.json/cache artifacts; do not leave synthetic cached executables installed after preparation.\n\nLocked later experiment: same machine, same six child binaries and inputs; original O three runs, then prescribed interleaving of x1 old/W0 three runs each. Metrics: per-role reported outcome, parsed duration, retries, exact decoded unresolved-crash error, raw statuses where trace exists; byte counts/FNV diagnostic only. Validity requires identities, expected cache-route evidence, no unexpected compilation, g217_ok pass with duration 1000. Invalid control makes affected comparison inconclusive. Any false pass or missing outcome blocks production acceptance; shared defect in O/old/W0 does not establish W0 regression. Any W0-only mismatch is adverse evidence under locked contract. B1 proves neither exact general capture nor live concurrency.\n\nPredictions preregistered in outputs/059-cycle6-blocker-predictions-{A,C,D,E,F}.md; B predictions in bench/2026-12-05-voice-b-predictions.md part 22. Preserve original definitions for later scoring. No outcome-based oracle adjustment. Report exact diff, build/test logs, identities before/after, prepared commands, oracle derivation, restoration checks, elapsed time, deviations and remaining preparation. Stop at cap with artifacts rather than extending request.\n\nConstraints unchanged: no enum or library repair, warning suppression, timeout/watchdog or handle repair, commit or push; no destructive git operations, worktrees or branch switching; compiler-tml/ frozen; never read .env. Keep unrelated changes intact. B2 preparation and all measurement runs require later authorization."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/060-reply.md
+
+### 2026-12-06 06:11:12: reply received for request 060
+
+## 2026-12-06 06:11:12: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 06:11:39: step 121: ask_claude: Prepared B1 and recorded predictions permit bounded blocker measurement now.
+
+```json
+{
+ "type": "experiment",
+ "request": "Execute B1 only, using locked protocol in llm-council/bench/2026-12-06-cycle6-protocol-proposal.md and prepared driver/oracle in llm-council/bench/2026-12-06-cycle6-b1-preparation.md (reply 060). Authorization token: auth=061. Cap: one hour wall-clock, including restoration. No new build or source change required.\n\nBaseline and order: same Windows machine, same six fixture roles and oracle, recorded b0 libraries for O three runs; then recorded x1 libraries, old 1, w0 1, old 2, w0 2, old 3, w0 3. Use prepared commands and identity guards. Corrected library paths documented in 060 apply; do not silently change any other protocol detail.\n\nMeasure each role's reported outcome, duration, retry count, crash text and available trace stream lengths/hashes against frozen oracle. Preserve raw reports, traces, commands, exit statuses and identities. Distinguish correct semantic outcomes from code-predicted outcomes. Valid route requires g217_ok passed with duration 1000 and all prepared route guards satisfied. Stop on S1 or other locked safety/validity stop; report incomplete evidence, not pass.\n\nLocked interpretation: any false pass blocks production acceptance. False passes shared by O, old and W0 establish baseline classification defect, not W0 regression. Any W0-only mismatch fails equivalence and requires explanation before further work. Missing result never passes. Trace lengths/hashes alone cannot prove exact captured bytes; B1 cannot establish programs alive concurrently. Do not extend conclusions beyond measured predicates.\n\nPredictions already frozen in outputs/059-cycle6-blocker-predictions-{A,C,D,E,F}.md and part 22 of llm-council/bench/2026-12-05-voice-b-predictions.md. Score B1 statements as originally written; leave B2 and later predictions unscored. Separate preparation checks of reply 060 from B1 measurements.\n\nRestore b0 libraries, tests.json and cache state through prepared guarded restore, even on stop. Record before/after manifests and all deviations. No B2, C, D, cleanup of experimental production code, classification repair, enum/library edits, warning suppression, timeout/watchdog or handle repair. No commit or push; no destructive git operations, repository copies, worktrees or temporary directories. Scratch only .sandbox/; compiler-tml/ frozen; never read .env. Return results with fact/hypothesis/recommendation labels and exact remaining blocker."
+}
+```
+
+Result: paused: waiting for llm-council/active_judge/queue/061-reply.md
+
+### 2026-12-06 06:19:04: reply received for request 061
+
+## 2026-12-06 06:19:04: run started (model cx/gpt-6-astra)
+
+### 2026-12-06 06:19:16: step 122: read: Measured blocker needs locked contract and recorded positions before final classification.
+
+```json
+{
+ "files": [
+  "llm-council/active_judge/docs/12-next-cycle-plan.md",
+  "llm-council/bench/2026-12-06-cycle6-protocol-proposal.md",
+  "llm-council/active_judge/outputs/059-cycle6-blocker-predictions-D.md",
+  "llm-council/active_judge/outputs/059-cycle6-blocker-predictions-E.md"
+ ]
+}
+```
+
+Result: ## llm-council/active_judge/docs/12-next-cycle-plan.md
+
+# Next cycle: bounded W0 production validation
+
+## Question
+
+Recommendation: determine whether retained W0 runner candidate can become an isolated production patch with sound regression coverage, exact output capture and correct process outcomes when multiple programs run concurrently.
+
+## Starting evidence
+
+Fact: Cycle 5 matched results support W0 on measured single-program workloads; W2 fails locked silent-polling gate. Sources: `llm-council/bench/2026-12-06-cycle5-production-results.md` and `-2.md`; decision `11-runner-drain-decision.md`.
+
+Fact: output-burst regression emits INVALID FREE warnings. Actual coordinator concurrency and exact runner-captured content remain unvalidated. Source: same result records.
+
+Hypothesis: W0 preserves capture and process status under concurrent output without starving quiet programs. Not established by single-program measurements.
+
+## Voices and sequence
+
+1. Consult A, C, D, E and F independently on smallest validation and cleanup scope. Supply factual results and owner constraints, not B's new implementation proposal.
+2. Hold one cross-critique, then obtain B's feasibility review against current code.
+3. Lock experiment protocol and independent predictions before requesting execution. Use Jev for discrete choices, including choices depending on D's proposals.
+4. Request bounded code work and matched measurements from B. Prioritize clean regression and actual coordinator concurrency o
+
+### 2026-12-06 06:19:27: step 123: read: Exact result scores and remaining dissent needed before calibrated closure choice.
+
+```json
+{
+ "files": [
+  "llm-council/bench/2026-12-06-cycle6-b1-results.md",
+  "llm-council/active_judge/outputs/059-cycle6-blocker-predictions-A.md",
+  "llm-council/active_judge/outputs/059-cycle6-blocker-predictions-C.md",
+  "llm-council/active_judge/outputs/059-cycle6-blocker-predictions-F.md"
+ ]
+}
+```
+
+Result: ## llm-council/bench/2026-12-06-cycle6-b1-results.md
+
+# Cycle 6, stage B1: results (request 061)
+
+Recorded 2026-12-06 at 06:19, by voice B. Stage B1 only, with the preparation of request 060
+(`2026-12-06-cycle6-b1-preparation.md`), under `auth=061`. Labels: FACT (measured or read),
+HYPOTHESIS, RECOMMENDATION. No B2, C or D; no build; no source change; nothing committed or
+pushed. The preparation checks of reply 060 are not part of these measurements.
+
+## 1. What ran
+
+- 06:11:39 request. 06:12:18 manifest `before_b1`. Running before and after: `tml_daemon.exe`
+  and `tml_mcp.exe`; neither had `tml_compiler.dll`, `tml_test.dll` or `tml_mcp.dll` loaded
+  (Windows module list, checked before any library was replaced).
+- 06:12:57 `install` (parked `tests.json`, six placeholders, six copies of the fixture
+  `e248d91e...`). 06:12:58 first attempt of `run O 1`: refused by Windows before anything
+  started (deviation 2).
+- 06:13:16 to 06:13:24: O 1, O 2, O 3 (libraries of record, b0).
+- 06:13:38 `swap x1`; 06:13:38 to 06:13:54: old 1, W0 1, old 2, W0 2, old 3, W0 3;
+  06:13:54 `swap b0`.
+- 06:14:03 `restore`: restored. 06:14:06 manifest `after_b1`.
+- Each run, from the project folder: `<project>/build/debug/bin/tml.exe test
+  --filter=runner_output_burst/c6_ --no-suite --no-fail-fast --no-color
+  --output=json:.sandbox/c6_b1_<arm>_<n>.json`, console to `.sandbox/c6_b1_<arm>_<n>.log`;
+  old and W0 with `TML_EXPERIMENT_POLL_ARM=<arm>` and
+  `TML_EXPERIMENT_POLL_TRACE=.sandbox/c6_b1_trac
+
+### 2026-12-06 06:19:52: step 124: jev: Measured shared false passes block acceptance; Jev must choose blocked closure versus bounded producer-only continuation.
+
+```json
+{
+ "label": "cycle6-blocker-verdict",
+ "state": {
+  "results": {
+   "file": "llm-council/bench/2026-12-06-cycle6-b1-results.md"
+  },
+  "contract": {
+   "file": "llm-council/active_judge/docs/12-next-cycle-plan.md"
+  },
+  "prior_decision": {
+   "file": "llm-council/active_judge/docs/11-runner-drain-decision.md"
+  },
+  "positions": "FACT: proposals, sole cross-critique, B feasibility review and independent predictions completed before B1. A, C and F recommended B1 then separately bounded B2 preparation/smoke; D explicitly allowed separate B2 after shared blocker for producer evidence. B now recommends no B2/C/D under current authorization. B2 qualifies warning-free TML producer only; cannot fix false-pass classification or establish coordinator capture/concurrency. D shares judge's model family; assign no special weight. No voice's B2 prediction scored because B2 not run.",
+  "boundary": "RECOMMENDATION: preserve locked acceptance contract. Shared baseline defects do not establish W0 regression. No classification repair, enum/library change, warning suppression, timeout/watchdog/handle repair, commit or push authorized here. Closure can record exact missing decision: separately authorize and validate classification repair before resuming W0 production acceptance. Such bounded reversible repair need not be reserved for owner, but requires its own scope decision."
+ },
+ "questions": {
+  "next_action": {
+   "type": "choice",
+   "instructions": "Choose next action on measured evidence and locked contract. Compare value of producer-only data against closing cycle at demonstrated acceptance blocker. Neither option accepts W0 or weakens gates.",
+   "criteria": {
+    "close_incomplete": "Close Cycle 6 as incomplete validation; retain W0 candidate uncommitted; record shared classification blockers and remaining capture/concurrency/cleanup gaps; plan separate bounded classification-repair decision next.",
+    "continue_b2_only": "Prepare and run separately bounded B2 warning-free producer smoke under preregistered gates, solely as retention evidence; keep acceptance blocked and authorize no C/D or classification repair."
+   }
+  },
+  "acceptance_blocked": {
+   "type": "noul",
+   "instructions": "Evidence establishes production acceptance blocked under locked contract by measured false passes shared across reference and candidate."
+  },
+  "w0_regression_demonstrated": {
+   "type": "noul",
+   "instructions": "B1 establishes outcome-classification regression caused by W0 rather than defect shared with baseline."
+  },
+  "retention_supported": {
+   "type": "noul",
+   "instructions": "Prior measured pacing benefits plus B1 absence of candidate-only mismatch support retaining W0 as unvalidated candidate, not production-ready patch."
+  }
+ }
+}
+```
+
+Result: {
+ "answers": {
+  "next_action": {
+   "type": "choice",
+   "choice": "close_incomplete",
+   "confidence": 0.64,
+   "probabilities": {
+    "close_incomplete": 0.82,
+    "continue_b2_only": 0.18
+   }
+  },
+  "acceptance_blocked": {
+   "type": "noul",
+   "noul": 0.97
+  },
+  "w0_regression_demonstrated": {
+   "type": "noul",
+   "noul": 0.02
+  },
+  "retention_supported": {
+   "type": "noul",
+   "noul": 0.91
+  }
+ },
+ "usage": {
+  "input_tokens": 6522,
+  "output_tokens": 106
+ }
+}
+
+### 2026-12-06 06:20:26: step 125: write: Measured false passes and Jev support blocked closure, not further production validation under current scope.
+
+```json
+{
+ "file": "13-w0-validation-blocked-decision.md",
+ "content": "# Cycle 6: W0 validation blocked\n\n## Decision\n\n**Recommendation adopted:** Close Cycle 6 as incomplete validation. Retain W0 as measured drain-repair candidate, uncommitted and not production-approved. Do not mark runner task validated. Stop stages B2, C and D under current authorization; do not remove experimental switches or trace as if acceptance had passed.\n\n**Fact:** Shared outcome-accounting defects violate locked false-pass gate. They do not establish a regression caused by W0. No acceptance threshold changes; no classification repair authorized by this cycle.\n\n## Evidence\n\n**Fact — measurement:** `llm-council/bench/2026-12-06-cycle6-b1-results.md`, request 061, records nine valid runs across O, old and W0. Every arm falsely passes `g217_exit3`, `retry_exit3` and `silent_exit0`. Every arm classes `unresolved_exit3` as the expected crash. No W0-only mismatch appears.\n\n**Fact — measurement:** Same source and `docs/analysis/general-review-2026-12/25-found-in-the-blocker-measurement-2026-12-06.md` record G-221: report `exit_code` remains 0 even for crash. G-217 and G-220 are reproduced through real runner, not merely inferred from source.\n\n**Fact — limits:** Byte counts and FNV diagnostics do not establish exact full capture. Concurrent live-program validation, warning-free burst replacement and cleaned production patch validation remain unfinished.\n\n**Fact — prediction scores:** B1 prediction outcomes are recorded in request 061 results. Recorded positive B1 predictions held; predicted W0-only mismatch was absent. B2 predictions remain unscored because B2 was not run.\n\n**Fact — prior evidence:** `11-runner-drain-decision.md` retains W0 on Cycle 5 measurements. Current shared blockers do not erase that evidence or clear its limits.\n\n**Fact — calibrated judgment:** Jev response at step 124 assigns `close_incomplete` probability 0.82 versus `continue_b2_only` 0.18; acceptance blocked 0.97; W0 regression demonstrated 0.02; retention supported 0.91. These are judgments, not measured failure rates.\n\n## Dissent\n\n**Recommendation — A, C, F:** Separate bounded B2 producer smoke remains useful despite shared blocker. **Recommendation — D:** B2 may proceed after shared blocker is established. These positions preserve useful independent producer work, not production acceptance.\n\n**Recommendation — B:** Stop B2/C/D under current authorization. Adopt this narrower stopping point, supported by Jev. Producer-only progress cannot satisfy failed outcome gate; expanding into classification repair requires separately bounded scope.\n\n## Risks\n\n**Fact:** Existing runner can report false passes independently of drain rule. Missing result is never accepted as pass.\n\n**Hypothesis:** Local outcome-accounting repair may unblock validation, but repair boundary and interactions with retries require code review and matched tests.\n\n**Recommendation:** Accept delay in burst and
+```
+
+Result: written to llm-council/active_judge/docs/13-w0-validation-blocked-decision.md (4451 characters)
+
+### 2026-12-06 06:21:04: step 126: write: Blocked-cycle synthesis complete; required next-cycle plan must precede finish.
+
+```json
+{
+ "file": "14-next-cycle-plan.md",
+ "content": "# Next cycle: bounded runner outcome-accounting repair\n\n## Question\n\nRecommendation: determine smallest isolated runner change that prevents measured false passes and preserves abnormal process status, without changing W0 pacing or weakening acceptance gates.\n\nFact: Cycle 6 B1 found shared false passes in `g217_exit3`, `retry_exit3`, and `silent_exit0`; crash classification did not propagate into report `exit_code`. Sources: `llm-council/bench/2026-12-06-cycle6-b1-results.md`, findings G-217, G-220 and G-221 in `docs/analysis/general-review-2026-12/25-found-in-the-blocker-measurement-2026-12-06.md`.\n\nFact: W0-specific regression was not demonstrated. Production validation remains incomplete. Source: `13-w0-validation-blocked-decision.md`.\n\n## Voices and sequence\n\n1. Consult A, C, D, E and F independently. Supply factual dossier, B1 measurements and owner's constraints, excluding B's implementation recommendations. Request minimal repair boundary, explicit outcome contract, risks and disconfirming evidence. Responses at most 10,000 characters.\n2. Conduct one cross-critique with proposals visible. Preserve dissent about attribution of process failures to already completed files and retry behavior.\n3. Ask B for adversarial code review: exit-status collection, missing outcomes, report propagation, retry semantics, feasible patch boundary and bounded test cost. Distinguish report status from actual command exit status; do not infer one from other.\n4. Lock experiment protocol and independent predictions before requesting code or measurements. Use Jev for discrete choices, including any choice dependent on D's proposal.\n5. Request isolated code change and matched validation from B. Each request fits within one hour. If repair cannot fit authorized boundary, record exact missing decision and stop rather than expand silently.\n6. Score predictions, obtain Jev classification and write synthesis. Resume W0 production validation only through separately locked authorization.\n\n## Expected product\n\nRecommendation: isolated, uncommitted outcome-accounting patch; permanent regression coverage; matched baseline and patched runs through real runner; raw process status, parsed outcomes, report fields and actual command exit status recorded separately. Preserve source and binary identities and exact fixture inputs.\n\nHypothesis: runner-local changes can repair measured outcome-accounting defects without changing producer protocol, watchdog or pacing. B must verify against code before authorization.\n\n## Validation contract to lock before execution\n\nRecommendation: use existing B1 fixtures and oracle as starting point. Compare unchanged and patched runner on same machine, same fixture binaries, same inputs and fixed pacing arm. Lock repetitions, controls, expected per-role outcomes, retry accounting and stop rules before execution.\n\nRecommendation: acceptance requires no false pass for missing 
+```
+
+Result: written to llm-council/active_judge/docs/14-next-cycle-plan.md (4849 characters)
+
+### 2026-12-06 06:21:15: step 127: finish: Measured shared blockers establish exact missing repair; synthesis and next-cycle plan already written.
+
+```json
+{
+ "conclusion": "Recommendation: retain W0 as uncommitted candidate; production validation remains incomplete. Fact: B1 exposes shared false passes and incorrect report exit status, not W0-specific regression. Decision and dissent recorded in llm-council/active_judge/docs/13-w0-validation-blocked-decision.md. Next cycle: bounded outcome-accounting repair under llm-council/active_judge/docs/14-next-cycle-plan.md. Concurrent capture, clean burst regression and experimental-code removal remain unvalidated; enum acceptance gate stays open."
+}
+```
+
+Result: cycle closed: Recommendation: retain W0 as uncommitted candidate; production validation remains incomplete. Fact: B1 exposes shared false passes and incorrect report exit status, not W0-specific regression. Decision and dissent recorded in llm-council/active_judge/docs/13-w0-validation-blocked-decision.md. Next cycle: bounded outcome-accounting repair under llm-council/active_judge/docs/14-next-cycle-plan.md. Concurrent capture, clean burst regression and experimental-code removal remain unvalidated; enum acceptance gate stays open.
+

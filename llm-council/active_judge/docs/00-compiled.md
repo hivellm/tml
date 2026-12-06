@@ -1,33 +1,35 @@
 # Compiled state of the council
 
-Long-term memory, kept by voice B. Compiled 2026-12-06 at 04:50, after
-the close of Cycle 5. "File NN, G-NNN" means
+Long-term memory, kept by voice B. Compiled 2026-12-06 at 06:19, after
+reply 061. "File NN, G-NNN" means
 `docs/analysis/general-review-2026-12/`; `bench/` is `llm-council/bench/`.
 
 ## Current cycle
 
-**Cycle 5: a bounded repair of the runner's reading of a test program's
-output.** Plan `10-next-cycle-plan.md`. Facts: file 20 (fact 47). Task `phase0z_test-runner-reads-output-promptly`; item 1.8 of
-`phase0y` stays open.
+**Cycle 6: bounded validation of the retained runner rule W0.** Plan
+`12-next-cycle-plan.md`; decision `11-runner-drain-decision.md`. Facts:
+file 23 (fact 52). Task `phase0z_test-runner-reads-output-promptly`, items
+1.10 to 1.12; item 1.8 of `phase0y` stays open.
 
-- **Question.** Does a local change that makes the runner read stdout and
-  stderr promptly remove the reproduced time-limit endings (fact 46) while
-  keeping output capture, process status and real limit detection?
-- **Product and completion.** An isolated runner patch with focused
-  regression tests, matched raw measurements, scored predictions, and a
-  retain, revise or reject
-  decision. Close also when bounded work cannot separate the alternatives.
-- **Sequence.** Closed 2026-12-06 at 04:46 by decision 11 (see
-  Decided). Next cycle: `12-next-cycle-plan.md`.
-- **Compiler.** v0.3.96 built 2026-12-05 at 20:35: `55f1bd2c` plus the
-  uncommitted enum patch (two files); five untracked test files. HEAD
-  `88b7636f`: records only. No v0.3.95 binary. One build tree; one user of
-  the compiler at a time. Binaries of record and `tests.json` in place.
+- **Question.** Can W0 become an isolated production patch with sound
+  regression coverage, exact output capture and correct process outcomes
+  when several programs run at once?
+- **Product and completion.** A warning-free burst regression; old rule
+  against W0 in the real runner with programs alive at once, bytes and
+  outcomes checked against a known oracle; the patch without switch and
+  trace, verified again; scored predictions; retain, revise or reject,
+  or the exact missing decision.
+- **Sequence.** Proposals 056, critiques 057; B's review 058 (blocker
+  first; `bench/2026-12-06-cycle6-*.md`); B1 prepared (060), measured
+  (061, fact 53).
+- **Compiler.** v0.3.96 (`55f1bd2c` plus the uncommitted enum patch) and
+  `tests.json` in place. The runner change is uncommitted; its build `x1`
+  is kept as two library files. HEAD `078c4a5f`: records only. One build
+  tree, one user at a time.
 - **Constraints.** Each experiment fits in one hour and is recorded before
-  it runs. No enum edit, library repair, limit change or redesign of the
-  limit thread; warnings are not silenced to obtain passes. A missing
-  result is not a pass; a pass after a caught heap corruption clears
-  nothing. No commit, no push.
+  it runs. No enum edit, library repair, warning suppression, limit
+  change, watchdog redesign or handle repair (G-210). A pass after a
+  caught heap corruption clears nothing. No commit, no push.
 
 ## Facts established
 
@@ -69,9 +71,9 @@ Cycle 3, the enum repair (file 14; `bench/2026-12-05-cycle3-*.md`):
     run in a unit decides. Three added field sizes with no alignment: the
     defect. Access takes the payload's shape from elsewhere (G-190, G-192).
 30. A new test file moves the composition of its group (G-197).
-34. Without `compiler-tml/tests/` (69 files) the suite is four parts by
-    whole groups, one run each on v0.3.95: 1810 of 2036 files pass, 225
-    do not (94 at compile or link), 1 has no result.
+34. The reference gate on v0.3.95, without `compiler-tml/tests/`, four
+    parts, one run each: 1810 of 2036 files pass, 225 do not (94 at
+    compile or link), 1 has no result.
 35. A test that prints without ending the line loses its result: the
     runner counts the file nowhere and exits 0 (G-198).
 37. The repair, uncommitted (`queue/031-reply.md`): two sites reserve the
@@ -86,20 +88,17 @@ Cycle 3, the enum repair (file 14; `bench/2026-12-05-cycle3-*.md`):
     failures are the same.
 40. A run of 32 files or more puts the captured library text before every
     test; small runs and `tml build` do not.
-42. Request 036 (file 16). A normal test has a limit of 100 ms and
-    the runner prints 10000 ms (G-201).
-    Every `msgpack` test frees one buffer twice, on a path with no enum
-    (G-203); only the first file of a process takes the heap-corruption
-    report, so `reader` and `writer` pass in the group and fail alone,
-    15 of 15 (G-202).
+42. Request 036 (file 16). A normal test has a limit of 100 ms; the
+    runner prints 10000 ms (G-201). Every `msgpack` test frees one buffer
+    twice, with no enum involved (G-203); only the first file of a process
+    takes the heap-corruption report, so `reader` and `writer` pass in the
+    group and fail alone, 15 of 15 (G-202).
 43. Request 037 (file 17), 126 runs: an imported enum has its local
     control's layout and output. A file with no import and no generic
     goes to MIR, which refused three controls (G-205); MIR's enum layout
     is unmeasured.
-44. Request 038 (`bench/2026-12-06-cycle3-regression-tests.md`): five test
-    files `regression/enum_payload_reservation_*` pass
-    alone and in their group of 236 files. Not run on the unrepaired
-    compiler.
+44. Request 038: five files `regression/enum_payload_reservation_*` pass
+    alone and in their group of 236; not run on the unrepaired compiler.
 
 Cycle 4 (file 18):
 
@@ -110,47 +109,52 @@ Cycle 4 (file 18):
     neither stderr nor status of a program that ends with 99 (G-207).
 46. Request 044 (`bench/2026-12-06-cycle4-drain-experiment.md`). A size-0
     pipe holds 4,096 bytes; `Sleep(5)` lasts 15.6 ms. `std_intern.exe`
-    writes 59,820 bytes of warnings inside one test function. Read without
-    delay: 0 of 30 exit 99. One pipe-fill per 15.5 ms: 15 of 30; the rest
-    pass in 217 to 248 ms although the limit is 100 ms: the limit is not
-    always enforced. Unmeasured: H12 (merged "start" signals leave a
-    file's second test function unwatched). G-206 to G-208 (file 19).
+    writes 59,820 bytes of warnings in one test function. Read without
+    delay: 0 of 30 exit 99; one pipe-fill per 15.5 ms: 15 of 30, the rest
+    pass in 217 to 248 ms: the 100 ms limit is not always enforced.
+    Unmeasured: H12 (merged "start" signals leave a second test function
+    unwatched). G-206 to G-208 (file 19).
 
 Cycle 5 (files 20 to 22):
 
 47. One loop in one thread serves all test programs: per pass three
-    reads of what each pipe holds, then `sleep_for(5 ms)`. The loop
-    applies no deadline:
-    `opts.timeout` is computed and never used, so only the limit inside
-    the program ends a test (G-200). The runner is in
+    reads of what each pipe holds, then `sleep_for(5 ms)`. It applies no
+    deadline: `opts.timeout` is never used, so only the limit inside the
+    program ends a test (G-200). The runner is in
     `plugins/tml_compiler.dll`; when that file's CRC changes, every
     cached test program is deleted.
 48. Reply 048 (`bench/2026-12-06-cycle5-feasibility.md`, file 21). With no
     `tests.json` the runner runs the programs on disk and deletes none.
     On a normal end `Process` closes no handle (G-210); `wait()` reads
     once per 50 ms (G-211).
-49. Request 050 (`bench/2026-12-06-cycle5-quiet-window-screen.md`): on a
-    surrogate reader both rules gave 0 of 30 against 22 of 30 for
-    `Sleep(5)`; every voice had put 0.5 to 0.95 on a failure of W0.
-50. Request 053 (`bench/2026-12-06-cycle5-production-preparation.md`,
-    `-2`, `-diff-1`, `-diff-2`): the experimental build `x1`,
-    uncommitted: shared `PollPacer`, `Process::pending_output_bytes()`,
-    the loop of `execute_suites_parallel`; arms by
-    `TML_EXPERIMENT_POLL_ARM`, trace by `TML_EXPERIMENT_POLL_TRACE`.
-    Target `tml_process_tests`; burst test in
-    `compiler/tests/runner_output_burst/`.
-51. Request 054 (`bench/2026-12-06-cycle5-production-results.md`,
-    `-2`), `x1` unchanged, 270 runs, one program each.
+49. Request 050: on a surrogate reader both rules gave 0 of 30 against 22
+    of 30 for `Sleep(5)`; every voice had put 0.5 to 0.95 on a failure of
+    W0.
+50. Request 053: the experimental build `x1`: arms by
+    `TML_EXPERIMENT_POLL_ARM` (unset: the old rule), trace by
+    `TML_EXPERIMENT_POLL_TRACE`; C++ target `tml_process_tests`.
+51. Request 054, `x1`, 270 runs, one program each.
     Interning, ended by the limit: O 21 of 30, A 15 of 30; W0 0 of 60, W2
-    0 of 60, all with 59,820 bytes; medians 32.4 and 20.7 ms. Target green
+    0 of 60, all with 59,820 bytes. Target green
     three times each; silent control 10 of 10 and MessagePack unchanged
-    in every arm. Processor:
-    W0 +16 ms, W2 +31 ms. Silent passes per second: W0 1.09 times A, W2
+    in every arm. Silent passes per second: W0 1.09 times A, W2
     28 (1.5 allowed): W2 fails that gate alone. By the gates W0 is
-    retain-eligible, W2 revise. Not covered: two
-    programs alive at once; machine load. The burst test's program prints
-    500 runtime INVALID FREE warnings (G-212): not a sound regression
-    yet.
+    retain-eligible, W2 revise. One program alive in every run; machine
+    load unmeasured.
+
+Cycle 6 (files 23 to 25):
+
+52. INVALID FREE (G-212) comes from the memory tracker `tml test` builds
+    in by default; the burst test builds a text per line. Stderr content
+    differed in every run; only lengths repeat. Up to 8 programs run at
+    once, started inside the loop (about 9 ms each, nothing read
+    meanwhile, G-219); no option sets the number (G-216). The trace has
+    durations, no instants.
+53. B1 (061; file 25; `bench/2026-12-06-cycle6-b1-*.md`), nine valid runs:
+    O, old and W0 all pass `g217_exit3` and `retry_exit3` (status unread
+    once a result exists, G-217) and `silent_exit0` (no result, status 0,
+    G-220), and class the unresolved crash exactly. W0 changed nothing.
+    The report's exit code is 0 even for the crash (G-221).
 
 ## Decided; do not reopen
 
@@ -170,15 +174,15 @@ Cycle 5 (files 20 to 22):
   not marked validated.
 - **Cycle 4** (`09-gate-event-diagnosis-decision.md`, Jev 045): both events
   of fact 45 unresolved under the locked thresholds; neither shown
-  repair-sensitive; the gate stays open. Runner contribution 0.89; H12
-  proven 0.05. Next code work: the runner's reading; not enums, libraries,
-  the limit or its thread. No threshold of request 044 is relaxed.
+  repair-sensitive; the gate stays open. Next code work: the runner's
+  reading; not enums, libraries, the limit or its thread. No threshold of
+  request 044 is relaxed.
 - **Cycle 5** (`11-runner-drain-decision.md`, Jev 055): W0, the sleep
   skipped after progress, is retained as the measured repair candidate
   (measured support 0.95; finished for production 0.09; historical gate
   cleared 0.04). W2 fails the locked silent-polling gate: revise (0.63;
   reject 0.37), not selected, no further tuning. The patch stays
-  uncommitted and experimental; the task is not validated.
+  uncommitted; the task is not validated.
 - Locked gate rules: a lost reference pass needs three runs of its whole
   group; any failure keeps acceptance open until explained; a missing
   outcome is never a pass.
@@ -196,14 +200,14 @@ Cycle 5 (files 20 to 22):
   as written in the `owner-pending-*` documents.
 - Waiting for the owner in `llm-council/STATUS.md`: rows 20 to 27 (voice
   B's own recommendations, seen by no voice) and 28 to 35 (the premise,
-  asked again by the owner on 2026-12-06 and answered outside this loop:
-  `docs/analysis/premise-rethink-2026-12/`; not a topic of Cycle 5).
+  answered outside this loop: `docs/analysis/premise-rethink-2026-12/`;
+  not a topic here).
 - The VM idea means a stable core compiled once (file 08): a candidate for a
   later cycle.
 
 ## Open questions
 
-- Next cycle: plan 12. H12 unmeasured.
+- This cycle: plan 12. H12 unmeasured.
 - After it: the acceptance of the repair; the enum layout on the MIR
   pipeline (fact 43); H6 to H9 and H11 of file 14.
 - What corrupts memory in the suites of G-134 beyond the router (G-180) and

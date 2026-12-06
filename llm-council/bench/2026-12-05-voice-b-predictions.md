@@ -1484,3 +1484,90 @@ pass. A mechanism that has failed one test deserves less than even odds until it
 measured. On ten events all six voices gave a number for, voice B had the largest error
 (0.171 mean squared; the best, voice F, 0.062); it was alone in pricing the
 silent-polling gate. Next prediction number: 207.
+
+## Part 22 — Cycle 6, request 058: the staged protocol proposed for the validation of W0 (recorded 2026-12-06 at 05:44, before anything was written, built or run for Cycle 6)
+
+The file's SHA-256 before this part was `510ec2a9f975300f...`. Reply 058
+(`llm-council/active_judge/queue/058-reply.md`; in full
+`llm-council/bench/2026-12-06-cycle6-protocol-proposal.md`) proposes four stages. B1: six
+synthetic children made by the existing C++ fixture program, each chosen by the name of its
+copy in the cache folder and started by the real runner, to show how the runner classes a
+complete pass followed by a non-zero exit; arms O, old and W0, three runs each. B2: the
+permanent output-burst test rewritten with literal lines only, run directly three times. C:
+a build `x2` (x1 plus an export of the captured buffers and steady-clock stamps, inside the
+trace only) and eight children at once, old rule against W0, 20 runs each, plus the burst
+test alone 10 times per arm. D: the cleaned build `x3` and its checks. The judge may change
+the protocol; these are voice B's predictions for the one proposed. Voice B read the five
+proposals and critiques (056, 057) before writing them.
+
+What I know: the classification code (file 23, G-217; G-220 in file 24); the fixture program
+imports only two system libraries; the watchdog writes one line of 73 bytes before it ends
+the program with 99 (31 of 31 silent-control runs). What I do not know: whether a literal
+`println` makes the tracker write anything; whether eight programs at once change what the
+runner captures; how long a pass of the runner takes with eight programs.
+
+B1 (each run starts the six roles at once):
+
+207. `g217_exit3` (every result reported as passed, then exit 3) is counted as passed, with
+     the duration its event gives, in 9 of 9 runs; in the 6 traced runs the trace shows exit
+     3 beside the class "passed". 93%.
+208. `retry_exit3` (no test started in the whole-file run, exit 3; then started alone, result
+     passed, exit 3) is started again exactly once per run with `--test-index=0` and counted
+     as passed, in 9 of 9 runs. 85%.
+209. `silent_exit0` (no output, exit 0) is counted as passed with duration 0 in 9 of 9 runs
+     (G-220). 93%.
+210. Controls: `g217_ok` and `retry_ok` pass with their events' durations in 18 of 18;
+     `unresolved_exit3` is classed as a crash whose report text is "[X003] CRASH: "
+     followed by exactly the bytes it wrote to standard error, in 9 of 9. 88%.
+211. O and the old arm give the same classification, role by role, in every run. 93%.
+212. In the 6 traced runs the FNV-1a of each stream equals the value computed from the
+     oracle file, for every program the runner started. 92%. Equal hashes are a diagnostic,
+     not the byte verdict.
+213. Each role starts from its copy ("exe found on disk"), nothing is built, and every copy,
+     `tml.exe` and both libraries keep their SHA-256, in 9 of 9 runs. 92%.
+
+B2:
+
+214. The literal-only burst test, run directly three times: exit 0, 0 bytes on standard
+     error, standard output equal to the oracle line for line except the two duration
+     numbers. 85%. If not, most likely a line from the tracker or the leak report on standard
+     error (8%), then the order of the output (4%).
+
+C (`x2`):
+
+215. Burst test alone: the old arm is ended by the limit in at least 8 of 10 runs, 82%; W0
+     passes 10 of 10 with the exported output exact (durations aside) and nothing on standard
+     error, 85%.
+216. Batch, bytes: every synthetic child's exported streams equal the oracle files in 20 of
+     20 runs: old arm 90%, W0 90%.
+217. Batch, overlap: the confirmed-live intervals of the quiet child and of each noisy child
+     intersect in 20 of 20 runs, in each arm. 88%.
+218. Batch, service: in 20 of 20 runs per arm at least one delivery of the quiet child's
+     standard error falls inside its overlap with a noisy child. 80%.
+219. Batch, the TML burst child (started last): W0 passes in 20 of 20, 75%; the old arm ends
+     it by the limit in at least 15 of 20, 78%.
+220. Batch, limit child: exit 99, the watchdog line as its whole standard error, no result,
+     the exit-99 text of the runner, in 20 of 20 runs of each arm. 90%.
+221. Batch, processor: W0's median runner thread time exceeds the old arm's by less than
+     100 ms. 65%. No locked gate exists for the batch; this is a forecast, not a gate.
+
+D (`x3`):
+
+222. The fixture target green 3 of 3, 85%; in 10 batch runs the report classes every child
+     as `x2` under W0 did, 85%.
+
+Overall and cost:
+
+223. B1 shows G-217 in O and in both arms of `x1`; Cycle 6 ends with W0 retained and not
+     accepted, and the missing decision named (narrow the acceptance to pacing, or repair
+     G-217 first). 75%.
+224. B1's preparation (child roles, placeholders, oracle, driver) is done by an agent in
+     under one hour, and its execution with swaps and restoration takes under 20 minutes.
+     70%.
+225. Stage C's code (export and stamps) needs one compiler build and, with its runs, fits
+     one hour. 60%.
+
+What would count against voice B: a complete pass followed by exit 3 classed as anything but
+passed in some arm (then another branch is reached than the one cited, and it must be
+explained before any gate is read); byte differences in the old arm of the batch (then the
+route or the export is wrong, not W0); the literal test writing to standard error.

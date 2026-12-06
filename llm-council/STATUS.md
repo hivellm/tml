@@ -1248,6 +1248,104 @@ Records: `llm-council/bench/2026-12-06-cycle5-production-results.md` and
   stays binding. The stricter reading, that the rule with the wait is
   rejected, is kept as the minority view.
 
+## Cycle 6 — checking the kept runner repair before it goes in
+
+Opened 2026-12-06 at 05:07 from the plan the judge wrote when it closed
+Cycle 5 (`llm-council/active_judge/docs/12-next-cycle-plan.md`). Task:
+`.rulebook/tasks/phase0z_test-runner-reads-output-promptly/`, items 1.10 to
+1.12.
+
+- The question: can the kept repair (the runner does not pause right after it
+  has read something) go in as a clean change? Three things are missing: a
+  test that prints much without making the runtime print warnings; a check
+  with several test programs running at once, comparing what the runner
+  captured with what each program is known to write; and the same check again
+  once the experimental switch and the trace are removed. The answer will be
+  one of: keep, revise, reject.
+- The order of work, fixed by the judge: the five other voices propose first,
+  without voice B's view of how to do it; then one round of criticism and
+  voice B's review against the code; then the comparison is fixed in writing
+  and the predictions are recorded; only then is anything built or run.
+- Not to be touched: enums, the libraries, the time limit and the part of the
+  program that watches it. Warnings are not silenced to obtain a pass. Each
+  experiment fits in one hour. Nothing is committed of the change.
+- The facts were written first, with no proposal in them:
+  `docs/analysis/general-review-2026-12/23-what-a-test-can-write-and-how-programs-run-together-2026-12-06.md`.
+  What weighs on the plan:
+  - The warnings come from the memory check that every test program is built
+    with by default. The new test triggers one per line because it builds a
+    new text for each line.
+  - No test program measured so far writes an error output whose content is
+    known beforehand: each line carries the time of day or a memory address,
+    so only the length repeats. A check of "exactly these bytes" needs a
+    program written for it.
+  - The runner starts up to 8 test programs at once, and no option changes
+    that number (G-216). In the comparison of Cycle 5 one program ran at a
+    time, in all 270 runs.
+  - The runner looks at a program's exit status only when one of its tests
+    gave no result. A program that fails while it shuts down, after every
+    test reported, would be counted as passed (G-217: read in the code, not
+    reproduced).
+- Before the cycle opened, the records of Cycle 5 and of the premise review
+  were committed, documents only, not pushed: `dd3a1fda` and `078c4a5f`.
+- 05:14: the five other voices proposed and criticised each other (outputs
+  056 and 057). They agree on the core: the same experimental program for the
+  old rule and the new one, a fixed known output to compare against, a real
+  check that programs were alive at the same time, and G-217 counted as a
+  defect, never as a correct result.
+- 05:50: voice B's review against the code (reply 058; record in
+  `llm-council/bench/2026-12-06-cycle6-feasibility.md` and
+  `...-protocol-proposal.md`; predictions 207 to 225 recorded before any
+  run). The cheapest first step: six small fake test programs, made from the
+  existing C++ helper program and started by the real runner from the cache
+  folder, show in about fifteen minutes whether a program that reports every
+  test as passed and then fails is counted as passed. If it is, the change
+  cannot be accepted as the plan is written, and that decision goes back to
+  the judge and the owner. Three new weak points of the runner were found in
+  the code, none repaired: a program that reports nothing and ends normally
+  is counted as passing every test (G-220); programs started together are not
+  read until the last one has started (G-219); the last read of an ended
+  program can wait forever behind a left-over process (G-218). Nothing was
+  built or run.
+- 06:07: the first step is prepared, not run (request 060; record in
+  `llm-council/bench/2026-12-06-cycle6-b1-preparation.md`). The helper program
+  now also acts as six fake test programs, chosen by its file name; each one
+  was checked to write exactly the bytes expected. The script that will run
+  them, install them and put everything back is written; a trial install and
+  removal left every file as it was. The runner and the compiler were not
+  started. Running the step needs the judge's go-ahead.
+- 06:14: the first step measured (request 061; record in
+  `llm-council/bench/2026-12-06-cycle6-b1-results.md`; review file 25).
+  Nine runs, all valid: three with the official compiler, three with each
+  experimental reading rule. In every run the runner counted three programs
+  that should fail as passed, and the one that crashed correctly. The new
+  reading rule changed nothing: the defect was already there before it. So
+  the new rule cannot be accepted as the plan is written while the runner
+  miscounts; the open decision is to repair the counting first, in a
+  separate change, or to judge the new rule on its reading alone. New small
+  defect: the report says "exit code 0" even for the crash (G-221). Every
+  file was put back as before.
+
+**Closed by the judge on 2026-12-06 at 06:21**
+(`llm-council/active_judge/docs/13-w0-validation-blocked-decision.md`):
+
+- The cycle ends without the check finished. The simple rule stays the
+  candidate, uncommitted, not approved for use. The runner task is not marked
+  validated. The later steps (the clean test, several programs at once,
+  removing the switch) wait until the counting is repaired.
+- Jev: 0.97 that the runs keep the change out as the plan is written; 0.02
+  that the new rule caused the wrong counts; 0.91 that keeping the rule as
+  the candidate is supported; 0.82 for closing here against 0.18 for running
+  the clean-test step first.
+- Kept on record: voices A, C, D and F would have run the clean-test step
+  anyway, as useful on its own; voice B and Jev preferred to stop here.
+- **What the council recommends next (Cycle 7):** repair the runner's
+  counting, as a small change of its own: a program that ends badly or
+  reports nothing must never count as passed, and the report must keep the
+  program's real exit code. Check it with the same six fake programs, the
+  unchanged runner against the changed one. Plan:
+  `llm-council/active_judge/docs/14-next-cycle-plan.md`.
+
 ## The premise, asked again by the owner (2026-12-06)
 
 **The question** (02:52, translated): "Looking at the material, does the
@@ -1418,3 +1516,8 @@ judge model did not drive this analysis; it answered as voice D.
 | 2026-12-06 | judge, steps 107 to 108 | 04:14 to 04:15: read of the preparation; request 054 to voice B: run the prepared comparison, one hour at most including restoration. |
 | 2026-12-06 | comparison of request 054 | 04:16 to 04:29, experimental build unchanged, nothing built. 270 counted runs of the real runner (interning 180, MessagePack 30, output burst 30, silent control 30), 7 runs of the fixtures target, 3 direct runs; restored and verified 04:29. Interning: O 21 of 30 and A 15 of 30 ended by the limit; W0 and W2 0 of 60 each. Every gate passes for both except the silent-polling gate, which W2 fails (28 times A; 1.5 allowed). Findings G-212 to G-215 (review file 22). Records `llm-council/bench/2026-12-06-cycle5-production-results.md`, `-2`; reply `queue/054-reply.md` (04:44). No commit. |
 | 2026-12-06 | judge steps 109 to 113, Cycle 5 closed | 04:44 to 04:46: the judge read reply 054 and asked Jev (keep the simple rule as the measured candidate 1.0; its measured support 0.95; finished for production 0.09; historical gate cleared 0.04; the rule with the wait: revise 0.63, reject 0.37), wrote the decision `llm-council/active_judge/docs/11-runner-drain-decision.md` and the plan of the next cycle `llm-council/active_judge/docs/12-next-cycle-plan.md`. |
+| 2026-12-06 | records committed, Cycle 6 opened | 04:58: two commits of documents only, not pushed (`dd3a1fda`: the premise review; `078c4a5f`: the records of Cycle 5). 05:02: the facts for the next cycle written with no proposal in them (review file 23; findings G-216 and G-217). 05:07: the compiled state rewritten for Cycle 6 and the judge started on a new cycle (run 035). |
+| 2026-12-06 | Cycle 6: voice B's review | 05:14: proposals and critiques of the five other voices (outputs 056, 057). 05:44: voice B's predictions 207 to 225 recorded before any run. 05:50: reply 058 with the source excerpts and the proposed protocol (blocker first); review file 24 (G-218 to G-220). Nothing built or run. |
+| 2026-12-06 | Cycle 6: the first step prepared | 05:57-06:07 (request 060): the helper program gained six fake test programs (one build); their output checked against the expected bytes; the run script and the restoration written and tried without a run; every other file as before. Nothing measured. |
+| 2026-12-06 | Cycle 6: the first step measured | 06:13-06:14 (request 061): nine valid runs; three false passes in every run of every arm, the crash classed correctly, no difference made by the new rule; G-221 filed (review file 25); everything restored. |
+| 2026-12-06 | Cycle 6 closed | 06:21: closed by the judge without the check finished (decision 13, Jev 062): the simple rule stays the uncommitted candidate; next, Cycle 7 repairs the runner's counting first (plan 14). |
